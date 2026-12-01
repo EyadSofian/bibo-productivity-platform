@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { call as invoke } from "../api";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,19 @@ import { LanguageSwitcher } from "../components/LanguageSwitcher";
 export type Session = {
   email: string;
   business_id?: string | null;
+  auth_method?: string | null;
 };
+
+type PublicBusiness = { business_id: string; name: string; owner_name: string };
+type AuthOptions = {
+  business_id: string;
+  name: string;
+  auth_mode: string;
+  ldap_available: boolean;
+  local_available: boolean;
+};
+type ManagedConfig = { organization_id?: string | null; auth_provider?: string | null };
+type Mode = "company" | "bibo";
 
 /* Inline icons (no icon dependency — matches the inline-mark style used elsewhere). */
 const AtSignIcon = () => (
@@ -57,6 +69,40 @@ export function Login({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // "company" signs in with the organization's directory (LDAP) account;
+  // "bibo" is the original BiBo email/username + password sign-in.
+  const [mode, setMode] = useState<Mode>("bibo");
+  const [presetOrg, setPresetOrg] = useState<string | null>(null);
+  const [businesses, setBusinesses] = useState<PublicBusiness[]>([]);
+  const [businessId, setBusinessId] = useState("");
+  const [options, setOptions] = useState<AuthOptions | null>(null);
+
+  // An IT-provided managed.json pins the company and makes the directory
+  // sign-in the default, so employees never pick a company or see join codes.
+  useEffect(() => {
+    invoke<ManagedConfig>("managed_config")
+      .then((cfg) => {
+        if (cfg.organization_id) {
+          setPresetOrg(cfg.organization_id);
+          setBusinessId(cfg.organization_id);
+          setMode("company");
+        }
+      })
+      .catch(() => {});
+    invoke<PublicBusiness[]>("list_businesses")
+      .then(setBusinesses)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setOptions(null);
+    if (!businessId) return;
+    invoke<AuthOptions>("auth_options", { businessId })
+      .then(setOptions)
+      .catch(() => setOptions(null));
+  }, [businessId]);
+
+  const ldapUnavailable = mode === "company" && options !== null && !options.ldap_available;
 
   // Open the web signup wizard in the system browser (same as the Welcome screen).
   async function openSignup() {
@@ -74,6 +120,19 @@ export function Login({
     setError(null);
     setBusy(true);
     try {
+      if (mode === "company") {
+        if (!businessId) {
+          setError(t("login.pickCompany"));
+          return;
+        }
+        const session = await invoke<Session>("ldap_login", {
+          businessId,
+          username: email.trim(),
+          password,
+        });
+        onLoggedIn(session);
+        return;
+      }
       // No business_id: the backend resolves the employee's company from their
       // single membership.
       const session = await invoke<Session>("login", {
@@ -105,9 +164,65 @@ export function Login({
       <BrandMark />
       <form className="login-card" onSubmit={signIn}>
         <h1 className="login-title">{t("login.title")}</h1>
-        <p className="login-sub">{t("login.subtitle")}</p>
+        <p className="login-sub">
+          {mode === "company"
+            ? options?.name
+              ? t("login.companySubtitleNamed", { name: options.name })
+              : t("login.companySubtitle")
+            : t("login.subtitle")}
+        </p>
 
         <div className="auth-form">
+          {!presetOrg && (
+            <div className="auth-mode" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "company"}
+                className={mode === "company" ? "auth-mode-btn on" : "auth-mode-btn"}
+                onClick={() => setMode("company")}
+              >
+                {t("login.modeCompany")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "bibo"}
+                className={mode === "bibo" ? "auth-mode-btn on" : "auth-mode-btn"}
+                onClick={() => setMode("bibo")}
+              >
+                {t("login.modeBibo")}
+              </button>
+            </div>
+          )}
+
+          {mode === "company" && !presetOrg && (
+            <label className="auth-field">
+              <span className="auth-field-lbl">{t("login.company")}</span>
+              <div className="auth-input">
+                <select
+                  className="auth-select"
+                  value={businessId}
+                  onChange={(e) => setBusinessId(e.target.value)}
+                >
+                  <option value="">{t("login.pickCompany")}</option>
+                  {businesses.map((b) => (
+                    <option key={b.business_id} value={b.business_id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+          )}
+
+          {ldapUnavailable && (
+            <div className="auth-err" role="status">
+              <AlertIcon />
+              {t("login.ldapUnavailable")}
+            </div>
+          )}
+
           {error && (
             <div className="auth-err" role="alert">
               <AlertIcon />
@@ -116,7 +231,9 @@ export function Login({
           )}
 
           <label className="auth-field">
-            <span className="auth-field-lbl">{t("login.identifier")}</span>
+            <span className="auth-field-lbl">
+              {mode === "company" ? t("login.companyUsername") : t("login.identifier")}
+            </span>
             <div className="auth-input">
               <span className="auth-input-ic">
                 <AtSignIcon />
@@ -126,7 +243,7 @@ export function Login({
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                placeholder={mode === "company" ? "username" : "you@example.com"}
                 autoFocus
               />
             </div>
@@ -148,7 +265,12 @@ export function Login({
             </div>
           </label>
 
+          {mode === "company" && (
+            <p className="auth-hint">{t("login.companyHint")}</p>
+          )}
+
           {/* "Sign up on the web" link, right-aligned just under the password */}
+          {mode === "bibo" && (
           <div className="auth-forgot-row">
             <button type="button" className="auth-signup" onClick={openSignup}>
               {t("login.signupLink")}
@@ -166,11 +288,12 @@ export function Login({
               </svg>
             </button>
           </div>
+          )}
 
           <button
             className="auth-btn"
             type="submit"
-            disabled={busy}
+            disabled={busy || ldapUnavailable}
           >
             {busy ? t("login.submitting") : t("login.submit")}
           </button>

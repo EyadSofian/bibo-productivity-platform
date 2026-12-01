@@ -39,14 +39,23 @@ func (s *Store) RegisterEmployee(ctx context.Context, businessID, joinCode, emai
 	}
 	defer tx.Rollback(ctx)
 	var matchedID string
+	var joinAllowed bool
 	err = tx.QueryRow(ctx,
-		`SELECT id FROM businesses WHERE id = $1 AND join_code = $2 FOR SHARE`,
-		businessID, joinCode).Scan(&matchedID)
+		`SELECT b.id, COALESCE(a.join_code_enabled, true) AND COALESCE(a.auth_mode, 'local') <> 'ldap'
+		   FROM businesses b
+		   LEFT JOIN organization_auth_settings a ON a.business_id = b.id
+		  WHERE b.id = $1 AND b.join_code = $2 FOR SHARE OF b`,
+		businessID, joinCode).Scan(&matchedID, &joinAllowed)
 	if errors.Is(err, pgx.ErrNoRows) || invalidUUID(err) {
 		return Employee{}, ErrNotFound
 	}
 	if err != nil {
 		return Employee{}, err
+	}
+	// Enterprise-managed organizations provision employees from the directory;
+	// a leaked or old join code must not create a side-door account.
+	if !joinAllowed {
+		return Employee{}, ErrJoinCodeDisabled
 	}
 	var emp Employee
 	err = tx.QueryRow(ctx,

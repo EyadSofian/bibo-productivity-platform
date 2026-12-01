@@ -12,7 +12,7 @@ import (
 func CORS(allowedOrigin string) gin.HandlerFunc {
 	return cors.New(cors.Config{
 		AllowOrigins: []string{allowedOrigin},
-		AllowMethods: []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders: []string{"Origin", "Content-Type", "Authorization", HeaderRequestID},
 		// Exposed so the browser can read it off a failed response: an error the
 		// user reports is only traceable if the id reaches the UI.

@@ -61,6 +61,20 @@ type Config struct {
 	// precedence over TrustedProxies when set, and is only safe when the edge is
 	// the sole route to this backend.
 	TrustedPlatform string
+
+	// Enterprise Managed Mode (docs/adr/0005). Off by default: the routes are
+	// not mounted and the dashboard hides the section.
+	EnterpriseModeEnabled bool
+	// 32-byte base64 key sealing LDAP bind credentials. Without it the
+	// enterprise API refuses to store secrets.
+	EnterpriseSecretKey string
+	// Allow direct LDAP to RFC1918/ULA targets (self-hosted deployments only;
+	// cloud deployments must use the Enterprise Directory Connector).
+	LDAPAllowPrivateTargets bool
+	// Ports a direct LDAP connection may use (default 389,636,3268,3269).
+	LDAPAllowedPorts []int
+	// Public backend URL written into managed deployment configurations.
+	PublicBaseURL string
 }
 
 // Load reads .env (if present) then the process environment. It returns an error
@@ -104,6 +118,16 @@ func Load() (*Config, error) {
 
 		TrustedProxies:  getenvList("TRUSTED_PROXIES"),
 		TrustedPlatform: os.Getenv("TRUSTED_PLATFORM"),
+
+		EnterpriseModeEnabled:   getenvBool("ENTERPRISE_MODE_ENABLED", false),
+		EnterpriseSecretKey:     os.Getenv("ENTERPRISE_SECRET_KEY"),
+		LDAPAllowPrivateTargets: getenvBool("LDAP_ALLOW_PRIVATE_TARGETS", false),
+		PublicBaseURL:           os.Getenv("PUBLIC_BASE_URL"),
+	}
+	for _, p := range getenvList("LDAP_ALLOWED_PORTS") {
+		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {
+			cfg.LDAPAllowedPorts = append(cfg.LDAPAllowedPorts, n)
+		}
 	}
 
 	var missing []string

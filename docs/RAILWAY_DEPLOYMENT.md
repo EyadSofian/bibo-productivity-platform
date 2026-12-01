@@ -15,6 +15,11 @@ committed to Git.
 
 ## Railway service variables
 
+> Company directory (LDAP) sign-in: set `ENTERPRISE_MODE_ENABLED=true` and
+> `ENTERPRISE_SECRET_KEY` (32 random bytes, base64). Full steps in
+> [docs/enterprise/LDAP_SETUP.md](enterprise/LDAP_SETUP.md).
+
+
 Set these on the web service:
 
 ```dotenv

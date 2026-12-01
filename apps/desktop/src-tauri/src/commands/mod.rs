@@ -520,16 +520,103 @@ pub async fn login(
     Ok(session)
 }
 
-/// Clear the stored session (Keychain + memory).
+/// Clear the stored session and revoke it on the server.
 #[tauri::command]
-pub fn logout(
-    auth: State<Arc<AuthState>>,
-    control: State<Arc<TrackerControl>>,
+pub async fn logout(
+    auth: State<'_, Arc<AuthState>>,
+    control: State<'_, Arc<TrackerControl>>,
 ) -> Result<(), String> {
     if control.managed_locked.load(Ordering::Relaxed) {
         return Err("sign out is disabled by your organization".to_string());
     }
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .logout_remote()
+        .await;
     auth.clear()
+}
+
+/// Sign in with the organization's LDAP directory credentials.
+#[tauri::command]
+pub async fn ldap_login(
+    business_id: String,
+    username: String,
+    password: String,
+    auth: State<'_, Arc<AuthState>>,
+) -> Result<Session, String> {
+    let client = BackendClient::new(backend_url(), auth.inner().clone());
+    let session = client
+        .ldap_login(business_id.trim(), username.trim(), &password, &os_user())
+        .await?;
+    auth.store(session.clone())?;
+    Ok(session)
+}
+
+/// Which sign-in methods a company offers.
+#[tauri::command]
+pub async fn auth_options(
+    business_id: String,
+    auth: State<'_, Arc<AuthState>>,
+) -> Result<crate::sync::client::AuthOptions, String> {
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .auth_options(business_id.trim())
+        .await
+}
+
+/// Organization preset by IT, so employees don't pick their company:
+/// `CTRACKING_ORG_ID`, else `managed.json` (`{"organization_id": "..."}`) in
+/// `%ProgramData%\BiBoTracking` (Windows) or
+/// `/Library/Application Support/BiBoTracking` (macOS). Only non-secret data.
+#[derive(serde::Serialize, Default)]
+pub struct ManagedConfig {
+    pub organization_id: Option<String>,
+    pub auth_provider: Option<String>,
+}
+
+#[tauri::command]
+pub fn managed_config() -> ManagedConfig {
+    if let Ok(id) = std::env::var("CTRACKING_ORG_ID") {
+        if !id.trim().is_empty() {
+            return ManagedConfig {
+                organization_id: Some(id.trim().to_string()),
+                auth_provider: Some("ldap".into()),
+            };
+        }
+    }
+    #[cfg(target_os = "windows")]
+    let dir = std::env::var("ProgramData")
+        .map(|p| std::path::PathBuf::from(p).join("BiBoTracking"))
+        .ok();
+    #[cfg(target_os = "macos")]
+    let dir = Some(std::path::PathBuf::from(
+        "/Library/Application Support/BiBoTracking",
+    ));
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let dir: Option<std::path::PathBuf> = None;
+    let Some(path) = dir.map(|d| d.join("managed.json")) else {
+        return ManagedConfig::default();
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return ManagedConfig::default();
+    };
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let get = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    ManagedConfig {
+        organization_id: get("organization_id"),
+        auth_provider: get("auth_provider"),
+    }
+}
+
+/// The signed-in OS account, recorded on the server session for support and
+/// audit. Display/association only — it is never treated as proof of identity.
+fn os_user() -> String {
+    std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_default()
 }
 
 /// The current session, or `None` when logged out. Drives the login UI.

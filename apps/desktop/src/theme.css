@@ -3468,3 +3468,46 @@ td {
   .task-clock { text-align: start; }
   .task-card__actions .btn { flex: 1; justify-content: center; }
 }
+
+/* Company (LDAP) vs BiBo account switch on the sign-in screen. */
+.welcome .auth-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-strong, var(--bg));
+}
+.welcome .auth-mode-btn {
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.welcome .auth-mode-btn.on {
+  background: var(--accent);
+  color: #fff;
+}
+.welcome .auth-select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: none;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+}
+.welcome .auth-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}

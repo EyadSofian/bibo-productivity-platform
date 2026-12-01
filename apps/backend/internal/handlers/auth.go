@@ -4,8 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"ctracking/backend/internal/auth"
+	"ctracking/backend/internal/middleware"
 	"ctracking/backend/internal/obs"
 	"ctracking/backend/internal/store"
 
@@ -21,6 +23,31 @@ type AuthHandler struct {
 // NewAuthHandler wires the auth handler.
 func NewAuthHandler(s *store.Store, tok *auth.Manager) *AuthHandler {
 	return &AuthHandler{store: s, tok: tok}
+}
+
+// sessionTTL is the refresh lifetime for a session bound to businessID: the
+// organization's session_max_age_hours, or the 30-day default.
+func (h *AuthHandler) sessionTTL(c *gin.Context, businessID *string) time.Duration {
+	if businessID == nil {
+		return 30 * 24 * time.Hour
+	}
+	set, err := h.store.GetAuthSettings(c.Request.Context(), *businessID)
+	if err != nil {
+		return 30 * 24 * time.Hour
+	}
+	return time.Duration(set.SessionMaxAgeHours) * time.Hour
+}
+
+// issueSession creates a server-side session and returns a bound token pair.
+func issueSession(c *gin.Context, st *store.Store, tok *auth.Manager, in store.NewSessionInput) (auth.TokenPair, string, error) {
+	in.IP = c.ClientIP()
+	in.UserAgent = c.Request.UserAgent()
+	sid, jti, err := st.CreateAuthSession(c.Request.Context(), in)
+	if err != nil {
+		return auth.TokenPair{}, "", err
+	}
+	pair, err := tok.IssueSession(in.UserID, auth.SessionSpec{SessionID: sid, RefreshJTI: jti, RefreshTTL: in.TTL})
+	return pair, sid, err
 }
 
 type registerReq struct {
@@ -79,7 +106,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
-	h.issue(c, http.StatusCreated, u)
+	h.issue(c, http.StatusCreated, u, nil)
 }
 
 type employeeRegisterReq struct {
@@ -119,6 +146,8 @@ func (h *AuthHandler) RegisterEmployee(c *gin.Context) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		c.JSON(http.StatusForbidden, gin.H{"error": "invalid company or join code"})
+	case errors.Is(err, store.ErrJoinCodeDisabled):
+		c.JSON(http.StatusForbidden, gin.H{"error": "this organization provisions accounts from its directory; sign in with your organization credentials", "code": "JOIN_CODE_DISABLED"})
 	case errors.Is(err, store.ErrConflict):
 		c.JSON(http.StatusConflict, gin.H{"error": "that email is already taken"})
 	case err != nil:
@@ -160,18 +189,46 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	var explicit *string
 	if req.BusinessID != "" {
-		member, err := h.store.IsMember(c.Request.Context(), u.ID, req.BusinessID)
-		if err != nil {
-			serverError(c, err)
-			return
-		}
-		if !member {
-			c.JSON(http.StatusForbidden, gin.H{"error": "not a member of that business"})
-			return
-		}
+		explicit = &req.BusinessID
 	}
-	h.issue(c, http.StatusOK, u)
+	bound, err := h.store.LocalLoginPolicy(c.Request.Context(), u.ID, explicit)
+	switch {
+	case errors.Is(err, store.ErrForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": "not a member of that business"})
+		return
+	case errors.Is(err, store.ErrLocalAuthDisabled):
+		h.auditLocal(c, explicit, u.ID, "denied", "local_auth_disabled")
+		c.JSON(http.StatusForbidden, gin.H{"error": "your organization requires directory sign-in", "code": "LOCAL_AUTH_DISABLED"})
+		return
+	case errors.Is(err, store.ErrAccountInactive):
+		h.auditLocal(c, explicit, u.ID, "denied", "account_inactive")
+		c.JSON(http.StatusForbidden, gin.H{"error": "your account is not active", "code": "ACCOUNT_INACTIVE"})
+		return
+	case err != nil:
+		serverError(c, err)
+		return
+	}
+	h.auditLocal(c, bound, u.ID, "success", "")
+	h.issue(c, http.StatusOK, u, bound)
+}
+
+// auditLocal records local sign-ins into organizations that have enterprise
+// settings, so break-glass owner use is visible in the enterprise audit log.
+func (h *AuthHandler) auditLocal(c *gin.Context, businessID *string, userID, outcome, reason string) {
+	if businessID == nil {
+		return
+	}
+	set, err := h.store.GetAuthSettings(c.Request.Context(), *businessID)
+	if err != nil || (!set.EnterpriseManaged && set.AuthMode == "local") {
+		return
+	}
+	if err := h.store.InsertAudit(c.Request.Context(), store.AuditEvent{BusinessID: *businessID, ActorType: "user",
+		ActorID: userID, Action: "auth.local.login", TargetType: "user", TargetID: userID, Outcome: outcome,
+		Reason: reason, IP: c.ClientIP(), RequestID: middleware.RequestIDOf(c)}); err != nil {
+		obs.Warn("enterprise audit write failed", "err", err)
+	}
 }
 
 type refreshReq struct {
@@ -185,18 +242,71 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		badRequest(c, "invalid body")
 		return
 	}
-	userID, err := h.tok.ParseRefresh(req.RefreshToken)
+	cl, err := h.tok.ParseRefreshClaims(req.RefreshToken)
 	if err != nil {
 		unauthorized(c, "invalid refresh token")
 		return
 	}
-	pair, err := h.tok.Issue(userID)
+	if cl.SessionID == "" {
+		// Pre-session token: upgrade it to a revocable session once, unless
+		// the account has since become ineligible.
+		if err := h.store.LegacyRefreshAllowed(c.Request.Context(), cl.UserID); err != nil {
+			if errors.Is(err, store.ErrSessionInvalid) || errors.Is(err, store.ErrAccountInactive) {
+				unauthorized(c, "invalid refresh token")
+				return
+			}
+			serverError(c, err)
+			return
+		}
+		pair, _, err := issueSession(c, h.store, h.tok, store.NewSessionInput{UserID: cl.UserID, AuthMethod: "legacy"})
+		if err != nil {
+			serverError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, pair)
+		return
+	}
+	rot, err := h.store.RotateAuthSession(c.Request.Context(), cl.SessionID, cl.TokenID)
+	switch {
+	case errors.Is(err, store.ErrRefreshReuse):
+		h.tok.ForgetSession(cl.SessionID)
+		obs.Warn("refresh token reuse detected; session revoked", "session", cl.SessionID)
+		unauthorized(c, "invalid refresh token")
+		return
+	case errors.Is(err, store.ErrSessionInvalid), errors.Is(err, store.ErrAccountInactive):
+		h.tok.ForgetSession(cl.SessionID)
+		unauthorized(c, "invalid refresh token")
+		return
+	case err != nil:
+		serverError(c, err)
+		return
+	}
+	if rot.UserID != cl.UserID {
+		unauthorized(c, "invalid refresh token")
+		return
+	}
+	pair, err := h.tok.IssueSession(rot.UserID, auth.SessionSpec{SessionID: cl.SessionID, RefreshJTI: rot.NewJTI,
+		RefreshTTL: time.Until(rot.ExpiresAt)})
 	if err != nil {
 		serverError(c, err)
 		return
 	}
-	obs.Info("login ok", "user", userID)
 	c.JSON(http.StatusOK, pair)
+}
+
+// Logout revokes the caller's own server-side session. Legacy tokens have no
+// session; logout then only clears client state, which is all it ever did.
+func (h *AuthHandler) Logout(c *gin.Context) {
+	userID, _ := auth.UserID(c)
+	sid := auth.SessionID(c)
+	if sid != "" {
+		if err := h.store.RevokeOwnSession(c.Request.Context(), userID, sid); err != nil && !errors.Is(err, store.ErrNotFound) {
+			serverError(c, err)
+			return
+		}
+		h.tok.ForgetSession(sid)
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "signed_out"})
 }
 
 // PublicBusinesses lists businesses + owner names for the login picker (no auth).
@@ -230,8 +340,9 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	})
 }
 
-func (h *AuthHandler) issue(c *gin.Context, status int, u store.User) {
-	pair, err := h.tok.Issue(u.ID)
+func (h *AuthHandler) issue(c *gin.Context, status int, u store.User, businessID *string) {
+	pair, _, err := issueSession(c, h.store, h.tok, store.NewSessionInput{UserID: u.ID, BusinessID: businessID,
+		AuthMethod: "local", TTL: h.sessionTTL(c, businessID)})
 	if err != nil {
 		serverError(c, err)
 		return
@@ -244,6 +355,7 @@ func (h *AuthHandler) issue(c *gin.Context, status int, u store.User) {
 			"display_name": u.DisplayName,
 			"account_type": u.AccountType,
 		},
-		"tokens": pair,
+		"tokens":      pair,
+		"auth_method": "local",
 	})
 }

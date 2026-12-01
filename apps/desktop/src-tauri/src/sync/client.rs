@@ -62,6 +62,25 @@ struct LoginResp {
 }
 
 #[derive(Serialize)]
+struct LdapLoginReq<'a> {
+    business_id: &'a str,
+    username: &'a str,
+    password: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    os_user: &'a str,
+}
+
+/// What a company's sign-in screen should offer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthOptions {
+    pub business_id: String,
+    pub name: String,
+    pub auth_mode: String,
+    pub ldap_available: bool,
+    pub local_available: bool,
+}
+
+#[derive(Serialize)]
 struct RefreshReq<'a> {
     refresh_token: &'a str,
 }
@@ -393,7 +412,70 @@ impl BackendClient {
             refresh_token: parsed.tokens.refresh_token,
             email: email.to_string(),
             business_id: business_id.map(|s| s.to_string()),
+            auth_method: Some("local".into()),
         })
+    }
+
+    /// `POST /v1/auth/ldap/login` — sign in with the organization's directory
+    /// credentials. The password goes to the backend over TLS and is never
+    /// stored on this machine; only the issued tokens are persisted.
+    pub async fn ldap_login(
+        &self,
+        business_id: &str,
+        username: &str,
+        password: &str,
+        os_user: &str,
+    ) -> Result<Session, String> {
+        let resp = self
+            .http
+            .post(self.url("/v1/auth/ldap/login"))
+            .json(&LdapLoginReq {
+                business_id,
+                username,
+                password,
+                os_user,
+            })
+            .send()
+            .await
+            .map_err(net_err)?;
+        if !resp.status().is_success() {
+            return Err(status_err(resp).await);
+        }
+        let parsed: LoginResp = resp.json().await.map_err(|e| e.to_string())?;
+        Ok(Session {
+            access_token: parsed.tokens.access_token,
+            refresh_token: parsed.tokens.refresh_token,
+            email: username.to_string(),
+            business_id: Some(business_id.to_string()),
+            auth_method: Some("ldap".into()),
+        })
+    }
+
+    /// `GET /v1/public/businesses/:id/auth-options`.
+    pub async fn auth_options(&self, business_id: &str) -> Result<AuthOptions, String> {
+        let resp = self
+            .http
+            .get(self.url(&format!("/v1/public/businesses/{business_id}/auth-options")))
+            .send()
+            .await
+            .map_err(net_err)?;
+        if !resp.status().is_success() {
+            return Err(status_err(resp).await);
+        }
+        resp.json().await.map_err(|e| e.to_string())
+    }
+
+    /// `POST /v1/auth/logout` — revoke this device's server-side session.
+    /// Best effort: an offline sign-out still clears local state.
+    pub async fn logout_remote(&self) {
+        let Ok(token) = self.access_token() else { return };
+        let _ = self
+            .http
+            .post(self.url("/v1/auth/logout"))
+            .bearer_auth(token)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await;
     }
 
     /// `POST /v1/auth/refresh`. Updates the stored tokens in place on success.

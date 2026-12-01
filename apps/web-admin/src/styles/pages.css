@@ -786,3 +786,70 @@ html[lang="ar"] .overview-hero-title {
     padding: 12px;
   }
 }
+
+/* Company directory (LDAP) page */
+.dir-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.dir-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+}
+.dir-stat-value {
+  font-size: 18px;
+  font-weight: 650;
+}
+.dir-stat-value.tone-ok { color: var(--ok, #16a34a); }
+.dir-stat-value.tone-warn { color: var(--warn, #d97706); }
+.dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 18px;
+  margin-bottom: 14px;
+}
+.dir-span { grid-column: 1 / -1; }
+.dir-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 6px 0 12px;
+}
+.dir-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.dir-test-user { max-width: 240px; }
+.dir-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dir-sample {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  font-size: 12px;
+}
+.dir-secret pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-strong, rgba(0, 0, 0, 0.05));
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.dir-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}

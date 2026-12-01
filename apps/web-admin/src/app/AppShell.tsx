@@ -34,6 +34,7 @@ const NAV: Array<{ to: string; key: string; icon: IconName; end?: boolean }> = [
 
 const NAV_ADMIN: Array<{ to: string; key: string; icon: IconName }> = [
   { to: "/devices", key: "devices", icon: "monitor" },
+  { to: "/directory", key: "directory", icon: "building" },
   { to: "/settings", key: "settings", icon: "settings" },
 ];
 

@@ -14,6 +14,7 @@ const Employees = lazy(() => import("./pages/Employees"));
 const EmployeeDay = lazy(() => import("./pages/EmployeeDay"));
 const LiveMonitor = lazy(() => import("./pages/LiveMonitor"));
 const Tasks = lazy(() => import("./pages/Tasks"));
+const Directory = lazy(() => import("./pages/Directory"));
 const Devices = lazy(() => import("./pages/Devices"));
 const Settings = lazy(() => import("./pages/Settings"));
 
@@ -49,6 +50,7 @@ export default function App() {
                 <Route path="live" element={page(<LiveMonitor />)} />
                 <Route path="tasks" element={page(<Tasks />)} />
                 <Route path="devices" element={page(<Devices />)} />
+                <Route path="directory" element={page(<Directory />)} />
                 <Route path="settings" element={page(<Settings />)} />
                 <Route path="monitoring" element={<Navigate to="/settings?tab=schedules" replace />} />
                 <Route path="organization" element={<Navigate to="/settings?tab=organization" replace />} />

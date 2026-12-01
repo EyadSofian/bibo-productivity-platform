@@ -5,7 +5,8 @@
     "live": "Live",
     "tasks": "Tasks",
     "devices": "Devices",
-    "settings": "Settings"
+    "settings": "Settings",
+    "directory": "Company directory"
   },
   "shell": {
     "navigation": "Navigation",

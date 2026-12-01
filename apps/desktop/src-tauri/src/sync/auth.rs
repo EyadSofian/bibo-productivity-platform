@@ -21,6 +21,10 @@ pub struct Session {
     /// Resolved business id, if the login picked one.
     #[serde(default)]
     pub business_id: Option<String>,
+    /// "local" (BiBo password) or "ldap" (organization directory). Absent on
+    /// sessions saved by older versions, which were always local.
+    #[serde(default)]
+    pub auth_method: Option<String>,
 }
 
 /// Managed Tauri state: the current session, mirrored to a file on disk.
@@ -172,6 +176,7 @@ mod tests {
             refresh_token: format!("refresh-{access}"),
             email: "employee@example.com".into(),
             business_id: None,
+            auth_method: None,
         }
     }
 

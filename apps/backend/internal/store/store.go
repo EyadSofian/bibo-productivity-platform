@@ -136,6 +136,8 @@ func (s *Store) ListPublicBusinesses(ctx context.Context) ([]PublicBusiness, err
 		`SELECT b.id, b.name, u.display_name
 		   FROM businesses b
 		   JOIN users u ON u.id = b.owner_user_id
+		   LEFT JOIN organization_auth_settings a ON a.business_id = b.id
+		  WHERE COALESCE(a.public_listing_enabled, true)
 		  ORDER BY b.name`)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,32 @@
+# Local test environment: OpenLDAP (TLS, synthetic users) + Postgres.
+# Usage: ./gen-certs.sh && docker compose up -d
+services:
+  openldap:
+    image: osixia/openldap:1.5.0
+    command: --copy-service
+    environment:
+      LDAP_ORGANISATION: Example
+      LDAP_DOMAIN: example.org
+      LDAP_ADMIN_PASSWORD: admin-test-only
+      LDAP_READONLY_USER: "true"
+      LDAP_READONLY_USER_USERNAME: bibo-reader
+      LDAP_READONLY_USER_PASSWORD: reader-test-only
+      LDAP_TLS: "true"
+      LDAP_TLS_CRT_FILENAME: ldap.crt
+      LDAP_TLS_KEY_FILENAME: ldap.key
+      LDAP_TLS_CA_CRT_FILENAME: ca.crt
+      LDAP_TLS_VERIFY_CLIENT: never
+    volumes:
+      - ./certs:/container/service/slapd/assets/certs
+      - ./ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom
+    ports:
+      - "10389:389"
+      - "10636:636"
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ctracking
+      POSTGRES_PASSWORD: ctracking
+      POSTGRES_DB: ctracking_test
+    ports:
+      - "55439:5432"

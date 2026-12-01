@@ -1,0 +1,102 @@
+# Synthetic directory for BiBo Enterprise Managed Mode tests.
+# All people, passwords and groups are fictitious.
+
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: ou=contractors,dc=example,dc=org
+objectClass: organizationalUnit
+ou: contractors
+
+dn: uid=alice,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Anderson
+sn: Anderson
+mail: alice@example.org
+employeeNumber: 1001
+departmentNumber: Engineering
+userPassword: Alice-Passw0rd!
+
+dn: uid=bob,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Brown
+sn: Brown
+mail: bob@example.org
+employeeNumber: 1002
+departmentNumber: Sales
+manager: uid=alice,ou=people,dc=example,dc=org
+userPassword: Bob-Passw0rd!
+
+dn: uid=carol,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Clark
+sn: Clark
+mail: carol@example.org
+employeeNumber: 1003
+userPassword: Carol-Passw0rd!
+
+dn: uid=dave,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Davis
+sn: Davis
+mail: dave@example.org
+employeeNumber: 1004
+employeeType: disabled
+userPassword: Dave-Passw0rd!
+
+dn: uid=erin,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: erin
+cn: Erin Evans
+sn: Evans
+mail: erin@example.org
+employeeNumber: 1005
+userPassword: Erin-Passw0rd!
+
+dn: cn=dup-one,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: dupuser
+cn: dup-one
+sn: One
+userPassword: Dup-Passw0rd!
+
+dn: cn=dup-two,ou=contractors,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: dupuser
+cn: dup-two
+sn: Two
+userPassword: Dup-Passw0rd!
+
+dn: uid=frank,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: frank
+cn: Frank Foster
+sn: Foster
+mail: frank@example.org
+employeeNumber: 1006
+userPassword: Frank-Passw0rd!
+
+dn: cn=bibo-users,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: bibo-users
+member: uid=alice,ou=people,dc=example,dc=org
+member: uid=bob,ou=people,dc=example,dc=org
+member: uid=dave,ou=people,dc=example,dc=org
+member: uid=erin,ou=people,dc=example,dc=org
+member: uid=frank,ou=people,dc=example,dc=org
+member: cn=dup-one,ou=people,dc=example,dc=org
+member: cn=dup-two,ou=contractors,dc=example,dc=org
+
+dn: cn=engineering,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: engineering
+member: uid=alice,ou=people,dc=example,dc=org

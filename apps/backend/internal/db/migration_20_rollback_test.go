@@ -49,6 +49,25 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 	for _, stmt := range []string{
 		// Later migrations do not touch the media tables, but goose refuses
 		// to re-apply 20–26 underneath a newer recorded version.
+		// 00028_enterprise_identity Down.
+		`DROP TABLE enterprise_audit_events`,
+		`DROP TABLE authentication_sessions`,
+		`DROP TABLE managed_device_enrollments`,
+		`DROP TABLE enterprise_enrollment_tokens`,
+		`DROP TABLE directory_sync_jobs`,
+		`DROP TABLE directory_group_mappings`,
+		`DROP TABLE directory_groups`,
+		`DROP TABLE external_identities`,
+		`DROP TABLE ldap_connections`,
+		`DROP TABLE directory_connectors`,
+		`DROP TABLE organization_auth_settings`,
+		`DROP INDEX idx_memberships_business_status`,
+		`ALTER TABLE memberships DROP COLUMN status_reason`,
+		`ALTER TABLE memberships DROP COLUMN status_changed_at`,
+		`ALTER TABLE memberships DROP COLUMN status`,
+		`ALTER TABLE users DROP CONSTRAINT users_identifier_chk`,
+		`ALTER TABLE users ADD CONSTRAINT users_identifier_chk CHECK (email IS NOT NULL OR username IS NOT NULL)`,
+		`ALTER TABLE users DROP COLUMN auth_source`,
 		`DROP INDEX businesses_join_code_unique`,
 		`ALTER TABLE businesses DROP COLUMN join_code`,
 		`ALTER TABLE keystroke_buckets DROP COLUMN mouse_px`,
@@ -67,7 +86,7 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 		`DROP TABLE task_events`,
 		`DROP TABLE task_work_sessions`,
 		`DROP TABLE tasks`,
-		`DELETE FROM goose_db_version WHERE version_id IN (20,21,22,23,24,25,26,27)`,
+		`DELETE FROM goose_db_version WHERE version_id IN (20,21,22,23,24,25,26,27,28)`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("rollback %q: %v", stmt, err)

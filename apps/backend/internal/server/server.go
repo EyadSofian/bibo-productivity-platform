@@ -11,6 +11,7 @@ import (
 
 	"ctracking/backend/internal/auth"
 	"ctracking/backend/internal/config"
+	"ctracking/backend/internal/enterprise"
 	"ctracking/backend/internal/filestore"
 	"ctracking/backend/internal/handlers"
 	"ctracking/backend/internal/live"
@@ -64,6 +65,9 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	r.GET("/healthz", handlers.NewHealthHandler(st, cfg.LegacyStillCaptureEnabled).Health)
 
 	tok := auth.NewManager(cfg.JWTSecret)
+	// Server-side sessions make sid-bearing access tokens revocable within
+	// the checker's cache window. Legacy tokens are unaffected.
+	tok.SetSessionChecker(st)
 	authH := handlers.NewAuthHandler(st, tok)
 	ownerH := handlers.NewOwnerHandler(st, cfg.LegacyStillCaptureEnabled)
 	syncH := handlers.NewSyncHandler(st)
@@ -128,10 +132,15 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	a.POST("/login", authLimiter, authH.Login)
 	a.POST("/refresh", authH.Refresh)
 
+	if cfg.EnterpriseModeEnabled {
+		registerEnterprise(ctx, cfg, st, tok, v1, authLimiter)
+	}
+
 	// Protected routes. Owner/sync/report routes register under this group in
 	// later tasks.
 	authed := v1.Group("", tok.Required())
 	authed.GET("/me", authH.Me)
+	authed.POST("/auth/logout", authH.Logout)
 
 	// Owner: business + employee management.
 	authed.POST("/businesses", ownerH.CreateBusiness)
@@ -332,4 +341,78 @@ func recordingStoreFor(cfg *config.Config) media.RecordingStore {
 		return media.NewUnconfiguredStore()
 	}
 	return s
+}
+
+// registerEnterprise mounts Enterprise Managed Mode (ADR 0005).
+func registerEnterprise(ctx context.Context, cfg *config.Config, st *store.Store, tok *auth.Manager, v1 *gin.RouterGroup, authLimiter gin.HandlerFunc) {
+	box, err := enterprise.NewSecretBox(cfg.EnterpriseSecretKey)
+	if err != nil {
+		// A malformed key must not silently disable encryption.
+		obs.Error("invalid ENTERPRISE_SECRET_KEY; bind credentials cannot be stored", "err", err)
+		box = nil
+	}
+	if box == nil {
+		obs.Warn("ENTERPRISE_SECRET_KEY is not set; LDAP bind credentials cannot be stored")
+	}
+	svc := enterprise.NewService(st, box, enterprise.NewConnectorHub(), enterprise.Options{
+		AllowPrivateTargets: cfg.LDAPAllowPrivateTargets, AllowedPorts: cfg.LDAPAllowedPorts})
+	h := handlers.NewEnterpriseHandler(st, tok, svc, cfg.PublicBaseURL)
+	svc.StartScheduler(ctx, func(biz string, out enterprise.SyncOutcome, err error) {
+		outcome, reason := "success", out.Code
+		if err != nil || out.Status != "succeeded" {
+			outcome = "failure"
+		}
+		if err != nil {
+			reason = "SYNC_ERROR"
+		}
+		_ = st.InsertAudit(context.Background(), store.AuditEvent{BusinessID: biz, ActorType: "system", ActorID: "scheduler",
+			Action: "directory.sync", TargetType: "sync_job", TargetID: out.JobID, Outcome: outcome, Reason: reason,
+			Metadata: map[string]any{"seen": out.Stats.Seen, "provisioned": out.Stats.Provisioned,
+				"deactivated": out.Stats.Deactivated, "trigger": "scheduled"}})
+	})
+
+	// Public, rate-limited: credentials and enrollment secrets pass here.
+	v1.POST("/auth/ldap/login", authLimiter, h.LDAPLogin)
+	v1.GET("/public/businesses/:id/auth-options", h.AuthOptions)
+	v1.POST("/enrollment/enroll", authLimiter, h.Enroll)
+	v1.POST("/enrollment/status", middleware.IngestRateLimit(), h.DeviceStatus)
+
+	// Directory connector protocol (tenant-scoped bearer token).
+	conn := v1.Group("/connector", h.ConnectorAuth())
+	conn.POST("/poll", h.ConnectorPoll)
+	conn.POST("/jobs/:job_id/result", h.ConnectorResult)
+
+	// Owner administration.
+	e := v1.Group("/enterprise/businesses/:id", tok.Required(), h.RequireOwner())
+	e.GET("/overview", h.Overview)
+	e.GET("/auth-settings", h.GetAuthSettings)
+	e.PUT("/auth-settings", h.PutAuthSettings)
+	e.GET("/ldap", h.GetLDAP)
+	e.PUT("/ldap", h.PutLDAP)
+	e.POST("/ldap/test", h.TestLDAP)
+	e.POST("/ldap/preview", h.PreviewImport)
+	e.POST("/sync", h.RunSync)
+	e.GET("/sync-jobs", h.ListSyncJobs)
+	e.GET("/directory/users", h.ListDirectoryUsers)
+	e.POST("/directory/users/:identity_id/link", h.LinkIdentity)
+	e.POST("/directory/users/:identity_id/provision", h.ProvisionIdentity)
+	e.POST("/directory/users/:identity_id/unlink", h.UnlinkIdentity)
+	e.POST("/members/:user_id/status", h.SetMemberStatus)
+	e.POST("/members/:user_id/sessions/revoke", h.RevokeMemberSessions)
+	e.GET("/groups", h.ListGroups)
+	e.POST("/group-mappings", h.CreateGroupMapping)
+	e.DELETE("/group-mappings/:mapping_id", h.DeleteGroupMapping)
+	e.GET("/devices", h.ListManagedDevices)
+	e.POST("/devices/:enrollment_id/revoke", h.RevokeManagedDevice)
+	e.GET("/enrollment-tokens", h.ListEnrollmentTokens)
+	e.POST("/enrollment-tokens", h.CreateEnrollmentToken)
+	e.POST("/enrollment-tokens/:token_id/revoke", h.RevokeEnrollmentToken)
+	e.GET("/deployment-config", h.DeploymentConfig)
+	e.GET("/connectors", h.ListConnectors)
+	e.POST("/connectors", h.CreateConnector)
+	e.POST("/connectors/:connector_id/rotate", h.RotateConnector)
+	e.POST("/connectors/:connector_id/revoke", h.RevokeConnector)
+	e.GET("/sessions", h.ListSessions)
+	e.POST("/sessions/:session_id/revoke", h.RevokeSession)
+	e.GET("/audit", h.ListAudit)
 }
