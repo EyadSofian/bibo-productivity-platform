@@ -496,7 +496,14 @@ function SignInCard({ biz, onChanged }: { biz: string; onChanged: () => void }) 
           onChange={(v) => void save({ ...s, join_code_enabled: v })}
           label={t("directory.joinCode")}
         />
+        <Toggle
+          checked={s.managed_passwordless}
+          disabled={saving || s.auth_mode === "local"}
+          onChange={(v) => void save({ ...s, managed_passwordless: v })}
+          label={t("directory.passwordless")}
+        />
       </div>
+      <p className="field-hint">{t("directory.passwordlessHint")}</p>
       <p className="field-hint">{t("directory.ownerRecovery")}</p>
       <p className="field-hint">
         {t("directory.companyId")} <code dir="ltr">{biz}</code>

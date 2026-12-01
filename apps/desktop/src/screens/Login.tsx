@@ -79,7 +79,15 @@ export function Login({
 
   // An IT-provided managed.json pins the company and makes the directory
   // sign-in the default, so employees never pick a company or see join codes.
+  // On a managed, enrolled device the org may also allow passwordless sign-in:
+  // try it silently first, and only fall back to the form if it doesn't apply.
   useEffect(() => {
+    let cancelled = false;
+    invoke<Session | null>("managed_auto_login")
+      .then((session) => {
+        if (!cancelled && session) onLoggedIn(session);
+      })
+      .catch(() => {});
     invoke<ManagedConfig>("managed_config")
       .then((cfg) => {
         if (cfg.organization_id) {
@@ -92,7 +100,10 @@ export function Login({
     invoke<PublicBusiness[]>("list_businesses")
       .then(setBusinesses)
       .catch(() => {});
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [onLoggedIn]);
 
   useEffect(() => {
     setOptions(null);

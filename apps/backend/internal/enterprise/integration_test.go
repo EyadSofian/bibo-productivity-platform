@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"ctracking/backend/internal/enterprise"
 	"ctracking/backend/internal/store"
 	"ctracking/backend/internal/testutil"
@@ -321,5 +323,103 @@ func TestSessionRotationAndRevocation(t *testing.T) {
 	}
 	if ok, _ := st.SessionActive(ctx, sid); ok {
 		t.Fatal("session must be revoked after reuse")
+	}
+}
+
+// enrollTestDevice mints an enrollment token, consumes it, and returns a working
+// device credential for the fixture's organization.
+func enrollTestDevice(t *testing.T, f fixture) (deviceID, deviceSecret string) {
+	t.Helper()
+	ctx := context.Background()
+	entToken, entHash, _, err := enterprise.NewToken(enterprise.PrefixEnrollment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateEnrollmentToken(ctx, f.owner.ID, f.biz.ID, "test", "stable", time.Hour, 10, entHash, enterprise.PrefixEnrollment); err != nil {
+		t.Fatal(err)
+	}
+	secret, secretHash, _, err := enterprise.NewToken(enterprise.PrefixDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceID = uuid.NewString()
+	if _, err := f.st.EnrollDevice(ctx, store.EnrollInput{TokenHash: entHash, DeviceID: deviceID, SecretHash: secretHash}); err != nil {
+		t.Fatal(err)
+	}
+	_ = entToken
+	return deviceID, secret
+}
+
+func loginPwless(f fixture, osUser, deviceID, deviceSecret string) (enterprise.LoginResult, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := f.svc.LDAPLogin(ctx, enterprise.LoginRequest{BusinessID: f.biz.ID, Username: osUser, OSUser: osUser,
+		DeviceID: deviceID, DeviceSecret: deviceSecret})
+	var le *enterprise.LoginError
+	if errors.As(err, &le) {
+		return res, le.Code
+	}
+	if err != nil {
+		return res, "ERR:" + err.Error()
+	}
+	return res, ""
+}
+
+// TestManagedPasswordlessLogin covers Mode B (ADR 0005 §6): an enrolled managed
+// device signs in the directory user of its current OS login with no password,
+// while every account-eligibility rule still holds and the device secret is the
+// non-negotiable gate.
+func TestManagedPasswordlessLogin(t *testing.T) {
+	ldapEnv(t)
+	ctx := context.Background()
+	st := store.New(testutil.Pool(t))
+	f := setup(t, st, "pwless", nil)
+
+	deviceID, deviceSecret := enrollTestDevice(t, f)
+
+	// Disabled by default: even an enrolled device cannot skip the password.
+	if _, code := loginPwless(f, "alice", deviceID, deviceSecret); code != "PASSWORDLESS_NOT_ENABLED" {
+		t.Fatalf("passwordless must be off by default: got %q", code)
+	}
+
+	set := store.DefaultAuthSettings(f.biz.ID)
+	set.AuthMode, set.JoinCodeEnabled, set.ManagedPasswordless = "ldap", false, true
+	if _, err := st.SaveAuthSettings(ctx, f.owner.ID, set); err != nil {
+		t.Fatal(err)
+	}
+
+	// Happy path: alice signs in with no password, provisioned on first contact.
+	first, code := loginPwless(f, "alice", deviceID, deviceSecret)
+	if code != "" || !first.Provisioned || first.UserID == "" {
+		t.Fatalf("alice passwordless login: code=%q res=%+v", code, first)
+	}
+	if first.DeviceID == nil || *first.DeviceID != deviceID {
+		t.Fatalf("passwordless session must be device-bound: %+v", first)
+	}
+	again, code := loginPwless(f, "alice", deviceID, deviceSecret)
+	if code != "" || again.Provisioned || again.UserID != first.UserID {
+		t.Fatalf("second passwordless login must reuse the account: code=%q res=%+v", code, again)
+	}
+
+	// Without a device credential there is no proof of identity at all.
+	if _, c := login(f, "alice", ""); c != "INVALID_CREDENTIALS" {
+		t.Errorf("passwordless without device: got %q", c)
+	}
+	// A wrong device secret is rejected like an unenrolled machine.
+	if _, c := loginPwless(f, "alice", deviceID, "bds_wrongsecretwrongsecret"); c != "DEVICE_NOT_ENROLLED" {
+		t.Errorf("passwordless with bad device secret: got %q", c)
+	}
+	// Directory rules still apply with no password.
+	if _, c := loginPwless(f, "carol", deviceID, deviceSecret); c != "NOT_ELIGIBLE" {
+		t.Errorf("passwordless carol (not in group): got %q", c)
+	}
+	if _, c := loginPwless(f, "dave", deviceID, deviceSecret); c != "ACCOUNT_DISABLED" {
+		t.Errorf("passwordless dave (disabled): got %q", c)
+	}
+	if _, c := loginPwless(f, "nobody", deviceID, deviceSecret); c != "INVALID_CREDENTIALS" {
+		t.Errorf("passwordless unknown user: got %q", c)
+	}
+	if _, c := loginPwless(f, "alice)(uid=*", deviceID, deviceSecret); c != "INVALID_CREDENTIALS" {
+		t.Errorf("passwordless filter injection: got %q", c)
 	}
 }

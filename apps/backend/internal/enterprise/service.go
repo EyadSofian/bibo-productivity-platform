@@ -149,7 +149,14 @@ func (s *Service) LDAPLogin(ctx context.Context, req LoginRequest) (LoginResult,
 		return LoginResult{}, loginErr(http.StatusBadRequest, "IDENTITY_ASSERTION_UNSUPPORTED",
 			"Verified managed enrollment is not configured for this organization; sign in with your directory credentials.", "mode_b_unsupported")
 	}
-	if req.Password == "" || !directory.ValidUsername(req.Username) {
+	if !directory.ValidUsername(req.Username) {
+		return LoginResult{}, errInvalid("empty_or_malformed_input")
+	}
+	// Managed passwordless (ADR 0005 §6): an empty password is only acceptable
+	// when the request carries device credentials. The device secret is the sole
+	// proof of identity here, so a missing one is rejected before anything else.
+	passwordless := req.Password == ""
+	if passwordless && (req.DeviceID == "" || req.DeviceSecret == "") {
 		return LoginResult{}, errInvalid("empty_or_malformed_input")
 	}
 	limiterKey := req.BusinessID + "|" + strings.ToLower(req.Username)
@@ -163,6 +170,10 @@ func (s *Service) LDAPLogin(ctx context.Context, req LoginRequest) (LoginResult,
 	}
 	if settings.AuthMode != "ldap" && settings.AuthMode != "mixed" {
 		return LoginResult{}, loginErr(http.StatusForbidden, "LDAP_NOT_ENABLED", "Directory sign-in is not enabled for this organization.", "auth_mode_"+settings.AuthMode)
+	}
+	if passwordless && !settings.ManagedPasswordless {
+		return LoginResult{}, loginErr(http.StatusForbidden, "PASSWORDLESS_NOT_ENABLED",
+			"Automatic managed sign-in is not enabled for this organization.", "passwordless_disabled")
 	}
 	conn, err := s.store.GetLDAPConnection(ctx, req.BusinessID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && !conn.Enabled) {
@@ -193,12 +204,27 @@ func (s *Service) LDAPLogin(ctx context.Context, req LoginRequest) (LoginResult,
 	} else if settings.EnrollmentPolicy == "required" {
 		return LoginResult{}, loginErr(http.StatusForbidden, "DEVICE_NOT_ENROLLED", "This computer is not enrolled with your organization.", "device_credential_missing")
 	}
+	// Passwordless identity rests entirely on the device secret, so it must have
+	// verified against a live, non-revoked enrollment regardless of the org's
+	// enrollment policy. An unenrolled device under an 'optional' policy leaves
+	// res.EnrollmentID empty and is refused here.
+	if passwordless && res.EnrollmentID == "" {
+		return LoginResult{}, loginErr(http.StatusForbidden, "DEVICE_NOT_ENROLLED", "This computer is not enrolled with your organization.", "passwordless_device_unverified")
+	}
 
 	dir, err := s.DirectoryFor(conn)
 	if err != nil {
 		return LoginResult{}, s.directoryFailure(err)
 	}
-	entry, err := dir.Authenticate(ctx, req.Username, req.Password)
+	var entry directory.Entry
+	if passwordless {
+		// No password is proven; the read-only service account confirms the user
+		// exists in the directory. Disabled and group eligibility are still
+		// enforced below, exactly as for a password sign-in.
+		entry, err = dir.LookupUser(ctx, req.Username)
+	} else {
+		entry, err = dir.Authenticate(ctx, req.Username, req.Password)
+	}
 	if err != nil {
 		if errors.Is(err, directory.ErrInvalidCredentials) || errors.Is(err, directory.ErrUserNotFound) {
 			s.failures.fail(limiterKey)
@@ -210,7 +236,8 @@ func (s *Service) LDAPLogin(ctx context.Context, req LoginRequest) (LoginResult,
 		}
 		return LoginResult{}, s.directoryFailure(err)
 	}
-	// From here the password is proven, so precise answers leak nothing.
+	// From here identity is established (password proven, or directory-confirmed
+	// on a verified managed device), so precise answers leak nothing.
 	if entry.Disabled {
 		return LoginResult{}, loginErr(http.StatusForbidden, "ACCOUNT_DISABLED", "Your directory account is disabled.", "directory_disabled")
 	}

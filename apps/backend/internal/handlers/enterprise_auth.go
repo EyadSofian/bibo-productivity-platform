@@ -184,8 +184,10 @@ func (h *EnterpriseHandler) AuthOptions(c *gin.Context) {
 		"join_code_enabled":  set.JoinCodeEnabled && set.AuthMode != "ldap",
 		"enterprise_managed": set.EnterpriseManaged,
 		"enrollment_policy":  set.EnrollmentPolicy,
-		// LDAP is never presented as passwordless SSO.
-		"passwordless": false,
+		// Managed passwordless: the agent may auto sign in the current OS user on
+		// an enrolled device. Only advertised when LDAP is actually ready, so a
+		// half-configured org never sends agents down the passwordless path.
+		"passwordless": set.ManagedPasswordless && ldapReady,
 	})
 }
 

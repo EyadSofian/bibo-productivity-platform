@@ -68,6 +68,10 @@ struct LdapLoginReq<'a> {
     password: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     os_user: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    device_id: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    device_secret: &'a str,
 }
 
 /// What a company's sign-in screen should offer.
@@ -78,6 +82,27 @@ pub struct AuthOptions {
     pub auth_mode: String,
     pub ldap_available: bool,
     pub local_available: bool,
+    /// The org allows an enrolled managed device to sign the current OS user in
+    /// without a password.
+    #[serde(default)]
+    pub passwordless: bool,
+}
+
+#[derive(Serialize)]
+struct EnrollReq<'a> {
+    enrollment_token: &'a str,
+    device_id: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    hostname: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    os: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    agent_version: &'a str,
+}
+
+#[derive(Deserialize)]
+struct EnrollResp {
+    device_secret: String,
 }
 
 #[derive(Serialize)]
@@ -425,6 +450,8 @@ impl BackendClient {
         username: &str,
         password: &str,
         os_user: &str,
+        device_id: &str,
+        device_secret: &str,
     ) -> Result<Session, String> {
         let resp = self
             .http
@@ -434,6 +461,8 @@ impl BackendClient {
                 username,
                 password,
                 os_user,
+                device_id,
+                device_secret,
             })
             .send()
             .await
@@ -449,6 +478,36 @@ impl BackendClient {
             business_id: Some(business_id.to_string()),
             auth_method: Some("ldap".into()),
         })
+    }
+
+    /// `POST /v1/enrollment/enroll` — consume a one-time enrollment token and
+    /// receive this device's secret. Returns the secret on success.
+    pub async fn enroll_device(
+        &self,
+        enrollment_token: &str,
+        device_id: &str,
+        hostname: &str,
+        os: &str,
+        agent_version: &str,
+    ) -> Result<String, String> {
+        let resp = self
+            .http
+            .post(self.url("/v1/enrollment/enroll"))
+            .json(&EnrollReq {
+                enrollment_token,
+                device_id,
+                hostname,
+                os,
+                agent_version,
+            })
+            .send()
+            .await
+            .map_err(net_err)?;
+        if !resp.status().is_success() {
+            return Err(status_err(resp).await);
+        }
+        let parsed: EnrollResp = resp.json().await.map_err(|e| e.to_string())?;
+        Ok(parsed.device_secret)
     }
 
     /// `GET /v1/public/businesses/:id/auth-options`.

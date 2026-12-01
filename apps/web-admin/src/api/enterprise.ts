@@ -14,6 +14,7 @@ export type AuthSettings = {
   deactivation_action: "suspend_and_revoke" | "revoke_sessions_only";
   session_max_age_hours: number;
   offline_grace_hours: number;
+  managed_passwordless: boolean;
 };
 
 export type LdapConnection = {

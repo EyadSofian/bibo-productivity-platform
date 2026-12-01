@@ -49,6 +49,8 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 	for _, stmt := range []string{
 		// Later migrations do not touch the media tables, but goose refuses
 		// to re-apply 20–26 underneath a newer recorded version.
+		// 00029_managed_passwordless Down (newest first).
+		`ALTER TABLE organization_auth_settings DROP COLUMN managed_passwordless`,
 		// 00028_enterprise_identity Down.
 		`DROP TABLE enterprise_audit_events`,
 		`DROP TABLE authentication_sessions`,
@@ -86,7 +88,7 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 		`DROP TABLE task_events`,
 		`DROP TABLE task_work_sessions`,
 		`DROP TABLE tasks`,
-		`DELETE FROM goose_db_version WHERE version_id IN (20,21,22,23,24,25,26,27,28)`,
+		`DELETE FROM goose_db_version WHERE version_id IN (20,21,22,23,24,25,26,27,28,29)`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("rollback %q: %v", stmt, err)

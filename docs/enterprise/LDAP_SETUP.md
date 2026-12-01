@@ -84,6 +84,31 @@ enter the company username and password. The app stays signed in across restarts
 The company ID is shown at the bottom of *How employees sign in* on the Company directory page. The file contains no secrets.
 With it, the app opens straight to the company sign-in for that company.
 
+### Automatic sign-in (no password, domain-joined machines)
+
+On IT-managed, domain-joined computers the app can sign the **current Windows user**
+in automatically, with no password and no screen — the employee sees nothing.
+
+1. Dashboard → **Company directory** → **How employees sign in** → turn on
+   **Automatic sign-in on managed devices (no password)**. (Needs a working directory
+   connection; it is off by default.)
+2. Enroll each machine so it carries a trusted device credential. Add a one-time
+   **enrollment token** to `managed.json` (Dashboard → Company directory → enrollment
+   tokens — a `bet_…` value). The app enrolls itself on first run and stores a
+   per-device secret; the token is consumed once:
+
+   ```json
+   { "organization_id": "<business id>", "enrollment_token": "bet_...", "auth_provider": "ldap" }
+   ```
+
+   Use a token with enough uses for your fleet, or a short-lived token per batch.
+
+How it stays safe: identity rests on the enrolled device plus the Windows login, so
+only turn this on for company-controlled machines. Every directory rule still applies —
+a user who is disabled, removed, or outside the allowed group cannot sign in, and if the
+directory is unreachable the attempt is refused. If a machine is lost, revoke its device
+in the dashboard. Owners keep BiBo-password break-glass access.
+
 ## 5. Internal LDAP: the directory connector
 
 The connector is a small program you run on any machine **inside** the office network.

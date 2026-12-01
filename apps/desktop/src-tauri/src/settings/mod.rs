@@ -80,6 +80,12 @@ pub struct Settings {
     /// changed. Sent with auth + sync so the backend can attribute rows to a device.
     #[serde(default)]
     pub device_id: String,
+    /// Per-device secret (`bds_…`) from managed enrollment. Proves this is an
+    /// IT-enrolled machine so the agent can sign the current OS user in without a
+    /// password. Empty until the device enrolls. Local credential, same posture
+    /// as the session tokens.
+    #[serde(default)]
+    pub managed_device_secret: String,
     /// UI language code (e.g. "en", "zh", "ja"). Persisted so the native side
     /// (tray, notifications) can localize to match the in-app choice. Default "en".
     #[serde(default = "default_locale")]
@@ -157,6 +163,7 @@ impl Default for Settings {
             onboarding_completed: false,
             managed_locked: false,
             device_id: String::new(),
+            managed_device_secret: String::new(),
             locale: default_locale(),
         }
     }

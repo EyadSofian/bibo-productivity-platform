@@ -112,11 +112,23 @@ Jobs are in-process on the backend (Railway runs a single replica; documented).
 - An enrolled device does **not** identify an employee. LDAP sign-in from a managed
   device presents `device_id` + device secret; sessions are bound to that device and
   revoked with it.
-- Mode B (verified managed enrollment) requires a signed, user-specific assertion. No
-  such signer exists in a pure-LDAP estate (LDAP has no token issuance), so the server
-  rejects identity-less association and the agent always falls back to Mode A
-  (one-time LDAP sign-in). The `identity_assertion` field is reserved and rejected
-  until a verifier is configured. This is documented, not faked.
+- Mode B v1 — **device-attested passwordless** (`managed_passwordless`, per-org,
+  off by default). On a domain-joined, IT-managed machine the OS login *is* the
+  directory account, so the enrolled device asserts the current OS username and the
+  server signs that directory user in with **no password**: it confirms, via the
+  read-only service account (`LookupUser`), that the user exists, is enabled and is
+  group-eligible — every rule a password sign-in enforces, minus the bind. The
+  per-device secret is the proof of trust; without a verified, non-revoked device the
+  attempt is refused regardless of enrollment policy, and an empty password without
+  device credentials is rejected as malformed. Trust model: a managed device's secret
+  plus the asserted OS user, appropriate for company-controlled, domain-joined estates
+  and documented as such. The agent reads the OS user from the OS, never from input;
+  the session is device-bound and revoked with the device.
+- Mode B v2 — **cryptographically signed assertion** (Kerberos/SSPI or an OIDC/SAML
+  IdP) remains future work for estates that have a token issuer. The
+  `identity_assertion` field stays reserved and rejected until such a verifier is
+  configured; pure-LDAP estates use the device-attested path above. This is
+  documented, not faked.
 
 ### 7. Rollout
 `ENTERPRISE_MODE_ENABLED=false` hides every new route except none (they 404) and the

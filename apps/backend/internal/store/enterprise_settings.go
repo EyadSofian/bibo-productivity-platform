@@ -37,7 +37,10 @@ type AuthSettings struct {
 	DeactivationAction   string    `json:"deactivation_action"`
 	SessionMaxAgeHours   int       `json:"session_max_age_hours"`
 	OfflineGraceHours    int       `json:"offline_grace_hours"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	// ManagedPasswordless lets an enrolled managed device start a session for
+	// the directory user of its current OS login without a typed password.
+	ManagedPasswordless bool      `json:"managed_passwordless"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 // DefaultAuthSettings is the behaviour of an organization with no row: the
@@ -53,10 +56,10 @@ func (s *Store) GetAuthSettings(ctx context.Context, businessID string) (AuthSet
 	a := AuthSettings{BusinessID: businessID}
 	err := s.pool.QueryRow(ctx, `
 		SELECT auth_mode, enterprise_managed, join_code_enabled, public_listing_enabled, enrollment_policy,
-		       deactivation_action, session_max_age_hours, offline_grace_hours, updated_at
+		       deactivation_action, session_max_age_hours, offline_grace_hours, managed_passwordless, updated_at
 		  FROM organization_auth_settings WHERE business_id = $1`, businessID).Scan(
 		&a.AuthMode, &a.EnterpriseManaged, &a.JoinCodeEnabled, &a.PublicListingEnabled, &a.EnrollmentPolicy,
-		&a.DeactivationAction, &a.SessionMaxAgeHours, &a.OfflineGraceHours, &a.UpdatedAt)
+		&a.DeactivationAction, &a.SessionMaxAgeHours, &a.OfflineGraceHours, &a.ManagedPasswordless, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) || invalidUUID(err) {
 		return DefaultAuthSettings(businessID), nil
 	}
@@ -68,16 +71,19 @@ func (s *Store) SaveAuthSettings(ctx context.Context, actorID string, a AuthSett
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO organization_auth_settings
 		    (business_id, auth_mode, enterprise_managed, join_code_enabled, public_listing_enabled,
-		     enrollment_policy, deactivation_action, session_max_age_hours, offline_grace_hours, updated_at, updated_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now(), $10)
+		     enrollment_policy, deactivation_action, session_max_age_hours, offline_grace_hours,
+		     managed_passwordless, updated_at, updated_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), $11)
 		ON CONFLICT (business_id) DO UPDATE SET
 		    auth_mode = EXCLUDED.auth_mode, enterprise_managed = EXCLUDED.enterprise_managed,
 		    join_code_enabled = EXCLUDED.join_code_enabled, public_listing_enabled = EXCLUDED.public_listing_enabled,
 		    enrollment_policy = EXCLUDED.enrollment_policy, deactivation_action = EXCLUDED.deactivation_action,
 		    session_max_age_hours = EXCLUDED.session_max_age_hours, offline_grace_hours = EXCLUDED.offline_grace_hours,
+		    managed_passwordless = EXCLUDED.managed_passwordless,
 		    updated_at = now(), updated_by = EXCLUDED.updated_by`,
 		a.BusinessID, a.AuthMode, a.EnterpriseManaged, a.JoinCodeEnabled, a.PublicListingEnabled,
-		a.EnrollmentPolicy, a.DeactivationAction, a.SessionMaxAgeHours, a.OfflineGraceHours, actorID)
+		a.EnrollmentPolicy, a.DeactivationAction, a.SessionMaxAgeHours, a.OfflineGraceHours,
+		a.ManagedPasswordless, actorID)
 	if err != nil {
 		return AuthSettings{}, err
 	}

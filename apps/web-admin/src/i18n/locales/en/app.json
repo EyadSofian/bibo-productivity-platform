@@ -464,6 +464,8 @@
     "signinSub": "Switching to company accounts needs a saved, enabled and successfully tested connection.",
     "signinMode": "Sign-in mode",
     "joinCode": "Allow joining with a join code",
+    "passwordless": "Automatic sign-in on managed devices (no password)",
+    "passwordlessHint": "On an enrolled, IT-managed computer the app signs in the current Windows user automatically, with no password. Identity rests on the enrolled device; only turn this on for company-controlled machines.",
     "ownerRecovery": "You (the owner) can always sign in with your BiBo password, so you can fix settings if the directory is down.",
     "usersTitle": "Directory employees",
     "usersSub": "{{count}} people from the directory",

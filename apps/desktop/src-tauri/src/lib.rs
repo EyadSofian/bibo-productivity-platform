@@ -115,6 +115,7 @@ pub fn run() {
             commands::login,
             commands::logout,
             commands::ldap_login,
+            commands::managed_auto_login,
             commands::auth_options,
             commands::managed_config,
             commands::current_session,

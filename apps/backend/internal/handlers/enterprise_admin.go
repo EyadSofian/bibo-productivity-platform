@@ -81,6 +81,7 @@ type authSettingsReq struct {
 	DeactivationAction   string `json:"deactivation_action"`
 	SessionMaxAgeHours   int    `json:"session_max_age_hours"`
 	OfflineGraceHours    int    `json:"offline_grace_hours"`
+	ManagedPasswordless  bool   `json:"managed_passwordless"`
 }
 
 // PutAuthSettings is PUT .../auth-settings.
@@ -126,12 +127,18 @@ func (h *EnterpriseHandler) PutAuthSettings(c *gin.Context) {
 		// Directory-only organizations never accept join codes.
 		req.JoinCodeEnabled = false
 	}
+	if req.ManagedPasswordless && req.AuthMode == "local" {
+		// Passwordless sign-in is a directory feature; it is meaningless without it.
+		entError(c, http.StatusBadRequest, "INVALID_REQUEST", "managed_passwordless requires directory sign-in (ldap or mixed)", false)
+		return
+	}
 	before, _ := h.store.GetAuthSettings(c.Request.Context(), biz)
 	set, err := h.store.SaveAuthSettings(c.Request.Context(), actorOf(c), store.AuthSettings{
 		BusinessID: biz, AuthMode: req.AuthMode, EnterpriseManaged: req.EnterpriseManaged,
 		JoinCodeEnabled: req.JoinCodeEnabled, PublicListingEnabled: req.PublicListingEnabled,
 		EnrollmentPolicy: req.EnrollmentPolicy, DeactivationAction: req.DeactivationAction,
 		SessionMaxAgeHours: req.SessionMaxAgeHours, OfflineGraceHours: req.OfflineGraceHours,
+		ManagedPasswordless: req.ManagedPasswordless,
 	})
 	if err != nil {
 		serverError(c, err)

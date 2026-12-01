@@ -545,10 +545,76 @@ pub async fn ldap_login(
 ) -> Result<Session, String> {
     let client = BackendClient::new(backend_url(), auth.inner().clone());
     let session = client
-        .ldap_login(business_id.trim(), username.trim(), &password, &os_user())
+        .ldap_login(business_id.trim(), username.trim(), &password, &os_user(), "", "")
         .await?;
     auth.store(session.clone())?;
     Ok(session)
+}
+
+/// Sign the current OS user in automatically on an enrolled, IT-managed device,
+/// with no password and no interaction. Returns `None` whenever automatic
+/// sign-in does not apply (no managed company, org hasn't enabled it, the device
+/// cannot be enrolled, or the directory declines), so the caller falls back to
+/// the normal sign-in screen. Never surfaces an error to the user.
+#[tauri::command]
+pub async fn managed_auto_login(
+    auth: State<'_, Arc<AuthState>>,
+    settings: State<'_, Arc<crate::settings::SettingsState>>,
+) -> Result<Option<Session>, String> {
+    let cfg = managed_config();
+    let Some(org) = cfg.organization_id.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let client = BackendClient::new(backend_url(), auth.inner().clone());
+    // Only proceed when the organization has turned on managed passwordless and
+    // LDAP is actually ready (both reported by auth-options).
+    match client.auth_options(org.trim()).await {
+        Ok(opts) if opts.passwordless && opts.ldap_available => {}
+        _ => return Ok(None),
+    }
+
+    let (device_id, mut device_secret) = {
+        let s = settings.current.lock().unwrap();
+        (s.device_id.clone(), s.managed_device_secret.clone())
+    };
+    if device_id.is_empty() {
+        return Ok(None);
+    }
+
+    // Enroll on first contact if IT shipped a one-time enrollment token.
+    if device_secret.is_empty() {
+        let Some(token) = cfg.enrollment_token.filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        match client
+            .enroll_device(token.trim(), &device_id, &host_name(), os_name(), agent_version())
+            .await
+        {
+            Ok(secret) => {
+                device_secret = secret;
+                let mut s = settings.current.lock().unwrap();
+                s.managed_device_secret = device_secret.clone();
+                let _ = crate::settings::save(&settings.path, &s);
+            }
+            Err(_) => return Ok(None),
+        }
+    }
+    if device_secret.is_empty() {
+        return Ok(None);
+    }
+
+    match client
+        .ldap_login(org.trim(), &os_user(), "", &os_user(), &device_id, &device_secret)
+        .await
+    {
+        Ok(session) => {
+            auth.store(session.clone())?;
+            Ok(Some(session))
+        }
+        // Any refusal (ineligible, disabled, directory down) falls back to the
+        // normal sign-in screen rather than blocking the employee.
+        Err(_) => Ok(None),
+    }
 }
 
 /// Which sign-in methods a company offers.
@@ -570,15 +636,25 @@ pub async fn auth_options(
 pub struct ManagedConfig {
     pub organization_id: Option<String>,
     pub auth_provider: Option<String>,
+    /// One-time enrollment token (`bet_…`) IT places in managed.json so the
+    /// device can enroll itself for passwordless sign-in. Not returned to the UI
+    /// for display — used only by the auto-login flow. Consumed on first run.
+    #[serde(skip)]
+    pub enrollment_token: Option<String>,
 }
 
 #[tauri::command]
 pub fn managed_config() -> ManagedConfig {
+    let env_token = std::env::var("CTRACKING_ENROLLMENT_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     if let Ok(id) = std::env::var("CTRACKING_ORG_ID") {
         if !id.trim().is_empty() {
             return ManagedConfig {
                 organization_id: Some(id.trim().to_string()),
                 auth_provider: Some("ldap".into()),
+                enrollment_token: env_token,
             };
         }
     }
@@ -608,15 +684,33 @@ pub fn managed_config() -> ManagedConfig {
     ManagedConfig {
         organization_id: get("organization_id"),
         auth_provider: get("auth_provider"),
+        enrollment_token: env_token.or_else(|| get("enrollment_token")),
     }
 }
 
 /// The signed-in OS account, recorded on the server session for support and
-/// audit. Display/association only — it is never treated as proof of identity.
+/// audit. On a managed passwordless sign-in it also names the directory user the
+/// enrolled device is asserting. On Windows `USERNAME` is the sAMAccountName,
+/// which matches the directory's username attribute.
 fn os_user() -> String {
     std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_default()
+}
+
+/// Best-effort machine hostname, recorded on enrollment for the admin device list.
+fn host_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_default()
+}
+
+fn os_name() -> &'static str {
+    std::env::consts::OS
+}
+
+fn agent_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
 }
 
 /// The current session, or `None` when logged out. Drives the login UI.
