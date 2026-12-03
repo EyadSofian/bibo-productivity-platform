@@ -42,7 +42,7 @@
     "colWhen": "Lúc"
   },
   "ui": {
-    "brandAlt": "BiBoTracking",
+    "brandAlt": "Sora",
     "stepOf": "Bước {{current}} trên {{total}}"
   },
   "liveActive": "Screen sharing is active",

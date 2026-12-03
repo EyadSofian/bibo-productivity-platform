@@ -29,13 +29,17 @@ export default function Devices() {
   );
 
   const all = useMemo(
-    () => (devices.data?.devices ?? []).map((d) => overrides.get(d.id) ?? d),
+    () => (devices.data?.devices ?? []).map((d) => {
+      const override = overrides.get(d.id);
+      return override ? { ...d, monitoring_enabled: override.monitoring_enabled, deleted_at: override.deleted_at } : d;
+    }),
     [devices.data, overrides],
   );
   const active = all.filter((d) => !d.deleted_at);
   const archived = all.filter((d) => d.deleted_at);
   const list = showArchived ? archived : active;
   const connected = active.filter((d) => isConnected(d)).length;
+  const offline = active.filter((d) => d.monitoring_enabled && !isConnected(d)).length;
 
   usePageHeader(t("devices.title"), t("devices.subtitle", { count: active.length, connected }));
 
@@ -58,6 +62,11 @@ export default function Devices() {
 
   return (
     <div className="page">
+      {offline > 0 && (
+        <div className="alert alert-danger" role="status" aria-live="polite">
+          {t("devices.offlineNotice", { count: offline })}
+        </div>
+      )}
       <Card
         title={showArchived ? t("devices.archivedTitle") : t("devices.listTitle")}
         sub={t("devices.listSub")}

@@ -1,36 +1,18 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import lockupLight from "./assets/lockup-light.png";
-import lockupDark from "./assets/lockup-dark.png";
+import appIcon from "../src-tauri/icons/128x128.png";
 
-/** BrandMark — the standalone app icon (purple gradient tile + pulse line), used
- *  on the welcome surface above the heading. Matches the offline-app mockup. */
 export function BrandMark() {
-  return (
-    <span className="brand-mark" aria-hidden>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="M4.5 12 h3.2 l1.8 -4.4 l2.4 8.8 l1.8 -4.4 h4.5" />
-      </svg>
-    </span>
-  );
+  return <img className="brand-mark" src={appIcon} alt="" />;
 }
 
-/** BrandLogo — the lockup for the welcome surface; theme picked in CSS. */
 export function BrandLogo() {
-  const { t } = useTranslation("media");
+  const { t } = useTranslation("common");
   return (
-    <>
-      <img className="auth-logo logo-light" src={lockupLight} alt={t("ui.brandAlt")} />
-      <img className="auth-logo logo-dark" src={lockupDark} alt={t("ui.brandAlt")} />
-    </>
+    <span className="auth-logo">
+      <img src={appIcon} alt="" width={40} height={40} />
+      {t("appName")}
+    </span>
   );
 }
 

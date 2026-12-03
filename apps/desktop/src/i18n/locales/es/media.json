@@ -42,7 +42,7 @@
     "colWhen": "Cuándo"
   },
   "ui": {
-    "brandAlt": "BiBoTracking",
+    "brandAlt": "Sora",
     "stepOf": "Paso {{current}} de {{total}}"
   },
   "liveActive": "Screen sharing is active",

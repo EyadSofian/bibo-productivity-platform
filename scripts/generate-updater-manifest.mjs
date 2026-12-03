@@ -63,7 +63,7 @@ async function platformEntry(bundle, publishedName = path.basename(bundle)) {
 
 const manifest = {
   version: config.version,
-  notes: `BiBoTracking ${config.version}`,
+  notes: `${config.productName} ${config.version}`,
   pub_date: new Date().toISOString(),
   platforms: {
     // Tauri emits a stable macOS archive name. Give each published copy a

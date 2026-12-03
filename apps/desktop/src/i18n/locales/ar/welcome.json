@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "مرحبًا بك في BiBoTracking",
+    "title": "مرحبًا بك في Sora",
     "sub": "اختر الطريقة التي تريد استخدام التطبيق بها.",
     "local": {
       "title": "أنا فقط",
@@ -19,13 +19,13 @@
     "status": "الحالة",
     "paused": "متوقف مؤقتًا",
     "tracking": "قيد المتابعة",
-    "open": "فتح BiBoTracking",
+    "open": "فتح Sora",
     "start": "بدء المتابعة",
     "stop": "إيقاف المتابعة",
-    "quit": "إنهاء BiBoTracking"
+    "quit": "إنهاء Sora"
   },
   "consent": {
-    "title": "ما الذي يلتقطه BiBoTracking",
+    "title": "ما الذي يلتقطه Sora",
     "subtitle": "أربعة أنواع من النشاط. وأنت المتحكم دائمًا.",
     "shots": {
       "t": "لقطات الشاشة",

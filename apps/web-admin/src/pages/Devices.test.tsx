@@ -64,4 +64,25 @@ describe("Devices", () => {
     expect(isConnected(device({ last_seen_at: "2026-10-18T09:57:00Z" }), now)).toBe(false);
     expect(isConnected(device({ last_seen_at: null }), now)).toBe(false);
   });
+
+  it("alerts for monitored devices without a recent check-in", async () => {
+    vi.mocked(api.listDevices).mockResolvedValue({
+      devices: [
+        device({ last_seen_at: new Date(Date.now() - 180_000).toISOString() }),
+        device({ id: "d2", monitoring_enabled: false, last_seen_at: null }),
+        device({ id: "d3", deleted_at: new Date().toISOString(), last_seen_at: null }),
+      ],
+    });
+    await renderPage(<Devices />);
+    expect(await screen.findByText(/1 monitored device\(s\) have not checked in recently/)).toBeTruthy();
+  });
+
+  it("does not alert for a connected or intentionally disabled device", async () => {
+    vi.mocked(api.listDevices).mockResolvedValue({
+      devices: [device({}), device({ id: "d2", monitoring_enabled: false, last_seen_at: null })],
+    });
+    await renderPage(<Devices />);
+    await screen.findAllByText("ENGO-LAPTOP-01");
+    expect(screen.queryByText(/have not checked in recently/)).toBeNull();
+  });
 });

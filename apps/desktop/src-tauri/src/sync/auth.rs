@@ -27,12 +27,20 @@ pub struct Session {
     pub auth_method: Option<String>,
 }
 
+fn session_matches_organization(session: &Session, organization: Option<&str>) -> bool {
+    organization.is_none_or(|id| {
+        session.business_id.as_deref() == Some(id)
+            && session.auth_method.as_deref().unwrap_or("local") == "local"
+    })
+}
+
 /// Managed Tauri state: the current session, mirrored to a file on disk.
 ///
 /// The `Mutex<Option<Session>>` is the live cache; the file is the durable copy
 /// that survives restarts. Both are kept in lock-step by `store` / `clear`.
 pub struct AuthState {
     path: PathBuf,
+    local_organization: Option<String>,
     current: Mutex<Option<Session>>,
     // Every background worker shares this state. When an access token expires,
     // only one of them may exchange the refresh token; the rest reuse the token
@@ -43,14 +51,16 @@ pub struct AuthState {
 
 impl AuthState {
     /// Build the state, loading any persisted session from `path`.
-    pub fn load(path: PathBuf) -> Self {
-        let current = read_file(&path);
+    pub fn load(path: PathBuf, local_organization: Option<String>) -> Self {
+        let current = read_file(&path)
+            .filter(|session| session_matches_organization(session, local_organization.as_deref()));
         // Identify the restored user to Sentry up front (covers crashes before any login).
         if let Some(s) = &current {
             crate::obs::set_user(&s.email, s.business_id.as_deref());
         }
         AuthState {
             path,
+            local_organization,
             current: Mutex::new(current),
             refresh: tokio::sync::Mutex::new(()),
         }
@@ -68,6 +78,9 @@ impl AuthState {
 
     /// Persist a session to disk and the in-memory cache.
     pub fn store(&self, session: Session) -> Result<(), String> {
+        if !session_matches_organization(&session, self.local_organization.as_deref()) {
+            return Err("This installation requires a Sora account in the assigned organization.".into());
+        }
         write_file(&self.path, &session)?;
         crate::obs::set_user(&session.email, session.business_id.as_deref());
         *self.current.lock().unwrap() = Some(session);
@@ -96,7 +109,9 @@ impl AuthState {
     /// an upgrade; the persisted session is their hand-off point.
     pub(crate) fn adopt_persisted_after(&self, rejected: &str) -> Option<String> {
         let persisted = read_file(&self.path)?;
-        if persisted.access_token == rejected {
+        if persisted.access_token == rejected
+            || !session_matches_organization(&persisted, self.local_organization.as_deref())
+        {
             return None;
         }
         let access = persisted.access_token.clone();
@@ -166,7 +181,7 @@ mod tests {
             "ctracking-auth-{name}-{}.json",
             uuid::Uuid::new_v4()
         ));
-        let state = AuthState::load(path.clone());
+        let state = AuthState::load(path.clone(), None);
         (path, state)
     }
 
@@ -198,7 +213,7 @@ mod tests {
     fn overlapping_process_adopts_the_token_persisted_by_its_peer() {
         let (path, first) = test_state("handoff");
         first.store(session("old")).unwrap();
-        let second = AuthState::load(path.clone());
+        let second = AuthState::load(path.clone(), None);
         first
             .update_tokens("new".into(), "refresh-new".into())
             .unwrap();
@@ -206,5 +221,28 @@ mod tests {
         assert_eq!(second.adopt_persisted_after("old").as_deref(), Some("new"));
         assert_eq!(second.session().unwrap().access_token, "new");
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn managed_local_install_only_restores_local_sessions_for_its_organization() {
+        let (path, previous) = test_state("managed-local");
+        let mut existing = session("old");
+        existing.business_id = Some("assigned-org".into());
+        existing.auth_method = Some("ldap".into());
+        previous.store(existing.clone()).unwrap();
+
+        let managed = AuthState::load(path.clone(), Some("assigned-org".into()));
+        assert!(managed.session().is_none());
+        assert_eq!(managed.adopt_persisted_after("expired"), None);
+
+        existing.auth_method = Some("local".into());
+        existing.business_id = Some("different-org".into());
+        assert!(managed.store(existing.clone()).is_err());
+
+        existing.business_id = Some("assigned-org".into());
+        managed.store(existing).unwrap();
+        let restored = AuthState::load(path, Some("assigned-org".into()));
+        assert_eq!(restored.session().unwrap().access_token, "old");
+        restored.clear().unwrap();
     }
 }

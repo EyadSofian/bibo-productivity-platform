@@ -16,11 +16,12 @@ import { Browser } from "./screens/Browser";
 import { Activity } from "./screens/Activity";
 import { Tasks } from "./screens/Tasks";
 import { Settings, type AppSettings, type CaptureManaged } from "./screens/Settings";
-import { Login, type Session } from "./screens/Login";
+import { Login, type ManagedConfig, type Session } from "./screens/Login";
 import { Welcome } from "./screens/Welcome";
 import { Onboarding } from "./screens/Onboarding";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { AppTrayMenu } from "./components/AppTrayMenu";
+import { EmployeeStatus } from "./components/EmployeeStatus";
 
 type Screen =
   | "Dashboard"
@@ -130,6 +131,7 @@ function App() {
   const [captureManaged, setCaptureManaged] = useState<CaptureManaged | null>(null);
   // undefined = still checking; null = logged out; Session = logged in.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [managedConfig, setManagedConfig] = useState<ManagedConfig | null>(null);
   // Whether the user clicked "I have an account" on the welcome screen.
   const [showLogin, setShowLogin] = useState(false);
   // Installed app version (from tauri.conf.json), shown under the sidebar brand.
@@ -140,6 +142,7 @@ function App() {
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
+    invoke<ManagedConfig>("managed_config").then(setManagedConfig).catch(() => setManagedConfig({}));
   }, []);
 
   // Product analytics (ticket 133): UI clicks → Aptabase. (`app_active` is emitted
@@ -197,25 +200,26 @@ function App() {
   }, [session]);
 
   // Past the auth gate when either signed in OR running in personal/local mode.
-  const pastAuthGate = session != null || settings?.local_only === true;
+  const managedLocal = managedConfig?.auth_provider === "local" && !!managedConfig.organization_id;
+  const pastAuthGate = session != null || (!managedLocal && settings?.local_only === true);
 
   // Reaching the welcome page re-arms onboarding: whichever path the user takes
   // from there (Only me or sign-in), the intro flow shows again afterwards.
   useEffect(() => {
-    if (session === undefined || settings === null) return; // still loading
+    if (session === undefined || settings === null || managedConfig === null) return;
     if (!pastAuthGate && settings.onboarding_completed) {
       updateSettings({ onboarding_completed: false });
     }
-  }, [session, settings, pastAuthGate]);
+  }, [session, settings, managedConfig, pastAuthGate]);
 
   // Tracking must not run before setup is complete (BRI-22): pause it on the
   // welcome/login/onboarding surfaces (native tray icon goes red), resume when
   // the user reaches the main app.
   const inSetup = !pastAuthGate || settings?.onboarding_completed === false;
   useEffect(() => {
-    if (session === undefined || settings === null) return; // still loading
+    if (session === undefined || settings === null || managedConfig === null) return;
     invoke("set_in_setup", { inSetup }).catch(() => {});
-  }, [session === undefined, settings === null, inSetup]);
+  }, [session === undefined, settings === null, managedConfig === null, inSetup]);
 
   // Startup permission check (ticket: no OS prompts at launch). The app no longer
   // requests permissions on startup; instead, once per launch, if a required
@@ -330,7 +334,7 @@ function App() {
     try {
       await invoke("logout");
     } catch {
-      /* clear locally regardless */
+      return;
     }
     // Only drop the session — settings are local (no auth) and are loaded once on
     // mount. Clearing them here left the router stuck on the loading gate
@@ -341,7 +345,7 @@ function App() {
   }
 
   // Wait until we know both the session and local settings before routing.
-  if (session === undefined || settings === null) {
+  if (session === undefined || settings === null || managedConfig === null) {
     return (
       <div className="login">
         <div className="muted">{t("loading")}</div>
@@ -350,8 +354,12 @@ function App() {
   }
   // No account and not in personal/local mode → the welcome/persona branch.
   if (!pastAuthGate) {
-    return showLogin ? (
-      <Login onLoggedIn={setSession} onBack={() => setShowLogin(false)} />
+    return showLogin || managedLocal ? (
+      <Login
+        config={managedConfig}
+        onLoggedIn={setSession}
+        onBack={managedLocal ? undefined : () => setShowLogin(false)}
+      />
     ) : (
       <Welcome
         onUseLocally={() => updateSettings({ local_only: true })}
@@ -361,7 +369,7 @@ function App() {
   }
 
   // First-run onboarding (3 steps: what's captured → configure → permissions),
-  // shown once per install. Step 1 is the "What BiBoTracking captures" disclosure,
+  // shown once per install. Step 1 explains what Sora captures,
   // so finishing/skipping it also records `consented` (gates capture on Windows).
   if (settings && !settings.onboarding_completed) {
     return (
@@ -370,6 +378,17 @@ function App() {
         captureManaged={captureManaged}
         onChange={updateSettings}
         onFinish={() => updateSettings({ onboarding_completed: true, consented: true })}
+      />
+    );
+  }
+
+  if (managedLocal) {
+    return (
+      <EmployeeStatus
+        status={status}
+        session={session!}
+        needsPermissions={permNotice}
+        onToggleTracking={toggleTracking}
       />
     );
   }
@@ -388,7 +407,7 @@ function App() {
     <div className="app">
       <VideoMonitoringStatus />
       <div className="app-titlebar" onMouseDown={dragWindow}>
-        <span className="app-titlebar-title">BiBoTracking — {t(`nav.${screen}`)}</span>
+        <span className="app-titlebar-title">{t("appLabel")} — {t(`nav.${screen}`)}</span>
         <AppTrayMenu status={status} onToggleTracking={toggleTracking} locked={trackingLocked} />
       </div>
       <div className="app-body">

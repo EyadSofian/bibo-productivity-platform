@@ -235,7 +235,11 @@ pub fn run() {
             trackers::start_browser_fallback(db.clone(), control.clone());
 
             // Auth/session (task 51): load any persisted session from disk.
-            let auth = Arc::new(sync::AuthState::load(data_dir.join("session.json")));
+            let managed_config = commands::managed_config();
+            let auth = Arc::new(sync::AuthState::load(
+                data_dir.join("session.json"),
+                managed_config.local_organization().map(str::to_owned),
+            ));
             app.manage(auth.clone());
 
             let media_status = Arc::new(media::MediaStatus::default());

@@ -45,7 +45,7 @@ export function RemoteAssistIndicator() {
       <span className="remote-assist-indicator__pulse" aria-hidden />
       <span className="remote-assist-indicator__copy">
         <strong>{t("remoteAssist.title")}</strong>
-        <small>{t("remoteAssist.subtitle", { owner: status?.owner_name || "BiBoTracking" })}</small>
+        <small>{t("remoteAssist.subtitle", { owner: status?.owner_name || t("appName") })}</small>
       </span>
       <button
         type="button"

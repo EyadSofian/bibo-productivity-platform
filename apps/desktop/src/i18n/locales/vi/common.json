@@ -1,5 +1,7 @@
 {
-  "appName": "BiBoTracking",
+  "appName": "Sora",
+  "appLabel": "Sora — Ghi nhận hoạt động làm việc",
+  "employeeStatus": {"description": "Hoạt động làm việc được ghi nhận theo chính sách công ty. Quản trị viên có thể xem chi tiết. Trạng thái ghi nhận luôn hiển thị ở khay hệ thống.", "background": "Tiếp tục trong nền"},
   "language": "Ngôn ngữ",
   "loading": "Đang tải…",
   "remoteAssist": { "title": "Hỗ trợ từ xa đang hoạt động", "subtitle": "{{owner}} có thể xem và điều khiển màn hình này", "stop": "Dừng truy cập", "stopping": "Đang dừng…" },

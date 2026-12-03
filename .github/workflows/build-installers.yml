@@ -158,7 +158,15 @@ jobs:
           }
 
           $installedAgent = $Matches[1]
-          $expectedVersion = (Get-Content apps/desktop/package.json | ConvertFrom-Json).version
+          if ($installedAgent -ne (Join-Path $env:ProgramFiles 'BiBoTracking\ctracking.exe')) {
+            throw "Upgrade changed the existing installation path: $installedAgent"
+          }
+          $appConfig = Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json
+          $appEntry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BiBoTracking'
+          if ($appEntry.DisplayName -ne $appConfig.productName) {
+            throw "Installed Apps displays '$($appEntry.DisplayName)', expected '$($appConfig.productName)'"
+          }
+          $expectedVersion = $appConfig.version
           $installedVersion = (Get-Item $installedAgent).VersionInfo.ProductVersion
           if (-not $installedVersion.StartsWith($expectedVersion)) {
             throw "Upgrade left version $installedVersion installed; expected $expectedVersion"

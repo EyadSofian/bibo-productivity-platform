@@ -20,7 +20,7 @@ type AuthOptions = {
   ldap_available: boolean;
   local_available: boolean;
 };
-type ManagedConfig = { organization_id?: string | null; auth_provider?: string | null };
+export type ManagedConfig = { organization_id?: string | null; auth_provider?: string | null };
 type Mode = "company" | "bibo";
 
 /* Inline icons (no icon dependency — matches the inline-mark style used elsewhere). */
@@ -58,9 +58,11 @@ const BackIcon = () => (
 /// employee signs in with their pre-created account — the backend resolves their
 /// company from their membership, so there's nothing to pick.
 export function Login({
+  config,
   onLoggedIn,
   onBack,
 }: {
+  config: ManagedConfig;
   onLoggedIn: (s: Session) => void;
   onBack?: () => void;
 }) {
@@ -71,10 +73,11 @@ export function Login({
   const [busy, setBusy] = useState(false);
   // "company" signs in with the organization's directory (LDAP) account;
   // "bibo" is the original BiBo email/username + password sign-in.
-  const [mode, setMode] = useState<Mode>("bibo");
-  const [presetOrg, setPresetOrg] = useState<string | null>(null);
+  const presetOrg = config.organization_id ?? null;
+  const managedLocal = !!presetOrg && config.auth_provider === "local";
+  const [mode, setMode] = useState<Mode>(presetOrg && !managedLocal ? "company" : "bibo");
   const [businesses, setBusinesses] = useState<PublicBusiness[]>([]);
-  const [businessId, setBusinessId] = useState("");
+  const [businessId, setBusinessId] = useState(presetOrg ?? "");
   const [options, setOptions] = useState<AuthOptions | null>(null);
 
   // An IT-provided managed.json pins the company and makes the directory
@@ -82,44 +85,37 @@ export function Login({
   // On a managed, enrolled device the org may also allow passwordless sign-in:
   // try it silently first, and only fall back to the form if it doesn't apply.
   useEffect(() => {
+    if (managedLocal) return;
     let cancelled = false;
     invoke<Session | null>("managed_auto_login")
       .then((session) => {
         if (!cancelled && session) onLoggedIn(session);
       })
       .catch(() => {});
-    invoke<ManagedConfig>("managed_config")
-      .then((cfg) => {
-        if (cfg.organization_id) {
-          setPresetOrg(cfg.organization_id);
-          setBusinessId(cfg.organization_id);
-          setMode("company");
-        }
-      })
-      .catch(() => {});
-    invoke<PublicBusiness[]>("list_businesses")
-      .then(setBusinesses)
-      .catch(() => {});
+    if (!presetOrg) {
+      invoke<PublicBusiness[]>("list_businesses").then(setBusinesses).catch(() => {});
+    }
     return () => {
       cancelled = true;
     };
-  }, [onLoggedIn]);
+  }, [managedLocal, onLoggedIn, presetOrg]);
 
   useEffect(() => {
     setOptions(null);
-    if (!businessId) return;
+    if (!businessId || managedLocal) return;
     invoke<AuthOptions>("auth_options", { businessId })
       .then(setOptions)
       .catch(() => setOptions(null));
-  }, [businessId]);
+  }, [businessId, managedLocal]);
 
   const ldapUnavailable = mode === "company" && options !== null && !options.ldap_available;
 
   // Open the web signup wizard in the system browser (same as the Welcome screen).
   async function openSignup() {
     try {
-      const url = await invoke<string>("signup_url");
-      await openUrl(url);
+      const url = new URL(await invoke<string>("signup_url"));
+      if (managedLocal && presetOrg) url.searchParams.set("company", presetOrg);
+      await openUrl(url.href);
     } catch {
       /* ignore — user can still sign in */
     }
@@ -144,12 +140,10 @@ export function Login({
         onLoggedIn(session);
         return;
       }
-      // No business_id: the backend resolves the employee's company from their
-      // single membership.
       const session = await invoke<Session>("login", {
         email: email.trim(),
         password,
-        businessId: null,
+        businessId: managedLocal ? presetOrg : null,
       });
       onLoggedIn(session);
     } catch (err) {

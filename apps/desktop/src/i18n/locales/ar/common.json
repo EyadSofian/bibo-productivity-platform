@@ -1,5 +1,7 @@
 {
-  "appName": "BiBoTracking",
+  "appName": "Sora",
+  "appLabel": "Sora — سجل نشاط العمل",
+  "employeeStatus": {"description": "يسجّل التطبيق نشاط العمل حسب سياسة الشركة. تفاصيل النشاط متاحة للأدمن، وحالة التسجيل ظاهرة في شريط النظام.", "background": "متابعة في الخلفية"},
   "language": "اللغة",
   "loading": "جارٍ التحميل…",
   "remoteAssist": { "title": "المساعدة عن بُعد نشطة", "subtitle": "يمكن لـ {{owner}} مشاهدة هذه الشاشة والتحكم بها", "stop": "إيقاف الوصول", "stopping": "جارٍ الإيقاف…" },

@@ -512,10 +512,10 @@ pub async fn login(
     business_id: Option<String>,
     auth: State<'_, Arc<AuthState>>,
 ) -> Result<Session, String> {
+    let config = managed_config();
+    let business_id = config.local_organization().or(business_id.as_deref());
     let client = BackendClient::new(backend_url(), auth.inner().clone());
-    let session = client
-        .login(&email, &password, business_id.as_deref())
-        .await?;
+    let session = client.login(&email, &password, business_id).await?;
     auth.store(session.clone())?;
     Ok(session)
 }
@@ -543,6 +543,9 @@ pub async fn ldap_login(
     password: String,
     auth: State<'_, Arc<AuthState>>,
 ) -> Result<Session, String> {
+    if managed_config().local_organization().is_some() {
+        return Err("This installation uses your Sora account.".into());
+    }
     let client = BackendClient::new(backend_url(), auth.inner().clone());
     let session = client
         .ldap_login(business_id.trim(), username.trim(), &password, &os_user(), "", "")
@@ -562,6 +565,9 @@ pub async fn managed_auto_login(
     settings: State<'_, Arc<crate::settings::SettingsState>>,
 ) -> Result<Option<Session>, String> {
     let cfg = managed_config();
+    if cfg.local_organization().is_some() {
+        return Ok(None);
+    }
     let Some(org) = cfg.organization_id.filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
@@ -641,6 +647,15 @@ pub struct ManagedConfig {
     /// for display — used only by the auto-login flow. Consumed on first run.
     #[serde(skip)]
     pub enrollment_token: Option<String>,
+}
+
+impl ManagedConfig {
+    pub(crate) fn local_organization(&self) -> Option<&str> {
+        if self.auth_provider.as_deref() == Some("local") {
+            return self.organization_id.as_deref();
+        }
+        None
+    }
 }
 
 #[tauri::command]

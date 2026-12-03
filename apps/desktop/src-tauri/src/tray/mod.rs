@@ -110,24 +110,24 @@ fn tr(locale: &str, key: &str) -> String {
             "الإصدار",
         ),
         "quit" => s(
-            "Quit BiBoTracking",
-            "退出 BiBoTracking",
-            "BiBoTracking を終了",
-            "Thoát BiBoTracking",
-            "Keluar dari BiBoTracking",
-            "Quitter BiBoTracking",
-            "Salir de BiBoTracking",
-            "إنهاء BiBoTracking",
+            "Quit Sora",
+            "退出 Sora",
+            "Sora を終了",
+            "Thoát Sora",
+            "Keluar dari Sora",
+            "Quitter Sora",
+            "Salir de Sora",
+            "إنهاء Sora",
         ),
         "tip_tracking" => s(
-            "tracking",
+            "recording activity",
             "正在跟踪",
             "トラッキング中",
             "đang theo dõi",
             "melacak",
             "suivi en cours",
             "en seguimiento",
-            "قيد المتابعة",
+            "جارٍ تسجيل النشاط",
         ),
         "tip_idle" => s(
             "idle (not counting)",
@@ -344,7 +344,7 @@ fn render(app: &AppHandle, state: State) {
             State::Idle => tr(&loc, "tip_idle"),
             State::Paused => tr(&loc, "tip_paused"),
         };
-        let tip = format!("BiBoTracking — {word}");
+        let tip = format!("Sora — {word}");
         // The glyph's tint conveys the state — no separate dot/badge needed.
         let _ = tray.set_icon(Some(icon_for(state)));
         let _ = tray.set_tooltip(Some(tip));

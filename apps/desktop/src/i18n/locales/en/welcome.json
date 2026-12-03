@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "Welcome to BiBoTracking",
+    "title": "Welcome to Sora",
     "sub": "Choose how you want to use the app.",
     "local": {
       "title": "Just me",
@@ -19,13 +19,13 @@
     "status": "Status",
     "paused": "Paused",
     "tracking": "Tracking",
-    "open": "Open BiBoTracking",
+    "open": "Open Sora",
     "start": "Start tracking",
     "stop": "Stop tracking",
-    "quit": "Quit BiBoTracking"
+    "quit": "Quit Sora"
   },
   "consent": {
-    "title": "What BiBoTracking captures",
+    "title": "What Sora captures",
     "subtitle": "Four kinds of activity. You are always in control.",
     "shots": {
       "t": "Screenshots",

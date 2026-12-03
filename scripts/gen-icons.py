@@ -1,6 +1,7 @@
-"""Generate the BiBoTracking icon sets from the BrandMark (ui.tsx): a purple
-gradient tile (150deg, #8170f2 -> #6c5ce7, like `.welcome .brand-mark`) holding
-the white circle + pulse-line glyph.
+"""Generate the Sora desktop and the shared activity tray and extension icons.
+
+The desktop icon uses an S monogram. The tray and extension use the circle
+and pulse-line glyph.
 
 Writes:
   - apps/desktop/src-tauri/icons/  (app PNGs, Square*Logo, StoreLogo, .icns, .ico)
@@ -13,7 +14,7 @@ Needs: Pillow, macOS `iconutil` for the .icns.
 import os
 import subprocess
 import tempfile
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ICONS = os.path.join(ROOT, "apps/desktop/src-tauri/icons")
@@ -47,15 +48,15 @@ def draw_brand_glyph(d, cx, cy, glyph_px, color):
         d.ellipse([px - w / 2, py - w / 2, px + w / 2, py + w / 2], fill=color)
 
 
-def gradient_tile(S, radius):
+def gradient_tile(S, radius, colors=(GRAD_A, GRAD_B)):
     """S x S rounded-rect tile filled with the 150deg brand gradient."""
     big = int(S * 1.6)
     grad = Image.linear_gradient("L").resize((big, big), Image.BILINEAR)
     grad = grad.rotate(-30, resample=Image.BICUBIC)  # ~CSS 150deg
     grad = grad.crop(((big - S) // 2, (big - S) // 2,
                       (big - S) // 2 + S, (big - S) // 2 + S))
-    a = Image.new("RGBA", (S, S), GRAD_A)
-    b = Image.new("RGBA", (S, S), GRAD_B)
+    a = Image.new("RGBA", (S, S), colors[0])
+    b = Image.new("RGBA", (S, S), colors[1])
     tile = Image.composite(b, a, grad)
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1],
@@ -65,15 +66,21 @@ def gradient_tile(S, radius):
 
 
 def app_master(size=1024, margin_frac=0.085, ss=2):
-    """App icon: transparent margin, gradient tile, white glyph (like welcome)."""
+    """Draw the Sora monogram on a deep green tile."""
     S = size * ss
     m = int(S * margin_frac)
     tile_span = S - 2 * m
-    tile = gradient_tile(tile_span, radius=int(tile_span * 16 / 56))
+    tile = gradient_tile(tile_span, radius=round(tile_span * 0.23),
+                         colors=((26, 105, 83, 255), (9, 54, 46, 255)))
+    font = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                              round(tile_span * 0.78))
+    d = ImageDraw.Draw(tile)
+    left, top, right, bottom = d.textbbox((0, 0), "S", font=font)
+    d.text(((tile_span - left - right) / 2, (tile_span - top - bottom) / 2),
+           "S", fill=(237, 251, 229, 255), font=font)
+
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     img.alpha_composite(tile, (m, m))
-    d = ImageDraw.Draw(img)
-    draw_brand_glyph(d, S / 2, S / 2, tile_span * 34 / 56, WHITE)
     return img.resize((size, size), Image.LANCZOS)
 
 

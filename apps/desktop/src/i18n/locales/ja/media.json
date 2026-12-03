@@ -42,7 +42,7 @@
     "colWhen": "時刻"
   },
   "ui": {
-    "brandAlt": "BiBoTracking",
+    "brandAlt": "Sora",
     "stepOf": "ステップ {{current}}／{{total}}"
   },
   "liveActive": "Screen sharing is active",

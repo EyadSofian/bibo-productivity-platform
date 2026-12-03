@@ -1,5 +1,7 @@
 {
-  "appName": "BiBoTracking",
+  "appName": "Sora",
+  "appLabel": "Sora — Registro de actividad laboral",
+  "employeeStatus": {"description": "La actividad laboral se registra según la política de la empresa. Los administradores pueden ver los detalles. El estado permanece visible en la bandeja del sistema.", "background": "Continuar en segundo plano"},
   "language": "Idioma",
   "loading": "Cargando…",
   "remoteAssist": { "title": "Asistencia remota activa", "subtitle": "{{owner}} puede ver y controlar esta pantalla", "stop": "Detener acceso", "stopping": "Deteniendo…" },

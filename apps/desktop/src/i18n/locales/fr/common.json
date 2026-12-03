@@ -1,5 +1,7 @@
 {
-  "appName": "BiBoTracking",
+  "appName": "Sora",
+  "appLabel": "Sora — Suivi de l’activité professionnelle",
+  "employeeStatus": {"description": "L’activité professionnelle est enregistrée selon la politique de l’entreprise. Les administrateurs peuvent consulter les détails. L’état reste visible dans la zone de notification.", "background": "Continuer en arrière-plan"},
   "language": "Langue",
   "loading": "Chargement…",
   "remoteAssist": { "title": "Assistance à distance active", "subtitle": "{{owner}} peut voir et contrôler cet écran", "stop": "Arrêter l’accès", "stopping": "Arrêt…" },

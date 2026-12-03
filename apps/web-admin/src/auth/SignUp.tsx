@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { createBusiness, listPublicBusinesses, register, registerEmployee } from "../api/endpoints";
 import { ApiError, type PublicBusiness } from "../api/types";
@@ -10,6 +10,7 @@ import { Icon } from "../ui/Icon";
 export function SignUp() {
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { setSession } = useAuth();
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
@@ -22,6 +23,7 @@ export function SignUp() {
   const [businessId, setBusinessId] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [joined, setJoined] = useState(false);
+  const presetCompany = businesses.find((business) => business.business_id === searchParams.get("company"));
 
   useEffect(() => {
     void listPublicBusinesses().then((res) => setBusinesses(res.businesses)).catch(() => setError(t("errors.network")));
@@ -38,7 +40,7 @@ export function SignUp() {
     try {
       if (mode === "employee") {
         await registerEmployee({
-          business_id: businessId,
+          business_id: presetCompany?.business_id ?? businessId,
           join_code: joinCode.trim(),
           email: identifier.trim(),
           password,
@@ -67,10 +69,10 @@ export function SignUp() {
           <p className="muted">{t("signUp.joinedBody")}</p>
         </div>
       ) : <>
-      <div className="toolbar" role="group" aria-label={t("signUp.accountType")}>
+      {!presetCompany && <div className="toolbar" role="group" aria-label={t("signUp.accountType")}>
         <button type="button" className={`btn ${mode === "employee" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setMode("employee"); setError(null); }}>{t("signUp.employee")}</button>
         <button type="button" className={`btn ${mode === "manager" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setMode("manager"); setError(null); }}>{t("signUp.manager")}</button>
-      </div>
+      </div>}
       <div style={{ display: "grid", gap: 6 }}>
         <h1>{t(mode === "employee" ? "signUp.employeeTitle" : "signUp.title")}</h1>
         <p className="muted">{t(mode === "employee" ? "signUp.employeeSubtitle" : "signUp.subtitle")}</p>
@@ -92,10 +94,10 @@ export function SignUp() {
         </label> : <>
           <label className="field">
             <span className="field-label">{t("signUp.selectCompany")}</span>
-            <select className="select" required value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+            {presetCompany ? <span>{presetCompany.name}</span> : <select className="select" required value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
               <option value="">{t("signUp.selectCompanyPlaceholder")}</option>
               {businesses.map((b) => <option key={b.business_id} value={b.business_id}>{b.name} — {b.owner_name}</option>)}
-            </select>
+            </select>}
           </label>
           <label className="field">
             <span className="field-label">{t("signUp.joinCode")}</span>

@@ -1,5 +1,7 @@
 {
-  "appName": "BiBoTracking",
+  "appName": "Sora",
+  "appLabel": "Sora — Pencatatan aktivitas kerja",
+  "employeeStatus": {"description": "Aktivitas kerja dicatat sesuai kebijakan perusahaan. Administrator dapat melihat detailnya. Status perekaman tetap terlihat di baki sistem.", "background": "Lanjutkan di latar belakang"},
   "language": "Bahasa",
   "loading": "Memuat…",
   "remoteAssist": { "title": "Bantuan jarak jauh aktif", "subtitle": "{{owner}} dapat melihat dan mengontrol layar ini", "stop": "Hentikan akses", "stopping": "Menghentikan…" },

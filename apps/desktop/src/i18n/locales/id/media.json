@@ -42,7 +42,7 @@
     "colWhen": "Kapan"
   },
   "ui": {
-    "brandAlt": "BiBoTracking",
+    "brandAlt": "Sora",
     "stepOf": "Langkah {{current}} dari {{total}}"
   },
   "liveActive": "Screen sharing is active",

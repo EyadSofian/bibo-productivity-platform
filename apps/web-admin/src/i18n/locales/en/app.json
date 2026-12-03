@@ -263,6 +263,7 @@
     "monitoring": "Monitoring",
     "monitoringFor": "Monitoring for {{name}}",
     "connected": "Connected",
+    "offlineNotice": "{{count}} monitored device(s) have not checked in recently. Check the last connection time below. A lost connection can have several causes.",
     "recording": "Recording",
     "archive": "Archive",
     "restore": "Restore",

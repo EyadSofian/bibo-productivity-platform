@@ -2104,18 +2104,10 @@ td {
   padding: var(--sp-5);
 }
 .auth-logo {
-  height: 32px;
-  width: auto;
-  display: block;
-}
-.logo-dark {
-  display: none;
-}
-:root[data-theme="dark"] .logo-light {
-  display: none;
-}
-:root[data-theme="dark"] .logo-dark {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 700;
 }
 .auth-foot {
   font-size: var(--fz-sm);
@@ -2577,20 +2569,11 @@ td {
   color: var(--text-muted);
 }
 
-/* purple gradient app-icon tile + white pulse line */
 .welcome .brand-mark {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(150deg, #8170f2, var(--brand));
-  box-shadow: 0 12px 26px color-mix(in srgb, var(--brand) 42%, transparent);
+  display: block;
+  width: 64px;
+  height: 64px;
   margin-bottom: var(--sp-4);
-}
-.welcome .brand-mark svg {
-  width: 30px;
-  height: 30px;
 }
 
 /* the centered text column is transparent (no card chrome) */
