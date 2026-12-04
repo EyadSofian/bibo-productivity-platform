@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "Welcome to Sora",
+    "title": "Welcome to Bebo Productivity",
     "sub": "Choose how you want to use the app.",
     "local": {
       "title": "Just me",
@@ -19,13 +19,13 @@
     "status": "Status",
     "paused": "Paused",
     "tracking": "Tracking",
-    "open": "Open Sora",
+    "open": "Open Bebo Productivity",
     "start": "Start tracking",
     "stop": "Stop tracking",
-    "quit": "Quit Sora"
+    "quit": "Quit Bebo Productivity"
   },
   "consent": {
-    "title": "What Sora captures",
+    "title": "What Bebo Productivity captures",
     "subtitle": "Four kinds of activity. You are always in control.",
     "shots": {
       "t": "Screenshots",

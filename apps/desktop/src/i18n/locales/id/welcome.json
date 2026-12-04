@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "Selamat datang di Sora",
+    "title": "Selamat datang di Bebo Productivity",
     "sub": "Pilih cara Anda ingin menggunakan aplikasi.",
     "local": {
       "title": "Hanya saya",
@@ -19,13 +19,13 @@
     "status": "Status",
     "paused": "Dijeda",
     "tracking": "Merekam",
-    "open": "Buka Sora",
+    "open": "Buka Bebo Productivity",
     "start": "Mulai merekam",
     "stop": "Hentikan rekaman",
-    "quit": "Keluar Sora"
+    "quit": "Keluar Bebo Productivity"
   },
   "consent": {
-    "title": "Apa yang direkam Sora",
+    "title": "Apa yang direkam Bebo Productivity",
     "subtitle": "Empat jenis aktivitas. Anda selalu memegang kendali.",
     "shots": {
       "t": "Tangkapan layar",

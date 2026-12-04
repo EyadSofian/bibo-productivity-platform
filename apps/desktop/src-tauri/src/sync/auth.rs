@@ -79,7 +79,7 @@ impl AuthState {
     /// Persist a session to disk and the in-memory cache.
     pub fn store(&self, session: Session) -> Result<(), String> {
         if !session_matches_organization(&session, self.local_organization.as_deref()) {
-            return Err("This installation requires a Sora account in the assigned organization.".into());
+            return Err("This installation requires a Bebo Productivity account in the assigned organization.".into());
         }
         write_file(&self.path, &session)?;
         crate::obs::set_user(&session.email, session.business_id.as_deref());

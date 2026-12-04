@@ -1,6 +1,6 @@
 {
-  "appName": "Sora",
-  "appLabel": "Sora — Employee Activity",
+  "appName": "Bebo Productivity",
+  "appLabel": "Bebo Productivity — Employee Activity",
   "employeeStatus": {"description": "Work activity is recorded according to company policy. Administrators can view activity details. Recording status stays visible in the system tray.", "background": "Continue in background"},
   "language": "Language",
   "loading": "Loading…",

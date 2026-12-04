@@ -1,4 +1,4 @@
-"""Generate the Sora desktop and the shared activity tray and extension icons.
+"""Generate the Bebo Productivity desktop and the shared activity tray and extension icons.
 
 The desktop icon uses an S monogram. The tray and extension use the circle
 and pulse-line glyph.
@@ -66,7 +66,7 @@ def gradient_tile(S, radius, colors=(GRAD_A, GRAD_B)):
 
 
 def app_master(size=1024, margin_frac=0.085, ss=2):
-    """Draw the Sora monogram on a deep green tile."""
+    """Draw the Bebo Productivity monogram on a deep green tile."""
     S = size * ss
     m = int(S * margin_frac)
     tile_span = S - 2 * m

@@ -1,7 +1,7 @@
 {
   "name": "@ctracking/desktop",
   "private": true,
-  "version": "1.6.5",
+  "version": "1.6.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri:build:universal": "tauri build --target universal-apple-darwin",
-    "sign:dev": "../../scripts/sign-macos.sh 'src-tauri/target/debug/bundle/macos/Sora - Employee Activity.app'"
+    "sign:dev": "../../scripts/sign-macos.sh 'src-tauri/target/debug/bundle/macos/Bebo Productivity.app'"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.2.8",

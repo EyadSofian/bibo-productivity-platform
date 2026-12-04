@@ -1,6 +1,6 @@
 {
-  "appName": "Sora",
-  "appLabel": "Sora — سجل نشاط العمل",
+  "appName": "Bebo Productivity",
+  "appLabel": "Bebo Productivity — سجل نشاط العمل",
   "employeeStatus": {"description": "يسجّل التطبيق نشاط العمل حسب سياسة الشركة. تفاصيل النشاط متاحة للأدمن، وحالة التسجيل ظاهرة في شريط النظام.", "background": "متابعة في الخلفية"},
   "language": "اللغة",
   "loading": "جارٍ التحميل…",

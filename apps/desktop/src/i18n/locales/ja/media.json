@@ -42,7 +42,7 @@
     "colWhen": "時刻"
   },
   "ui": {
-    "brandAlt": "Sora",
+    "brandAlt": "Bebo Productivity",
     "stepOf": "ステップ {{current}}／{{total}}"
   },
   "liveActive": "Screen sharing is active",

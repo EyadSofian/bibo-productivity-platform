@@ -1,6 +1,6 @@
 {
-  "appName": "Sora",
-  "appLabel": "Sora — Ghi nhận hoạt động làm việc",
+  "appName": "Bebo Productivity",
+  "appLabel": "Bebo Productivity — Ghi nhận hoạt động làm việc",
   "employeeStatus": {"description": "Hoạt động làm việc được ghi nhận theo chính sách công ty. Quản trị viên có thể xem chi tiết. Trạng thái ghi nhận luôn hiển thị ở khay hệ thống.", "background": "Tiếp tục trong nền"},
   "language": "Ngôn ngữ",
   "loading": "Đang tải…",

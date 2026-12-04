@@ -1,6 +1,6 @@
 {
   "title": "权限",
-  "intro": "Sora 使用以下功能。状态会自动更新。",
+  "intro": "Bebo Productivity 使用以下功能。状态会自动更新。",
   "granted": "已授权",
   "quitReopen": "退出并重新打开",
   "request": "请求授权",
@@ -11,7 +11,7 @@
   "restartNote": "部分权限需要退出并重新打开应用后才能生效。",
   "startupNotice": {
     "title": "需要权限",
-    "body": "Sora 启动时缺少部分必需权限 — 应用不会自动弹出请求。请在下方授予权限以启用完整跟踪功能。",
+    "body": "Bebo Productivity 启动时缺少部分必需权限 — 应用不会自动弹出请求。请在下方授予权限以启用完整跟踪功能。",
     "open": "打开权限页面",
     "dismiss": "关闭"
   },

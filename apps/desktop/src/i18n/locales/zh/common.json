@@ -1,6 +1,6 @@
 {
-  "appName": "Sora",
-  "appLabel": "Sora — 工作活动记录",
+  "appName": "Bebo Productivity",
+  "appLabel": "Bebo Productivity — 工作活动记录",
   "employeeStatus": {"description": "根据公司政策记录工作活动。管理员可以查看活动详情。记录状态会显示在系统托盘中。", "background": "在后台继续"},
   "language": "语言",
   "loading": "加载中…",

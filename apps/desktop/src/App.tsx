@@ -369,7 +369,7 @@ function App() {
   }
 
   // First-run onboarding (3 steps: what's captured → configure → permissions),
-  // shown once per install. Step 1 explains what Sora captures,
+  // shown once per install. Step 1 explains what Bebo Productivity captures,
   // so finishing/skipping it also records `consented` (gates capture on Windows).
   if (settings && !settings.onboarding_completed) {
     return (

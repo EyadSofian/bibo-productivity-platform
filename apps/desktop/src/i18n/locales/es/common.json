@@ -1,6 +1,6 @@
 {
-  "appName": "Sora",
-  "appLabel": "Sora — Registro de actividad laboral",
+  "appName": "Bebo Productivity",
+  "appLabel": "Bebo Productivity — Registro de actividad laboral",
   "employeeStatus": {"description": "La actividad laboral se registra según la política de la empresa. Los administradores pueden ver los detalles. El estado permanece visible en la bandeja del sistema.", "background": "Continuar en segundo plano"},
   "language": "Idioma",
   "loading": "Cargando…",

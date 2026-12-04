@@ -544,7 +544,7 @@ pub async fn ldap_login(
     auth: State<'_, Arc<AuthState>>,
 ) -> Result<Session, String> {
     if managed_config().local_organization().is_some() {
-        return Err("This installation uses your Sora account.".into());
+        return Err("This installation uses your Bebo Productivity account.".into());
     }
     let client = BackendClient::new(backend_url(), auth.inner().clone());
     let session = client

@@ -1,6 +1,6 @@
 ; Based on the NSIS template shipped with Tauri CLI 2.11.2.
 ; Copyright (c) 2017 - Present Tauri Apps Contributors. See TAURI-LICENSE-MIT.
-; Local changes preserve the installation identity during the Sora rebrand.
+; Local changes preserve the installation identity during the Bebo Productivity rebrand.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -60,12 +60,15 @@ ${StrLoc}
 !define WEBVIEW2BOOTSTRAPPERPATH "{{webview2_bootstrapper_path}}"
 !define WEBVIEW2INSTALLERPATH "{{webview2_installer_path}}"
 !define MINIMUMWEBVIEW2VERSION "{{minimum_webview2_version}}"
-!if "${PRODUCTNAME}" == "Sora - Employee Activity Dev"
+!if "${PRODUCTNAME}" == "Bebo Productivity Dev"
   !define INSTALL_IDENTITY "BiBoTracking Dev"
-!else if "${PRODUCTNAME}" == "Sora - Employee Activity Staging"
+  !define PREVIOUS_PRODUCTNAME "Sora - Employee Activity Dev"
+!else if "${PRODUCTNAME}" == "Bebo Productivity Staging"
   !define INSTALL_IDENTITY "BiBoTracking Staging"
+  !define PREVIOUS_PRODUCTNAME "Sora - Employee Activity Staging"
 !else
   !define INSTALL_IDENTITY "BiBoTracking"
+  !define PREVIOUS_PRODUCTNAME "Sora - Employee Activity"
 !endif
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INSTALL_IDENTITY}"
 !define MANUKEY "Software\${MANUFACTURER}"
@@ -210,6 +213,7 @@ Function PageReinstall
     ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
     ${If} "$R0$R1" != "${PRODUCTNAME}${MANUFACTURER}"
     ${AndIf} "$R0$R1" != "${INSTALL_IDENTITY}${MANUFACTURER}"
+    ${AndIf} "$R0$R1" != "${PREVIOUS_PRODUCTNAME}${MANUFACTURER}"
       Goto wix_loop
     ${EndIf}
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
@@ -918,22 +922,27 @@ Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
 FunctionEnd
 
-!macro MigrateLegacyShortcut FOLDER
-  !insertmacro IsShortcutTarget "${FOLDER}\${INSTALL_IDENTITY}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+!macro MigrateNamedShortcut FOLDER OLD_NAME
+  !insertmacro IsShortcutTarget "${FOLDER}\${OLD_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
   Pop $0
   ${If} $0 = 1
     !insertmacro IsShortcutTarget "${FOLDER}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
-      Delete "${FOLDER}\${INSTALL_IDENTITY}.lnk"
+      Delete "${FOLDER}\${OLD_NAME}.lnk"
     ${Else}
       ClearErrors
-      Rename "${FOLDER}\${INSTALL_IDENTITY}.lnk" "${FOLDER}\${PRODUCTNAME}.lnk"
+      Rename "${FOLDER}\${OLD_NAME}.lnk" "${FOLDER}\${PRODUCTNAME}.lnk"
       ${IfNot} ${Errors}
         !insertmacro SetLnkAppUserModelId "${FOLDER}\${PRODUCTNAME}.lnk"
       ${EndIf}
     ${EndIf}
   ${EndIf}
+!macroend
+
+!macro MigrateLegacyShortcut FOLDER
+  !insertmacro MigrateNamedShortcut "${FOLDER}" "${INSTALL_IDENTITY}"
+  !insertmacro MigrateNamedShortcut "${FOLDER}" "${PREVIOUS_PRODUCTNAME}"
 !macroend
 
 Function CreateOrUpdateStartMenuShortcut

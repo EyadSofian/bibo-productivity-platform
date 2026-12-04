@@ -42,7 +42,7 @@
     "colWhen": "Lúc"
   },
   "ui": {
-    "brandAlt": "Sora",
+    "brandAlt": "Bebo Productivity",
     "stepOf": "Bước {{current}} trên {{total}}"
   },
   "liveActive": "Screen sharing is active",

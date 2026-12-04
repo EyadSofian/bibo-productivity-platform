@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "Bienvenue sur Sora",
+    "title": "Bienvenue sur Bebo Productivity",
     "sub": "Choisissez comment utiliser l'application.",
     "local": {
       "title": "Juste moi",
@@ -19,13 +19,13 @@
     "status": "État",
     "paused": "En pause",
     "tracking": "Suivi actif",
-    "open": "Ouvrir Sora",
+    "open": "Ouvrir Bebo Productivity",
     "start": "Démarrer le suivi",
     "stop": "Arrêter le suivi",
-    "quit": "Quitter Sora"
+    "quit": "Quitter Bebo Productivity"
   },
   "consent": {
-    "title": "Ce que Sora enregistre",
+    "title": "Ce que Bebo Productivity enregistre",
     "subtitle": "Quatre types d'activité. Vous gardez toujours le contrôle.",
     "shots": {
       "t": "Captures d'écran",

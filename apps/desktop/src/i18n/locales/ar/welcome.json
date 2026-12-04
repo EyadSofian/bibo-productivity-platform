@@ -1,6 +1,6 @@
 {
   "welcome": {
-    "title": "مرحبًا بك في Sora",
+    "title": "مرحبًا بك في Bebo Productivity",
     "sub": "اختر الطريقة التي تريد استخدام التطبيق بها.",
     "local": {
       "title": "أنا فقط",
@@ -19,13 +19,13 @@
     "status": "الحالة",
     "paused": "متوقف مؤقتًا",
     "tracking": "قيد المتابعة",
-    "open": "فتح Sora",
+    "open": "فتح Bebo Productivity",
     "start": "بدء المتابعة",
     "stop": "إيقاف المتابعة",
-    "quit": "إنهاء Sora"
+    "quit": "إنهاء Bebo Productivity"
   },
   "consent": {
-    "title": "ما الذي يلتقطه Sora",
+    "title": "ما الذي يلتقطه Bebo Productivity",
     "subtitle": "أربعة أنواع من النشاط. وأنت المتحكم دائمًا.",
     "shots": {
       "t": "لقطات الشاشة",
