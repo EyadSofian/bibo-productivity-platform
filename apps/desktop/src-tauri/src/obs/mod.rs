@@ -72,6 +72,7 @@ pub fn clear_user() {
 /// `log_info!` / `log_warn!` / `log_err!` macros — call those, not this, at call sites.
 pub fn log(level: sentry::Level, tag: &str, message: &str) {
     eprintln!("[{tag}] {message}");
+    file_log::append(level, tag, message);
     sentry::add_breadcrumb(sentry::Breadcrumb {
         category: Some(tag.to_string()),
         message: Some(message.to_string()),
@@ -121,4 +122,46 @@ pub fn capture_message(
             sentry::capture_message(message, level);
         },
     );
+}
+
+/// A small rotating log file for support. Release builds on Windows have no
+/// console, so without this every warning (URL reader, video publisher, sync)
+/// vanished and a failing device could not be diagnosed. Lives at
+/// `%LOCALAPPDATA%\BiBoTracking\agent.log`; capped at two 1 MiB files.
+mod file_log {
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    const MAX_BYTES: u64 = 1024 * 1024;
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    fn path() -> Option<std::path::PathBuf> {
+        if !cfg!(target_os = "windows") {
+            return None;
+        }
+        let root = std::env::var_os("LOCALAPPDATA")?;
+        let dir = std::path::PathBuf::from(root).join("BiBoTracking");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir.join("agent.log"))
+    }
+
+    pub fn append(level: sentry::Level, tag: &str, message: &str) {
+        let Some(path) = path() else {
+            return;
+        };
+        let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
+            let _ = std::fs::rename(&path, path.with_extension("log.1"));
+        }
+        let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else {
+            return;
+        };
+        let level = match level {
+            sentry::Level::Error | sentry::Level::Fatal => "ERROR",
+            sentry::Level::Warning => "WARN",
+            _ => "INFO",
+        };
+        let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
+        let _ = writeln!(file, "{now} {level} [{tag}] {message}");
+    }
 }

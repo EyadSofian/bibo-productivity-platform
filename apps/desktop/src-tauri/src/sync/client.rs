@@ -297,6 +297,10 @@ pub struct PresenceSignal {
     pub since: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<ResourceSnapshot>,
+    /// Typed capture diagnostics (URL reader state, last video failure). Never
+    /// carries a URL or a window title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_health: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +377,8 @@ struct PresenceReq<'a> {
     since: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<&'a ResourceSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capture_health: Option<&'a serde_json::Value>,
 }
 
 impl BackendClient {
@@ -789,6 +795,7 @@ impl BackendClient {
             window_title: signal.window_title.as_deref(),
             since: signal.since,
             resources: signal.resources.as_ref(),
+            capture_health: signal.capture_health.as_ref(),
         };
         let mut token = self.access_token()?;
         for attempt in 0..2 {

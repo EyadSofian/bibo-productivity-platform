@@ -71,6 +71,9 @@
     "private_app": "A private app is open (privacy-protected).",
     "paused": "The employee paused tracking.",
     "schedule": "Outside the screen-monitoring hours.",
-    "signed_out": "The employee is not signed in to the app."
+    "signed_out": "The employee is not signed in to the app.",
+    "signal_unreachable": "The device could not reach the video service. The company network or firewall is blocking *.livekit.cloud on port 443.",
+    "media_path_blocked": "The device reached the video service but the video stream was blocked. Allow WebRTC to *.livekit.cloud (UDP 3478 and 50000–60000, or TURN over TLS 443).",
+    "publisher_runtime": "The streaming helper failed to start its network engine on the device."
   }
 }

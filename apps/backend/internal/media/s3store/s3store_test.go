@@ -52,3 +52,16 @@ func TestSignedPlaybackRejectsObjectTraversal(t *testing.T) {
 		t.Fatal("accepted a traversing object key")
 	}
 }
+
+func TestS3ErrorCodeIsExtractedButBodyIsNot(t *testing.T) {
+	body := []byte(`<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>no</Message></Error>`)
+	if got := s3ErrorCode(body); got != "AccessDenied" {
+		t.Fatalf("got %q", got)
+	}
+	if got := s3ErrorCode([]byte(`<Code>bad code<x></Code>`)); got != "" {
+		t.Fatalf("non-slug code must be dropped, got %q", got)
+	}
+	if got := s3ErrorCode([]byte("not xml")); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}

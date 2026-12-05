@@ -518,43 +518,129 @@ impl BrowserFallbackTracker {
     }
 }
 
-/// On Windows, read only the foreground browser's accessibility address-bar
-/// value. It is separately opt-out/consent/schedule gated and yields to the
-/// browser extension whenever the extension is active.
+// ---------- browser URL capture health ----------
+
+/// Reader states reported in the device health line.
+pub const URL_READER_UNKNOWN: u8 = 0;
+pub const URL_READER_OK: u8 = 1;
+pub const URL_READER_UNAVAILABLE: u8 = 2;
+pub const URL_READER_UNSUPPORTED: u8 = 3;
+
+/// What the native URL reader is doing, so an operator can tell from the server
+/// why a device records no websites. Holds only times, counters and typed
+/// reasons: never a URL or a window title.
+pub struct BrowserCaptureHealth {
+    pub reader: AtomicU8,
+    pub enabled: AtomicBool,
+    pub last_browser_ts: AtomicI64,
+    pub last_url_ts: AtomicI64,
+    pub visits_recorded: AtomicU64,
+    pub last_miss: std::sync::Mutex<&'static str>,
+}
+
+pub static BROWSER_HEALTH: BrowserCaptureHealth = BrowserCaptureHealth {
+    reader: AtomicU8::new(URL_READER_UNKNOWN),
+    enabled: AtomicBool::new(false),
+    last_browser_ts: AtomicI64::new(0),
+    last_url_ts: AtomicI64::new(0),
+    visits_recorded: AtomicU64::new(0),
+    last_miss: std::sync::Mutex::new(""),
+};
+
+impl BrowserCaptureHealth {
+    pub fn snapshot(&self) -> serde_json::Value {
+        let reader = match self.reader.load(Ordering::Relaxed) {
+            URL_READER_OK => "ok",
+            URL_READER_UNAVAILABLE => "unavailable",
+            URL_READER_UNSUPPORTED => "unsupported",
+            _ => "starting",
+        };
+        let miss = *self.last_miss.lock().unwrap_or_else(|p| p.into_inner());
+        serde_json::json!({
+            "url_reader": reader,
+            "urls_enabled": self.enabled.load(Ordering::Relaxed),
+            "browser_seen_at": self.last_browser_ts.load(Ordering::Relaxed),
+            "url_read_at": self.last_url_ts.load(Ordering::Relaxed),
+            "url_visits": self.visits_recorded.load(Ordering::Relaxed),
+            "url_miss": miss,
+        })
+    }
+
+    fn set_miss(&self, slug: &'static str) {
+        *self.last_miss.lock().unwrap_or_else(|p| p.into_inner()) = slug;
+    }
+}
+
+/// Reads the URL of the foreground browser straight from its address bar, with
+/// no browser extension. This is the primary URL source on Windows. It is
+/// opt-out/consent/schedule gated and still yields to an extension if one
+/// happens to be installed, so time is never counted twice.
 #[cfg(target_os = "windows")]
 pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
     thread::spawn(move || {
-        let Some(reader) = crate::platform::BrowserUrlReader::new() else {
-            crate::log_warn!("browser-fallback", "Windows UI Automation unavailable");
-            return;
+        let health = &BROWSER_HEALTH;
+        // UI Automation can be briefly unavailable right after sign-in. Keep
+        // trying instead of leaving the device without URLs until restart.
+        let mut reader = loop {
+            match crate::platform::BrowserUrlReader::new() {
+                Some(reader) => break reader,
+                None => {
+                    if health.reader.swap(URL_READER_UNAVAILABLE, Ordering::Relaxed)
+                        != URL_READER_UNAVAILABLE
+                    {
+                        crate::log_warn!("browser-url", "Windows UI Automation unavailable; retrying");
+                    }
+                    thread::sleep(Duration::from_secs(60));
+                }
+            }
         };
+        health.reader.store(URL_READER_OK, Ordering::Relaxed);
+        crate::log_info!("browser-url", "native address-bar reader started");
         let mut tracker = BrowserFallbackTracker::default();
         loop {
             thread::sleep(Duration::from_secs(2));
             let now = now_ts();
             let enabled = control.category_allowed("websites")
-                && control.capture_browser_urls.load(Ordering::Relaxed)
-                && crate::platform::idle_seconds()
-                    < control.idle_threshold_s.load(Ordering::Relaxed) as f64;
-            let observation = if enabled {
-                crate::platform::active_window().and_then(|active| {
-                    reader.read(&active).map(|address| BrowserObservation {
-                        url: address.url,
-                        page_title: active.title,
-                        browser: address.browser,
-                    })
+                && control.capture_browser_urls.load(Ordering::Relaxed);
+            health.enabled.store(enabled, Ordering::Relaxed);
+            let active_user = crate::platform::idle_seconds()
+                < control.idle_threshold_s.load(Ordering::Relaxed) as f64;
+            let observation = if enabled && active_user {
+                crate::platform::active_window().and_then(|active| match reader.read(&active) {
+                    Ok(address) => {
+                        health.last_browser_ts.store(now, Ordering::Relaxed);
+                        health.last_url_ts.store(now, Ordering::Relaxed);
+                        health.set_miss("");
+                        Some(BrowserObservation {
+                            url: address.url,
+                            page_title: active.title,
+                            browser: address.browser,
+                        })
+                    }
+                    Err(crate::platform::BrowserReadMiss::NotBrowser) => None,
+                    Err(miss) => {
+                        health.last_browser_ts.store(now, Ordering::Relaxed);
+                        health.set_miss(miss.slug());
+                        None
+                    }
                 })
             } else {
                 None
             };
             let extension_seen = control.extension_last_seen.load(Ordering::Relaxed);
-            for mut visit in tracker.tick(enabled, observation, extension_seen, now) {
+            for mut visit in tracker.tick(enabled && active_user, observation, extension_seen, now) {
                 if control.domain_only.load(Ordering::Relaxed) {
                     visit.url = crate::server::origin_only(&visit.url);
                     visit.page_title = None;
                 }
-                if let Err(e) = db.insert_browser_visit(&visit, None) {
-                    crate::log_warn!("browser-fallback", "failed to write browser visit: {e}");
+                match db.insert_browser_visit(&visit, None) {
+                    Ok(_) => {
+                        health.visits_recorded.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(e) => {
+                        health.set_miss("store_failed");
+                        crate::log_warn!("browser-url", "failed to write browser visit: {e}");
+                    }
                 }
             }
         }

@@ -1443,3 +1443,50 @@ func TestPausedLiveViewReportsAKnownReason(t *testing.T) {
 		t.Fatalf("pause_reason = %q", reason)
 	}
 }
+
+func TestUndeletableRecordingBacksOffInsteadOfBlockingRetention(t *testing.T) {
+	e := newMediaEnv(t)
+	sessionID := e.startLive(t, e.ownerID)
+	session, err := e.store.MediaSessionForAgent(e.ctx, e.employeeID, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := e.store.CreateRecordingAsset(e.ctx, session, "tenant/test/stuck.mp4", "s3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.ProcessRecordingAsset(e.ctx, asset.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.ReadyRecordingAsset(e.ctx, asset.ID, 1024); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE recording_assets SET retention_until=now()-interval '1 minute' WHERE id=$1`, asset.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	e.provider.FailDeleteAsset = errors.New("s3store: delete returned HTTP 403 (AccessDenied)")
+	e.handler.sweepRecordingAssets(e.ctx)
+	due, err := e.store.RecordingAssetsDueForDeletion(e.ctx, 10, e.handler.retentionSkipList(time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("a failing asset must leave the queue while it backs off, got %v", due)
+	}
+
+	// Storage recovers, but the asset waits out its backoff rather than being
+	// retried every minute.
+	e.provider.FailDeleteAsset = nil
+	e.handler.sweepRecordingAssets(e.ctx)
+	if len(e.provider.DeletedAssets) != 0 {
+		t.Fatalf("asset retried before its backoff: %v", e.provider.DeletedAssets)
+	}
+
+	e.handler.clearRetentionFailure(asset.ID)
+	e.handler.sweepRecordingAssets(e.ctx)
+	got, err := e.store.RecordingAssetForSession(e.ctx, sessionID)
+	if err != nil || got.Status != "deleted" {
+		t.Fatalf("asset after backoff: status=%q err=%v", got.Status, err)
+	}
+}

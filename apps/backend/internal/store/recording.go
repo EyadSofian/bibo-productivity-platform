@@ -174,11 +174,18 @@ func (s *Store) RecordingAssetsNeedingRecovery(ctx context.Context, limit int) (
 	return out, rows.Err()
 }
 
-func (s *Store) RecordingAssetsDueForDeletion(ctx context.Context, limit int) ([]RecordingRecoveryCandidate, error) {
+// RecordingAssetsDueForDeletion lists expired assets, oldest first. `skip`
+// holds assets whose deletion is backing off after a failure, so a handful of
+// undeletable objects can never starve the rest of the retention queue.
+func (s *Store) RecordingAssetsDueForDeletion(ctx context.Context, limit int, skip []string) ([]RecordingRecoveryCandidate, error) {
+	if skip == nil {
+		skip = []string{}
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, manifest_key FROM recording_assets
 		 WHERE status IN ('ready','failed') AND retention_until <= now()
-		 ORDER BY retention_until LIMIT $1`, limit)
+		   AND NOT (id::text = ANY($2::text[]))
+		 ORDER BY retention_until LIMIT $1`, limit, skip)
 	if err != nil {
 		return nil, err
 	}

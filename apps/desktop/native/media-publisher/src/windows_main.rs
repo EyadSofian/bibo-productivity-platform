@@ -284,7 +284,7 @@ fn serve(pipe: &str) -> i32 {
                     Err(e) => {
                         emit(&Event::Fatal {
                             code: "connection_failed".into(),
-                            detail: e.to_string(),
+                            detail: format!("{}: {e}", e.slug()),
                         });
                         return 6;
                     }

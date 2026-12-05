@@ -63,13 +63,70 @@ pub fn capability_rows(s: &Settings) -> Vec<CapabilityRow> {
     ]
 }
 
-// ---------- transparent browser address-bar fallback ----------
+// ---------- native browser address-bar reader ----------
+
+/// Why an address-bar read produced no URL. Typed so the device health report
+/// can say what went wrong without ever carrying a URL or a window title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserReadMiss {
+    /// The foreground app is not a supported browser.
+    NotBrowser,
+    /// No foreground window (desktop, lock screen, UAC prompt).
+    NoWindow,
+    /// UI Automation refused the browser window.
+    UiaError,
+    /// The browser window exposed no address-bar edit control.
+    NoAddressBar,
+    /// The address bar holds no web address (new tab, settings, search text).
+    NotWebAddress,
+}
+
+impl BrowserReadMiss {
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::NotBrowser => "not_browser",
+            Self::NoWindow => "no_window",
+            Self::UiaError => "uia_error",
+            Self::NoAddressBar => "no_address_bar",
+            Self::NotWebAddress => "not_web_address",
+        }
+    }
+}
+
+/// What the cached address bar currently shows.
+enum BarValue {
+    Url(String),
+    /// The employee is typing in the address bar: keep the page that is open.
+    Editing,
+    NotWeb,
+}
+
+/// The address bar found for one browser window, reused until it goes away so
+/// a steady read is one property fetch instead of a walk of the whole window.
+struct CachedBar {
+    hwnd: isize,
+    element: windows::Win32::UI::Accessibility::IUIAutomationElement,
+    last_url: Option<String>,
+}
 
 /// A thread-affine Windows UI Automation client. Construct and use it on the
 /// same dedicated tracker thread; `Drop` balances COM initialization there.
+///
+/// This is the primary URL source on Windows: no browser extension is needed.
+/// It reads only the value of the browser's own address bar -- never page
+/// contents, form fields, cookies or keystrokes.
 pub struct BrowserUrlReader {
     automation: windows::Win32::UI::Accessibility::IUIAutomation,
+    walker: Option<windows::Win32::UI::Accessibility::IUIAutomationTreeWalker>,
+    cached: Option<CachedBar>,
 }
+
+/// Highest point (relative to the window top, physical pixels) at which an
+/// unlabelled edit control is still treated as browser chrome. Generous for
+/// 250% display scaling; the document-ancestor check is the real guard.
+const STRUCTURAL_BAR_MAX_TOP: i32 = 340;
+/// Address bars named in any language we recognise must sit in the toolbar.
+const LABELLED_BAR_MAX_TOP: i32 = 340;
 
 impl BrowserUrlReader {
     pub fn new() -> Option<Self> {
@@ -83,7 +140,14 @@ impl BrowserUrlReader {
                 return None;
             }
             match CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
-                Ok(automation) => Some(Self { automation }),
+                Ok(automation) => {
+                    let walker = automation.ControlViewWalker().ok();
+                    Some(Self {
+                        automation,
+                        walker,
+                        cached: None,
+                    })
+                }
                 Err(_) => {
                     windows::Win32::System::Com::CoUninitialize();
                     None
@@ -92,34 +156,96 @@ impl BrowserUrlReader {
         }
     }
 
-    /// Read the exact URL from a known foreground browser's address-bar edit
-    /// element. Page edit controls are deliberately rejected by requiring an
-    /// address-bar-specific accessibility name/id/class near the browser chrome.
-    pub fn read(&self, active: &ActiveWindowInfo) -> Option<BrowserAddress> {
-        use windows::core::VARIANT;
-        use windows::Win32::UI::Accessibility::{
-            IUIAutomationValuePattern, TreeScope_Descendants, UIA_ControlTypePropertyId,
-            UIA_EditControlTypeId, UIA_ValuePatternId,
-        };
+    /// Read the URL shown in the foreground browser's address bar.
+    pub fn read(&mut self, active: &ActiveWindowInfo) -> Result<BrowserAddress, BrowserReadMiss> {
         use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-        let browser = browser_name(&active.app_name)?;
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            if hwnd.0.is_null() {
-                return None;
+        let browser = browser_name(&active.app_name).ok_or(BrowserReadMiss::NotBrowser)?;
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return Err(BrowserReadMiss::NoWindow);
+        }
+        let key = hwnd.0 as isize;
+        let address = |url: String| BrowserAddress {
+            url,
+            browser: browser.to_string(),
+        };
+
+        // Fast path: the bar found last time for this window.
+        if let Some(cached) = self.cached.as_mut().filter(|c| c.hwnd == key) {
+            match read_bar(&cached.element) {
+                Ok(BarValue::Url(url)) => {
+                    cached.last_url = Some(url.clone());
+                    return Ok(address(url));
+                }
+                Ok(BarValue::Editing) => {
+                    return cached
+                        .last_url
+                        .clone()
+                        .map(address)
+                        .ok_or(BrowserReadMiss::NotWebAddress);
+                }
+                Ok(BarValue::NotWeb) => return Err(BrowserReadMiss::NotWebAddress),
+                // The element went away (tab torn off, window rebuilt): search again.
+                Err(()) => self.cached = None,
             }
-            let root = self.automation.ElementFromHandle(hwnd).ok()?;
-            let root_rect = root.CurrentBoundingRectangle().ok()?;
+        }
+
+        let (element, value) = self.find_bar(hwnd)?;
+        let mut cached = CachedBar {
+            hwnd: key,
+            element,
+            last_url: None,
+        };
+        let result = match value {
+            BarValue::Url(url) => {
+                cached.last_url = Some(url.clone());
+                Ok(address(url))
+            }
+            BarValue::Editing | BarValue::NotWeb => Err(BrowserReadMiss::NotWebAddress),
+        };
+        self.cached = Some(cached);
+        result
+    }
+
+    /// Walk the browser window once and pick its address bar.
+    ///
+    /// A labelled bar (English, Arabic and other UI languages, Chromium's
+    /// `OmniboxViewViews` class, Firefox's `urlbar-input`) wins. Otherwise the
+    /// first edit control in the toolbar that is NOT inside the web page and
+    /// holds a web address is used, so a browser in an unknown UI language still
+    /// works without an extension.
+    fn find_bar(
+        &self,
+        hwnd: windows::Win32::Foundation::HWND,
+    ) -> Result<(windows::Win32::UI::Accessibility::IUIAutomationElement, BarValue), BrowserReadMiss>
+    {
+        use windows::core::VARIANT;
+        use windows::Win32::UI::Accessibility::{
+            TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId,
+        };
+
+        unsafe {
+            let root = self
+                .automation
+                .ElementFromHandle(hwnd)
+                .map_err(|_| BrowserReadMiss::UiaError)?;
+            let root_rect = root
+                .CurrentBoundingRectangle()
+                .map_err(|_| BrowserReadMiss::UiaError)?;
             let control_type = VARIANT::from(UIA_EditControlTypeId.0);
             let condition = self
                 .automation
                 .CreatePropertyCondition(UIA_ControlTypePropertyId, &control_type)
-                .ok()?;
-            let elements = root.FindAll(TreeScope_Descendants, &condition).ok()?;
-            let len = elements.Length().ok()?.clamp(0, 512);
+                .map_err(|_| BrowserReadMiss::UiaError)?;
+            let elements = root
+                .FindAll(TreeScope_Descendants, &condition)
+                .map_err(|_| BrowserReadMiss::UiaError)?;
+            let len = elements.Length().unwrap_or(0).clamp(0, 512);
 
-            let mut best: Option<(i32, String)> = None;
+            let mut saw_candidate = false;
+            let mut best: Option<(i32, windows::Win32::UI::Accessibility::IUIAutomationElement, BarValue)> =
+                None;
             for index in 0..len {
                 let Ok(element) = elements.GetElement(index) else {
                     continue;
@@ -131,53 +257,117 @@ impl BrowserUrlReader {
                 {
                     continue;
                 }
-                let name = element
-                    .CurrentName()
-                    .map(|v| v.to_string())
-                    .unwrap_or_default();
-                let automation_id = element
-                    .CurrentAutomationId()
-                    .map(|v| v.to_string())
-                    .unwrap_or_default();
-                let class_name = element
-                    .CurrentClassName()
-                    .map(|v| v.to_string())
-                    .unwrap_or_default();
-                let rect = element.CurrentBoundingRectangle().ok();
-                let score = address_bar_score(
-                    &name,
-                    &automation_id,
-                    &class_name,
-                    rect.map(|r| r.top.saturating_sub(root_rect.top)),
-                );
+                let text = |v: windows::core::Result<windows::core::BSTR>| {
+                    v.map(|b| b.to_string()).unwrap_or_default()
+                };
+                let name = text(element.CurrentName());
+                let automation_id = text(element.CurrentAutomationId());
+                let class_name = text(element.CurrentClassName());
+                let top = element
+                    .CurrentBoundingRectangle()
+                    .ok()
+                    .map(|r| r.top.saturating_sub(root_rect.top));
+                let mut score = address_bar_score(&name, &automation_id, &class_name, top);
                 if score <= 0 {
+                    if !top.is_some_and(|v| (0..=STRUCTURAL_BAR_MAX_TOP).contains(&v))
+                        || self.inside_web_page(&root, &element)
+                    {
+                        continue;
+                    }
+                    score = 1;
+                }
+                saw_candidate = true;
+                let Ok(value) = read_bar(&element) else {
+                    continue;
+                };
+                // An unlabelled control only counts when it really shows an address.
+                if score == 1 && !matches!(value, BarValue::Url(_)) {
                     continue;
                 }
-                let Ok(pattern) =
-                    element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                else {
-                    continue;
-                };
-                let Ok(value) = pattern.CurrentValue() else {
-                    continue;
-                };
-                let Some(url) = normalize_address_bar_value(&value.to_string()) else {
-                    continue;
-                };
-                if best.as_ref().is_none_or(|(old, _)| score > *old) {
-                    best = Some((score, url));
+                if best.as_ref().is_none_or(|(old, _, _)| score > *old) {
+                    best = Some((score, element, value));
                 }
             }
-            best.map(|(_, url)| BrowserAddress {
-                url,
-                browser: browser.to_string(),
-            })
+            match best {
+                Some((_, element, value)) => Ok((element, value)),
+                None if saw_candidate => Err(BrowserReadMiss::NotWebAddress),
+                None => Err(BrowserReadMiss::NoAddressBar),
+            }
         }
+    }
+
+    /// True when `element` sits inside the rendered web page rather than the
+    /// browser's own toolbar, so a page's search box is never taken for the URL.
+    fn inside_web_page(
+        &self,
+        root: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+        element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+    ) -> bool {
+        use windows::Win32::UI::Accessibility::UIA_DocumentControlTypeId;
+
+        let Some(walker) = self.walker.as_ref() else {
+            // Without a walker the structure cannot be verified: refuse.
+            return true;
+        };
+        unsafe {
+            let mut current = element.clone();
+            for _ in 0..32 {
+                let Ok(parent) = walker.GetParentElement(&current) else {
+                    return false;
+                };
+                if self
+                    .automation
+                    .CompareElements(&parent, root)
+                    .map(|same| same.as_bool())
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+                if parent
+                    .CurrentControlType()
+                    .is_ok_and(|ct| ct == UIA_DocumentControlTypeId)
+                {
+                    return true;
+                }
+                let class = parent
+                    .CurrentClassName()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                if class.contains("RenderWidgetHost") || class.contains("MozillaContentWindow") {
+                    return true;
+                }
+                current = parent;
+            }
+            // Deeper than any browser toolbar: treat as page content.
+            true
+        }
+    }
+}
+
+/// Current value of an address-bar element. `Err` means the element is gone.
+fn read_bar(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Result<BarValue, ()> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationValuePattern, UIA_ValuePatternId};
+
+    unsafe {
+        let pattern = element
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .map_err(|_| ())?;
+        let value = pattern.CurrentValue().map_err(|_| ())?.to_string();
+        if let Some(url) = normalize_address_bar_value(&value) {
+            return Ok(BarValue::Url(url));
+        }
+        if element.CurrentHasKeyboardFocus().is_ok_and(|f| f.as_bool()) {
+            return Ok(BarValue::Editing);
+        }
+        Ok(BarValue::NotWeb)
     }
 }
 
 impl Drop for BrowserUrlReader {
     fn drop(&mut self) {
+        // Release COM objects before the apartment goes away.
+        self.cached = None;
+        self.walker = None;
         unsafe { windows::Win32::System::Com::CoUninitialize() }
     }
 }
@@ -196,6 +386,8 @@ fn browser_name(app_name: &str) -> Option<&'static str> {
         Some("Vivaldi")
     } else if app.contains("opera") {
         Some("Opera")
+    } else if app.contains("yandex") {
+        Some("Yandex")
     } else {
         None
     }
@@ -203,11 +395,16 @@ fn browser_name(app_name: &str) -> Option<&'static str> {
 
 fn address_bar_score(name: &str, automation_id: &str, class_name: &str, top: Option<i32>) -> i32 {
     // An address bar lives in the browser chrome, not in the document body.
-    if top.is_none_or(|v| !(0..=280).contains(&v)) {
+    if top.is_none_or(|v| !(0..=LABELLED_BAR_MAX_TOP).contains(&v)) {
         return 0;
     }
-    let metadata = format!("{name} {automation_id} {class_name}").to_ascii_lowercase();
+    let metadata = format!("{name} {automation_id} {class_name}").to_lowercase();
+    // Most specific first. Class names and automation ids do not change with
+    // the browser's UI language; the names below cover the languages in use.
     let strong = [
+        "omniboxviewviews",
+        "urlbar-input",
+        "chrome_omniboxview",
         "address and search bar",
         "address bar",
         "search or enter address",
@@ -215,7 +412,13 @@ fn address_bar_score(name: &str, automation_id: &str, class_name: &str, top: Opt
         "location bar",
         "omnibox",
         "urlbar",
-        "chrome_omniboxview",
+        // Arabic: "شريط العناوين والبحث" (Chrome/Edge), "شريط العنوان".
+        "شريط العناوين",
+        "شريط العنوان",
+        // French, Spanish, German.
+        "barre d'adresse",
+        "barra de direcciones",
+        "adressleiste",
     ];
     strong
         .iter()
@@ -231,22 +434,39 @@ fn normalize_address_bar_value(raw: &str) -> Option<String> {
         || value.chars().any(char::is_whitespace)
         || value.starts_with("chrome://")
         || value.starts_with("edge://")
+        || value.starts_with("brave://")
+        || value.starts_with("opera://")
+        || value.starts_with("vivaldi://")
         || value.starts_with("about:")
         || value.starts_with("file:")
+        || value.starts_with("chrome-extension:")
+        || value.starts_with("extension:")
     {
         return None;
     }
     if value.starts_with("https://") || value.starts_with("http://") {
         return Some(value.to_string());
     }
-    // Chrome/Edge sometimes omit the scheme in the exposed address-bar value.
-    // Only normalize values that look like a hostname; search terms stay out.
-    let host = value.split('/').next().unwrap_or_default();
-    if host.contains('.') && !host.starts_with('.') && !host.ends_with('.') {
-        Some(format!("https://{value}"))
-    } else {
-        None
+    // Chrome/Edge usually omit the scheme in the exposed address-bar value.
+    // Only normalize values that look like a host; search terms stay out.
+    let host = value.split(['/', '?', '#']).next().unwrap_or_default();
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            (name, Some(port))
+        }
+        _ => (host, None),
+    };
+    let valid_chars = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '.' || c == '_');
+    if !valid_chars || name.starts_with('.') || name.ends_with('.') {
+        return None;
     }
+    // A dotted host is a site; a bare name is accepted only with an explicit
+    // port or as localhost, so a one-word search is never taken for a URL.
+    let looks_like_host = name.contains('.') || name.eq_ignore_ascii_case("localhost") || port.is_some();
+    looks_like_host.then(|| format!("https://{value}"))
 }
 
 #[cfg(test)]
@@ -289,6 +509,36 @@ mod browser_url_tests {
             address_bar_score("Address and search bar", "", "", Some(600)),
             0
         );
+    }
+
+    #[test]
+    fn recognises_localized_and_class_named_address_bars() {
+        assert!(address_bar_score("شريط العناوين والبحث", "", "", Some(90)) > 0);
+        assert!(address_bar_score("", "", "OmniboxViewViews", Some(90)) > 0);
+        assert!(address_bar_score("", "urlbar-input", "", Some(90)) > 0);
+        assert!(
+            address_bar_score("", "", "OmniboxViewViews", Some(90))
+                > address_bar_score("Address bar", "", "", Some(90))
+        );
+    }
+
+    #[test]
+    fn accepts_hosts_with_ports_but_not_single_search_words() {
+        assert_eq!(
+            normalize_address_bar_value("localhost:3000/app"),
+            Some("https://localhost:3000/app".into())
+        );
+        assert_eq!(
+            normalize_address_bar_value("intranet:8080"),
+            Some("https://intranet:8080".into())
+        );
+        assert_eq!(
+            normalize_address_bar_value("mail.google.com/mail/u/0/#inbox"),
+            Some("https://mail.google.com/mail/u/0/#inbox".into())
+        );
+        for rejected in ["weather", "edge://newtab", "chrome-extension://abc/x.html", "a:b"] {
+            assert_eq!(normalize_address_bar_value(rejected), None, "{rejected}");
+        }
     }
 }
 

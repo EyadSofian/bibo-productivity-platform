@@ -228,11 +228,15 @@ pub fn run() {
             let link = server::start(db.clone(), control.clone());
             app.manage(link);
 
-            // Chrome/Edge extension data is preferred. When no extension is
-            // present, Windows can transparently read only the browser address
-            // bar via UI Automation and derive page duration from foreground time.
+            // Windows reads website URLs natively from the foreground browser's
+            // address bar (UI Automation), so no browser extension is needed.
+            // An extension, if one is ever installed, still takes precedence.
             #[cfg(target_os = "windows")]
             trackers::start_browser_fallback(db.clone(), control.clone());
+            #[cfg(not(target_os = "windows"))]
+            trackers::BROWSER_HEALTH
+                .reader
+                .store(trackers::URL_READER_UNSUPPORTED, std::sync::atomic::Ordering::Relaxed);
 
             // Auth/session (task 51): load any persisted session from disk.
             let managed_config = commands::managed_config();

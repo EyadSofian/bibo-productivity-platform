@@ -61,6 +61,31 @@ function ExtensionGuide({ port }: { port: number | null }) {
   );
 }
 
+const IS_WINDOWS = navigator.userAgent.includes("Windows");
+
+/**
+ * AutomaticTracking — the empty state on Windows. URLs are read natively from
+ * the browser's address bar, so there is nothing to install: the employee only
+ * needs to browse, and visits appear here within about two minutes.
+ */
+function AutomaticTracking() {
+  const { t } = useTranslation("media");
+  return (
+    <Card>
+      <h2 style={{ marginTop: 0 }}>{t("browser.title")}</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        {t("browser.automaticSubtitle")}
+      </p>
+      <div className="notice notice-info" style={{ marginTop: 16 }}>
+        <span>{t("browser.automaticWaiting")}</span>
+      </div>
+      <div className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+        {t("browser.automaticSupport")}
+      </div>
+    </Card>
+  );
+}
+
 function startOfTodayTs() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
@@ -154,10 +179,10 @@ export function Browser() {
   }
   const rows = [...bySite.values()].sort((a, b) => b.total_s - a.total_s);
 
-  // Until the extension reports its first visit, show the install guide instead of
-  // an empty table — the practical "is the extension connected?" signal.
+  // Nothing recorded yet today. Windows needs no extension (the address bar is
+  // read natively); other platforms still rely on the extension guide.
   if (visits.length === 0) {
-    return <ExtensionGuide port={port} />;
+    return IS_WINDOWS ? <AutomaticTracking /> : <ExtensionGuide port={port} />;
   }
 
   return (

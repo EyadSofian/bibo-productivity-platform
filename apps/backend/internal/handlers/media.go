@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"ctracking/backend/internal/auth"
@@ -29,6 +30,63 @@ type MediaHandler struct {
 	tokenTTL   time.Duration
 	// roomEmptyTimeout is how long the provider keeps a room with nobody in it.
 	roomEmptyTimeout time.Duration
+
+	// retention tracks assets whose object deletion failed, so they are retried
+	// with backoff instead of every minute at the head of the queue.
+	retentionMu      sync.Mutex
+	retentionBackoff map[string]retentionRetry
+}
+
+type retentionRetry struct {
+	failures int
+	next     time.Time
+}
+
+// retentionBackoffDelay doubles from one minute up to six hours.
+func retentionBackoffDelay(failures int) time.Duration {
+	delay := time.Minute
+	for i := 1; i < failures && delay < 6*time.Hour; i++ {
+		delay *= 2
+	}
+	if delay > 6*time.Hour {
+		delay = 6 * time.Hour
+	}
+	return delay
+}
+
+// retentionSkipList returns the assets still waiting out a backoff.
+func (h *MediaHandler) retentionSkipList(now time.Time) []string {
+	h.retentionMu.Lock()
+	defer h.retentionMu.Unlock()
+	skip := make([]string, 0, len(h.retentionBackoff))
+	for id, retry := range h.retentionBackoff {
+		if now.Before(retry.next) {
+			skip = append(skip, id)
+		}
+	}
+	return skip
+}
+
+// noteRetentionFailure records a failed deletion and reports whether it should
+// be logged: the first failure and then once per doubling, not every minute.
+func (h *MediaHandler) noteRetentionFailure(id string, now time.Time) (int, bool) {
+	h.retentionMu.Lock()
+	defer h.retentionMu.Unlock()
+	if h.retentionBackoff == nil {
+		h.retentionBackoff = map[string]retentionRetry{}
+	}
+	retry := h.retentionBackoff[id]
+	retry.failures++
+	retry.next = now.Add(retentionBackoffDelay(retry.failures))
+	h.retentionBackoff[id] = retry
+	f := retry.failures
+	return f, f&(f-1) == 0
+}
+
+func (h *MediaHandler) clearRetentionFailure(id string) {
+	h.retentionMu.Lock()
+	defer h.retentionMu.Unlock()
+	delete(h.retentionBackoff, id)
 }
 
 // Short chunks make a finished, independently seekable recording available to
@@ -128,7 +186,7 @@ func (h *MediaHandler) sweepRecordingAssets(ctx context.Context) {
 			}
 		}
 	}
-	due, err := h.store.RecordingAssetsDueForDeletion(ctx, batchSize)
+	due, err := h.store.RecordingAssetsDueForDeletion(ctx, batchSize, h.retentionSkipList(time.Now()))
 	if err != nil {
 		obs.Warn("recording retention list failed", "err", err)
 		return
@@ -148,9 +206,13 @@ func (h *MediaHandler) sweepRecordingAssets(ctx context.Context) {
 		}
 		cancel()
 		if err != nil {
-			obs.Warn("recording retention delete failed", "recording_id", asset.ID, "err", err)
+			if failures, report := h.noteRetentionFailure(asset.ID, time.Now()); report {
+				obs.Warn("recording retention delete failed", "recording_id", asset.ID,
+					"failures", failures, "retry_in", retentionBackoffDelay(failures).String(), "err", err)
+			}
 			continue
 		}
+		h.clearRetentionFailure(asset.ID)
 		if err := h.store.MarkRecordingAssetDeleted(ctx, asset.ID); err != nil {
 			obs.Warn("recording retention state failed", "recording_id", asset.ID, "err", err)
 		}

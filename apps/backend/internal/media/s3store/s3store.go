@@ -114,11 +114,38 @@ func (s *Store) DeleteAsset(ctx context.Context, objectKey string) error {
 		return err
 	}
 	defer res.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
+		if code := s3ErrorCode(body); code != "" {
+			// AccessDenied means the bucket key lacks delete permission;
+			// SignatureDoesNotMatch means a wrong secret or region.
+			return fmt.Errorf("s3store: delete returned HTTP %d (%s)", res.StatusCode, code)
+		}
 		return fmt.Errorf("s3store: delete returned HTTP %d", res.StatusCode)
 	}
 	return nil
+}
+
+// s3ErrorCode extracts <Code> from an S3 XML error body. The body itself is
+// never logged: it can echo the request.
+func s3ErrorCode(body []byte) string {
+	text := string(body)
+	start := strings.Index(text, "<Code>")
+	if start < 0 {
+		return ""
+	}
+	text = text[start+len("<Code>"):]
+	end := strings.Index(text, "</Code>")
+	if end <= 0 || end > 64 {
+		return ""
+	}
+	code := text[:end]
+	for _, r := range code {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			return ""
+		}
+	}
+	return code
 }
 
 func (s *Store) VerifyAsset(ctx context.Context, objectKey string) (media.AssetVerification, error) {

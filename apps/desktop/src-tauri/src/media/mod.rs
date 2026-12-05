@@ -37,6 +37,29 @@ use crate::sync::client::BackendClient;
 
 /// How often the agent asks the backend whether it should be publishing.
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Poll cadence while local capture is blocked (locked screen, private app,
+/// paused). Short enough to report a pause to a waiting viewer promptly.
+#[cfg_attr(not(windows), allow(dead_code))]
+const BLOCKED_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Most recent video failure on this device as `code` or `code:reason`, with
+/// its time. Sent with the presence heartbeat so the operator can see why live
+/// video failed without access to the employee's machine.
+static LAST_FAILURE: Mutex<Option<(String, i64)>> = Mutex::new(None);
+
+pub fn last_failure() -> Option<(String, i64)> {
+    LAST_FAILURE.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn note_failure(code: &str, reason: &str) {
+    let value = if reason.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code}:{reason}")
+    };
+    *LAST_FAILURE.lock().unwrap_or_else(|p| p.into_inner()) = Some((value, crate::now_unix()));
+}
 /// Delay before the first poll so startup is not blocked.
 const STARTUP_DELAY: Duration = Duration::from_secs(8);
 
@@ -427,6 +450,7 @@ async fn supervise(ctx: MediaContext) {
                         // A healthy presence heartbeat does not mean video can
                         // capture. Tell the operator why this request cannot
                         // start, rather than timing out.
+                        note_failure(reason.publisher_state(), reason.reason());
                         report(
                             &client,
                             &sess.session_id,
@@ -450,6 +474,7 @@ async fn supervise(ctx: MediaContext) {
                             Err(error) => {
                                 crate::log_warn!("media", "publisher start failed: {error}");
                                 ctx.status.set_error("publisher_start_failed");
+                                note_failure("publisher_start_failed", "");
                                 restarts.1 += 1;
                                 if restarts.1 > MAX_PUBLISHER_RESTARTS {
                                     report(
@@ -511,13 +536,28 @@ async fn supervise(ctx: MediaContext) {
             }
         }
         // Local stop/privacy changes remain responsive between server polls.
-        let until = std::time::Instant::now() + POLL_INTERVAL;
+        // A blocked device (locked screen, private app, paused) has nothing to
+        // publish, so it polls slowly. This loop used to break out at once
+        // whenever capture was blocked, which turned every locked PC into about
+        // five requests a second against the API.
+        let interval = if blocked_now.is_some() {
+            BLOCKED_POLL_INTERVAL
+        } else {
+            POLL_INTERVAL
+        };
+        let until = std::time::Instant::now() + interval;
         while std::time::Instant::now() < until {
-            if let Some(reason) = capture_block(&ctx) {
-                if let Some(mut s) = active.take() {
-                    s.stop(reason.reason(), &ctx);
+            match capture_block(&ctx) {
+                Some(reason) => {
+                    if let Some(mut s) = active.take() {
+                        s.stop(reason.reason(), &ctx);
+                        // Poll at once so the backend hears about the stop.
+                        break;
+                    }
                 }
-                break;
+                // Unblocked: poll now so a waiting live view starts promptly.
+                None if blocked_now.is_some() => break,
+                None => {}
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -898,6 +938,7 @@ fn spawn_event_reader(
                         break;
                     }
                     let slug = failure_slug(&detail).to_string();
+                    note_failure(&code, &slug);
                     rt.block_on(report(
                         &client,
                         &session_id,

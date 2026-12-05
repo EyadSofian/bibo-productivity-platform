@@ -4,8 +4,12 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"ctracking/backend/internal/obs"
 
 	"ctracking/backend/internal/auth"
 	"ctracking/backend/internal/store"
@@ -16,10 +20,92 @@ import (
 
 type PresenceHandler struct {
 	store *store.Store
+
+	healthMu   sync.Mutex
+	lastHealth map[string]healthLogState
+}
+
+type healthLogState struct {
+	signature string
+	at        time.Time
 }
 
 func NewPresenceHandler(s *store.Store) *PresenceHandler {
-	return &PresenceHandler{store: s}
+	return &PresenceHandler{store: s, lastHealth: map[string]healthLogState{}}
+}
+
+// captureHealth is the desktop agent's typed self-report about URL and video
+// capture. It carries times, counters and closed slugs only: never a URL or a
+// window title.
+type captureHealth struct {
+	AppVersion     string `json:"app_version"`
+	URLReader      string `json:"url_reader"`
+	URLsEnabled    bool   `json:"urls_enabled"`
+	BrowserSeenAt  int64  `json:"browser_seen_at"`
+	URLReadAt      int64  `json:"url_read_at"`
+	URLVisits      int64  `json:"url_visits"`
+	URLMiss        string `json:"url_miss"`
+	VideoFailure   string `json:"video_failure"`
+	VideoFailureAt int64  `json:"video_failure_at"`
+}
+
+// healthSlug keeps a reported value to a short lowercase slug.
+func healthSlug(value string) string {
+	if len(value) > 64 {
+		return "invalid"
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == ':' || r == '.' || r == '-') {
+			return "invalid"
+		}
+	}
+	return value
+}
+
+// logCaptureHealth writes one line per device when its capture state changes,
+// and at most every 15 minutes otherwise, so an operator can read from the
+// server logs why a device records no websites or video.
+func (h *PresenceHandler) logCaptureHealth(deviceID string, health *captureHealth) {
+	if health == nil {
+		return
+	}
+	now := time.Now()
+	urlState := "never"
+	if health.URLReadAt > 0 {
+		if now.Unix()-health.URLReadAt <= 15*60 {
+			urlState = "recent"
+		} else {
+			urlState = "stale"
+		}
+	}
+	signature := strings.Join([]string{
+		healthSlug(health.AppVersion), healthSlug(health.URLReader),
+		strconv.FormatBool(health.URLsEnabled), urlState,
+		healthSlug(health.URLMiss), healthSlug(health.VideoFailure),
+	}, "|")
+	h.healthMu.Lock()
+	previous, seen := h.lastHealth[deviceID]
+	due := !seen || previous.signature != signature || now.Sub(previous.at) >= 15*time.Minute
+	if due {
+		h.lastHealth[deviceID] = healthLogState{signature: signature, at: now}
+	}
+	h.healthMu.Unlock()
+	if !due {
+		return
+	}
+	obs.Info("device capture health",
+		"device", deviceID,
+		"app_version", healthSlug(health.AppVersion),
+		"url_reader", healthSlug(health.URLReader),
+		"urls_enabled", health.URLsEnabled,
+		"url_state", urlState,
+		"url_read_at", health.URLReadAt,
+		"browser_seen_at", health.BrowserSeenAt,
+		"url_visits", health.URLVisits,
+		"url_miss", healthSlug(health.URLMiss),
+		"video_failure", healthSlug(health.VideoFailure),
+		"video_failure_at", health.VideoFailureAt,
+	)
 }
 
 type presenceHeartbeatReq struct {
@@ -30,6 +116,7 @@ type presenceHeartbeatReq struct {
 	WindowTitle *string                 `json:"window_title"`
 	Since       int64                   `json:"since"`
 	Resources   *store.ResourceSnapshot `json:"resources"`
+	Health      *captureHealth          `json:"capture_health"`
 }
 
 // Heartbeat accepts a cheap 30-second presence signal from the signed-in
@@ -88,6 +175,7 @@ func (h *PresenceHandler) Heartbeat(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
+	h.logCaptureHealth(req.DeviceID, req.Health)
 	captureRequested, err := h.store.ConsumeLiveCaptureRequest(
 		c.Request.Context(), userID, businessID, req.DeviceID,
 	)

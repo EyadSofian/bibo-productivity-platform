@@ -23,7 +23,7 @@
     "colDuration": "Duration",
     "colBrowser": "Browser",
     "title": "Track web pages",
-    "subtitle": "Windows records the active address bar automatically; install the extension for the most accurate Chrome/Edge page timing.",
+    "subtitle": "Websites are recorded automatically on Windows. On macOS, install the extension to record web pages.",
     "gifPlaceholder": "[ GIF: installing the Chrome extension ]",
     "step1": "Open Google Chrome",
     "step2Prefix": "Go to the Chrome Web Store — ",
@@ -39,7 +39,10 @@
     "colPage": "Page",
     "colSite": "Site",
     "colTime": "Time",
-    "colWhen": "When"
+    "colWhen": "When",
+    "automaticSubtitle": "Websites are recorded automatically from the browser's address bar. No browser extension is needed.",
+    "automaticWaiting": "Open a website in Chrome, Edge or Firefox. It appears here within about two minutes.",
+    "automaticSupport": "Supported: Chrome · Edge · Brave · Firefox · Vivaldi · Opera. Only the address of the active tab is read, never page contents or typing."
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

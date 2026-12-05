@@ -52,6 +52,19 @@ impl std::fmt::Display for PublishError {
 
 impl std::error::Error for PublishError {}
 
+impl PublishError {
+    /// Typed reason the agent forwards to the backend, so the operator can tell
+    /// a blocked signalling connection (WSS to the SFU) from blocked media
+    /// (WebRTC/TURN) without device logs.
+    pub fn slug(&self) -> &'static str {
+        match self {
+            Self::Connect(_) => "signal_unreachable",
+            Self::Publish(_) => "media_path_blocked",
+            Self::Runtime(_) => "publisher_runtime",
+        }
+    }
+}
+
 /// A connected room with one published screen track.
 pub struct LiveKitPublisher {
     runtime: tokio::runtime::Runtime,
