@@ -176,6 +176,15 @@ func (h *MediaHandler) sweepRecordingAssets(ctx context.Context) {
 		verifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		verification, err := h.recordings.VerifyAsset(verifyCtx, asset.ManifestKey)
 		cancel()
+		if err != nil {
+			// Storage errors used to be dropped here, leaving an asset stuck in
+			// recovery with no trace. Log sparingly (failures 1, 2, 4, ...).
+			if failures, report := h.noteRetentionFailure("verify:"+asset.ID, time.Now()); report {
+				obs.Warn("recording recovery verify failed", "recording_id", asset.ID, "failures", failures, "err", err)
+			}
+		} else {
+			h.clearRetentionFailure("verify:" + asset.ID)
+		}
 		if err == nil && verification.Exists && verification.ByteSize > 0 {
 			if err := h.store.ReadyRecordingAsset(ctx, asset.ID, verification.ByteSize); err != nil {
 				obs.Warn("recording recovery ready update failed", "recording_id", asset.ID, "err", err)

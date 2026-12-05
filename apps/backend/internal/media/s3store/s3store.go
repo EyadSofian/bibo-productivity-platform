@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -67,6 +68,10 @@ func (s *Store) presign(method, key string, ttl time.Duration) (string, time.Tim
 	if ttl < time.Second || ttl > 15*time.Minute {
 		return "", time.Time{}, errors.New("s3store: invalid playback ttl")
 	}
+	return s.presignUnchecked(method, key, ttl)
+}
+
+func (s *Store) presignUnchecked(method, key string, ttl time.Duration) (string, time.Time, error) {
 	u, err := s.objectURL(key)
 	if err != nil {
 		return "", time.Time{}, err
@@ -93,6 +98,65 @@ func (s *Store) presign(method, key string, ttl time.Duration) (string, time.Tim
 	return u.String(), now.Add(ttl), nil
 }
 
+// emptyPayloadSHA256 is the SHA-256 of an empty body.
+const emptyPayloadSHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+// signedRequest builds a server-side request signed with SigV4 in the
+// Authorization header. Presigned query URLs are kept for browser playback,
+// but some S3-compatible stores reject presigned DELETE/HEAD with
+// SignatureDoesNotMatch, while header signing is supported everywhere.
+func (s *Store) signedRequest(ctx context.Context, method, key string, extra map[string]string) (*http.Request, error) {
+	u, err := s.objectURL(key)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	amzDate := now.Format("20060102T150405Z")
+	date := now.Format("20060102")
+	scope := date + "/" + s.cfg.Region + "/s3/aws4_request"
+
+	headers := map[string]string{
+		"host":                 u.Host,
+		"x-amz-content-sha256": emptyPayloadSHA256,
+		"x-amz-date":           amzDate,
+	}
+	for k, v := range extra {
+		headers[strings.ToLower(k)] = strings.TrimSpace(v)
+	}
+	names := make([]string, 0, len(headers))
+	for k := range headers {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var canonicalHeaders strings.Builder
+	for _, k := range names {
+		canonicalHeaders.WriteString(k + ":" + headers[k] + "\n")
+	}
+	signedHeaders := strings.Join(names, ";")
+	canonical := method + "\n" + u.EscapedPath() + "\n" + u.RawQuery + "\n" +
+		canonicalHeaders.String() + "\n" + signedHeaders + "\n" + emptyPayloadSHA256
+	h := sha256.Sum256([]byte(canonical))
+	toSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(h[:])
+	kDate := hmacSHA256([]byte("AWS4"+s.cfg.SecretKey), date)
+	kRegion := hmacSHA256(kDate, s.cfg.Region)
+	kService := hmacSHA256(kRegion, "s3")
+	kSigning := hmacSHA256(kService, "aws4_request")
+	signature := hex.EncodeToString(hmacSHA256(kSigning, toSign))
+
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range names {
+		if k != "host" {
+			req.Header.Set(k, headers[k])
+		}
+	}
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+s.cfg.AccessKey+"/"+scope+
+		", SignedHeaders="+signedHeaders+", Signature="+signature)
+	return req, nil
+}
+
 // SignManifest signs one MP4 object. The interface retains its historical
 // name because HLS may be added later; callers pass the asset's private key.
 func (s *Store) SignManifest(_ context.Context, objectKey string, ttl time.Duration) (media.SignedPlayback, error) {
@@ -101,11 +165,7 @@ func (s *Store) SignManifest(_ context.Context, objectKey string, ttl time.Durat
 }
 
 func (s *Store) DeleteAsset(ctx context.Context, objectKey string) error {
-	value, _, err := s.presign(http.MethodDelete, objectKey, time.Minute)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, value, nil)
+	req, err := s.signedRequest(ctx, http.MethodDelete, objectKey, nil)
 	if err != nil {
 		return err
 	}
@@ -149,11 +209,7 @@ func s3ErrorCode(body []byte) string {
 }
 
 func (s *Store) VerifyAsset(ctx context.Context, objectKey string) (media.AssetVerification, error) {
-	value, _, err := s.presign(http.MethodHead, objectKey, time.Minute)
-	if err != nil {
-		return media.AssetVerification{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, value, nil)
+	req, err := s.signedRequest(ctx, http.MethodHead, objectKey, nil)
 	if err != nil {
 		return media.AssetVerification{}, err
 	}
