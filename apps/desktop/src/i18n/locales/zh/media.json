@@ -39,7 +39,10 @@
     "colPage": "网页",
     "colSite": "网站",
     "colTime": "时长",
-    "colWhen": "时间"
+    "colWhen": "时间",
+    "automaticSubtitle": "网站会从浏览器地址栏自动记录，无需安装浏览器扩展。",
+    "automaticWaiting": "在 Chrome、Edge 或 Firefox 中打开一个网站，大约两分钟后会显示在这里。",
+    "automaticSupport": "支持：Chrome · Edge · Brave · Firefox · Vivaldi · Opera。只读取当前标签页的地址，绝不读取页面内容或输入内容。"
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

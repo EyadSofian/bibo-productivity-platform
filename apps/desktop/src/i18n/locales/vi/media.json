@@ -39,7 +39,10 @@
     "colPage": "Trang",
     "colSite": "Trang web",
     "colTime": "Thời gian",
-    "colWhen": "Lúc"
+    "colWhen": "Lúc",
+    "automaticSubtitle": "Trang web được ghi tự động từ thanh địa chỉ của trình duyệt. Không cần tiện ích mở rộng.",
+    "automaticWaiting": "Mở một trang web trong Chrome, Edge hoặc Firefox. Trang sẽ xuất hiện ở đây trong khoảng hai phút.",
+    "automaticSupport": "Hỗ trợ: Chrome · Edge · Brave · Firefox · Vivaldi · Opera. Chỉ đọc địa chỉ của tab đang mở, không bao giờ đọc nội dung trang hay nội dung bạn gõ."
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

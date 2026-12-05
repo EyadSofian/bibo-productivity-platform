@@ -39,7 +39,10 @@
     "colPage": "Page",
     "colSite": "Site",
     "colTime": "Durée",
-    "colWhen": "Quand"
+    "colWhen": "Quand",
+    "automaticSubtitle": "Les sites web sont enregistrés automatiquement depuis la barre d'adresse du navigateur. Aucune extension n'est nécessaire.",
+    "automaticWaiting": "Ouvrez un site dans Chrome, Edge ou Firefox. Il apparaîtra ici en deux minutes environ.",
+    "automaticSupport": "Compatibles : Chrome · Edge · Brave · Firefox · Vivaldi · Opera. Seule l'adresse de l'onglet actif est lue, jamais le contenu des pages ni la saisie."
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

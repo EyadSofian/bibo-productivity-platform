@@ -39,7 +39,10 @@
     "colPage": "Halaman",
     "colSite": "Situs",
     "colTime": "Waktu",
-    "colWhen": "Kapan"
+    "colWhen": "Kapan",
+    "automaticSubtitle": "Situs web dicatat otomatis dari bilah alamat browser. Tidak perlu ekstensi browser.",
+    "automaticWaiting": "Buka situs web di Chrome, Edge, atau Firefox. Situs akan muncul di sini dalam sekitar dua menit.",
+    "automaticSupport": "Didukung: Chrome · Edge · Brave · Firefox · Vivaldi · Opera. Hanya alamat tab aktif yang dibaca, tidak pernah isi halaman atau ketikan."
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

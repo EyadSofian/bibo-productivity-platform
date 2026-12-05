@@ -39,7 +39,10 @@
     "colPage": "ページ",
     "colSite": "サイト",
     "colTime": "時間",
-    "colWhen": "時刻"
+    "colWhen": "時刻",
+    "automaticSubtitle": "Web サイトはブラウザーのアドレスバーから自動的に記録されます。拡張機能は不要です。",
+    "automaticWaiting": "Chrome、Edge、Firefox で Web サイトを開いてください。約 2 分でここに表示されます。",
+    "automaticSupport": "対応: Chrome · Edge · Brave · Firefox · Vivaldi · Opera。読み取るのはアクティブなタブのアドレスだけで、ページの内容や入力内容は読み取りません。"
   },
   "ui": {
     "brandAlt": "Bebo Productivity",

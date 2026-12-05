@@ -39,7 +39,10 @@
     "colPage": "Página",
     "colSite": "Sitio",
     "colTime": "Tiempo",
-    "colWhen": "Cuándo"
+    "colWhen": "Cuándo",
+    "automaticSubtitle": "Los sitios web se registran automáticamente desde la barra de direcciones del navegador. No hace falta ninguna extensión.",
+    "automaticWaiting": "Abre un sitio web en Chrome, Edge o Firefox. Aparecerá aquí en unos dos minutos.",
+    "automaticSupport": "Compatibles: Chrome · Edge · Brave · Firefox · Vivaldi · Opera. Solo se lee la dirección de la pestaña activa, nunca el contenido de la página ni lo que escribes."
   },
   "ui": {
     "brandAlt": "Bebo Productivity",
