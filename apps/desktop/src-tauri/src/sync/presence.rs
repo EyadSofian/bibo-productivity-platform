@@ -274,6 +274,9 @@ fn capture_health() -> serde_json::Value {
         map.insert("video_failure".into(), code.into());
         map.insert("video_failure_at".into(), at.into());
     }
+    let (checked_at, state) = crate::self_update::status();
+    health["update_check_at"] = checked_at.into();
+    health["update_state"] = state.into();
     health["app_version"] = env!("CARGO_PKG_VERSION").into();
     health
 }

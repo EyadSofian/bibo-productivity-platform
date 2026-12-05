@@ -6,6 +6,7 @@ mod commands;
 mod media;
 mod obs;
 mod platform;
+mod self_update;
 mod server;
 mod settings;
 mod storage;
@@ -237,6 +238,10 @@ pub fn run() {
             trackers::BROWSER_HEALTH
                 .reader
                 .store(trackers::URL_READER_UNSUPPORTED, std::sync::atomic::Ordering::Relaxed);
+
+            // Native auto-update: keeps checking while the window is hidden or the
+            // screen is locked, which the UI webview cannot be relied on for.
+            self_update::start(app.handle().clone());
 
             // Auth/session (task 51): load any persisted session from disk.
             let managed_config = commands::managed_config();

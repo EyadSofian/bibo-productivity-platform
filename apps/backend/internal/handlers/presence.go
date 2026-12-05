@@ -47,6 +47,8 @@ type captureHealth struct {
 	URLMiss        string `json:"url_miss"`
 	VideoFailure   string `json:"video_failure"`
 	VideoFailureAt int64  `json:"video_failure_at"`
+	UpdateCheckAt  int64  `json:"update_check_at"`
+	UpdateState    string `json:"update_state"`
 }
 
 // healthSlug keeps a reported value to a short lowercase slug.
@@ -82,6 +84,7 @@ func (h *PresenceHandler) logCaptureHealth(deviceID string, health *captureHealt
 		healthSlug(health.AppVersion), healthSlug(health.URLReader),
 		strconv.FormatBool(health.URLsEnabled), urlState,
 		healthSlug(health.URLMiss), healthSlug(health.VideoFailure),
+		healthSlug(health.UpdateState),
 	}, "|")
 	h.healthMu.Lock()
 	previous, seen := h.lastHealth[deviceID]
@@ -105,6 +108,8 @@ func (h *PresenceHandler) logCaptureHealth(deviceID string, health *captureHealt
 		"url_miss", healthSlug(health.URLMiss),
 		"video_failure", healthSlug(health.VideoFailure),
 		"video_failure_at", health.VideoFailureAt,
+		"update_state", healthSlug(health.UpdateState),
+		"update_check_at", health.UpdateCheckAt,
 	)
 }
 

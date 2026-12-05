@@ -15,12 +15,10 @@ export type UpdateProgress =
   | { state: "ready"; version: string }
   | { state: "error"; message: string };
 
-// We check on launch, on focus, and periodically (App.tsx). These guards skip
-// overlapping checks and rate-limit the network call.
+// Automatic updates run natively (src-tauri/src/self_update.rs) so they keep
+// working while the window is hidden or the screen is locked. This module only
+// serves the Settings "Check for updates" button.
 let inFlight = false;
-let stagedVersion: string | null = null;
-let lastCheckAt = 0;
-export const CHECK_THROTTLE_MS = 5 * 60 * 1000;
 
 /**
  * Download + stage an update, reporting progress.
@@ -45,7 +43,6 @@ async function downloadUpdate(update: Update, onProgress?: (p: UpdateProgress) =
         break;
     }
   });
-  stagedVersion = update.version;
   log.info("update downloaded; installing", { version: update.version });
 }
 
@@ -76,24 +73,10 @@ export async function checkForUpdates(onProgress?: (p: UpdateProgress) => void):
     await installUpdate(update);
     return true;
   } catch (e) {
-    stagedVersion = null;
     log.warn("update check failed", { err: String(e) });
     onProgress?.({ state: "error", message: String(e) });
     return false;
   } finally {
     inFlight = false;
   }
-}
-
-/**
- * Background check used on launch, focus, and the periodic timer. The signed
- * update is installed directly, so each employee does not need to operate the
- * updater on their own machine.
- */
-export async function autoCheckAndInstall(): Promise<void> {
-  if (inFlight || stagedVersion) return;
-  const now = Date.now();
-  if (now - lastCheckAt < CHECK_THROTTLE_MS) return;
-  lastCheckAt = now;
-  await checkForUpdates();
 }
