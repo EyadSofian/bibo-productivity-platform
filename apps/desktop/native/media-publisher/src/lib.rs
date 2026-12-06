@@ -8,6 +8,7 @@
 //! `docs/adr/0003-windows-media-publisher.md`.
 
 pub mod agent_ipc;
+pub mod capture_options;
 #[cfg(windows)]
 pub mod capture_session;
 pub mod control;

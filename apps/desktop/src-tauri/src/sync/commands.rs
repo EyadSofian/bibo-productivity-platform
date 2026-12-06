@@ -31,6 +31,10 @@ const RETRY_MIN: Duration = Duration::from_secs(1);
 /// from the failure backoff: waiting to sign in is not an error.
 const NOT_READY_POLL: Duration = Duration::from_secs(2);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+/// A stream that stayed open this long was healthy; losing it afterwards is a
+/// routine cut (Railway closes any HTTP request at 15 minutes), not a failure
+/// that should slow the next reconnect.
+const HEALTHY_STREAM: Duration = Duration::from_secs(60);
 /// Guards against a server that streams without ever framing an event.
 const MAX_SSE_BUFFER: usize = 64 * 1024;
 
@@ -128,19 +132,32 @@ async fn run(ctx: SyncContext) {
             continue;
         };
 
+        let started = std::time::Instant::now();
         let outcome = connect_and_read(&ctx, &http, &base_url, &device_id).await;
+        let lasted = started.elapsed();
 
         // Capture must never outlive the connection that authorized it.
         ctx.push.live_view.clear();
 
-        backoff = match outcome {
-            Ok(()) => RETRY_MIN,
-            Err(error) => {
-                crate::log_warn!("commands", "push channel closed: {error}");
-                (backoff * 2).min(RETRY_MAX)
-            }
-        };
+        if let Err(error) = &outcome {
+            crate::log_warn!(
+                "commands",
+                "push channel closed after {}s: {error}",
+                lasted.as_secs()
+            );
+        }
+        backoff = next_backoff(backoff, outcome.is_ok(), lasted);
         tokio::time::sleep(backoff).await;
+    }
+}
+
+/// Wait before the next connect. Doubles only while connects keep failing; a
+/// clean close or a stream that ran for a while starts over at the minimum.
+fn next_backoff(previous: Duration, closed_cleanly: bool, lasted: Duration) -> Duration {
+    if closed_cleanly || lasted >= HEALTHY_STREAM {
+        RETRY_MIN
+    } else {
+        (previous * 2).min(RETRY_MAX)
     }
 }
 
@@ -309,6 +326,22 @@ pub fn signals() -> Arc<PushSignals> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_cut_after_minutes_reconnects_at_once() {
+        // Railway ends every request at 15 minutes; that cut must not grow the
+        // wait (the device log showed 3, 4, 8, 17, 30, 30 seconds).
+        let cut = Duration::from_secs(15 * 60);
+        assert_eq!(next_backoff(RETRY_MAX, false, cut), RETRY_MIN);
+        assert_eq!(next_backoff(Duration::from_secs(8), true, cut), RETRY_MIN);
+    }
+
+    #[test]
+    fn quick_failures_still_back_off_up_to_the_cap() {
+        let quick = Duration::from_millis(200);
+        assert_eq!(next_backoff(RETRY_MIN, false, quick), RETRY_MIN * 2);
+        assert_eq!(next_backoff(RETRY_MAX, false, quick), RETRY_MAX);
+    }
 
     fn drain(input: &str) -> (Vec<SseEvent>, String) {
         let mut buffer = String::from(input);

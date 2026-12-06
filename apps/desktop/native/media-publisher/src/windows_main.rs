@@ -529,6 +529,15 @@ impl Live {
             self.requested_at,
         ) {
             Ok(session) => {
+                // Reaches agent.log, so a capture running on OS defaults (older
+                // Windows) can be told apart from one with every setting applied.
+                let options = session.options();
+                if trigger.is_none() && options.fell_back() {
+                    emit(&Event::Warning {
+                        code: "capture_fallback".into(),
+                        detail: options.describe(),
+                    });
+                }
                 self.session = Some(session);
                 self.retry_at = None;
                 self.recovery_rounds = 0;
@@ -661,6 +670,10 @@ fn start_capture_with_recovery(
                     "capture_start_attempt_failed",
                     Some(&format!("attempt={attempt} error={}", last_error.1)),
                 );
+                // Retrying cannot add a setting the OS does not have.
+                if last_error.0 == CaptureIssue::UnsupportedSetting {
+                    break;
+                }
                 if attempt < CAPTURE_START_ATTEMPTS {
                     std::thread::sleep(CAPTURE_RETRY_DELAY);
                 }

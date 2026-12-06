@@ -15,7 +15,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
@@ -26,6 +26,7 @@ use windows_capture::settings::{
     MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
 
+use crate::capture_options::{CaptureOptions, FrameGate, OsSupport};
 use crate::metrics::{CaptureIssue, Metrics};
 
 /// What to capture and how fast.
@@ -68,6 +69,10 @@ pub type FrameSink = Box<dyn FnMut(&CapturedFrame<'_>) + Send + 'static>;
 pub enum CaptureError {
     NoSuchMonitor(u32),
     Unsupported(String),
+    /// The OS lacks an optional capture setting that was requested. Distinct
+    /// from `Unsupported`, which means the graphics stack is not ready (often
+    /// right after sleep) and is worth retrying.
+    UnsupportedSetting(String),
     Start(String),
 }
 
@@ -76,6 +81,9 @@ impl std::fmt::Display for CaptureError {
         match self {
             Self::NoSuchMonitor(i) => write!(f, "monitor {i} not found"),
             Self::Unsupported(e) => write!(f, "Windows Graphics Capture is unavailable: {e}"),
+            Self::UnsupportedSetting(e) => {
+                write!(f, "this Windows build does not support capture setting {e}")
+            }
             Self::Start(e) => write!(f, "capture failed to start: {e}"),
         }
     }
@@ -89,6 +97,7 @@ impl CaptureError {
         match self {
             Self::NoSuchMonitor(_) => CaptureIssue::NoMonitor,
             Self::Unsupported(_) => CaptureIssue::WgcUnsupported,
+            Self::UnsupportedSetting(_) => CaptureIssue::UnsupportedSetting,
             Self::Start(_) => CaptureIssue::StartFailed,
         }
     }
@@ -100,6 +109,8 @@ struct Flags {
     stop: Arc<AtomicBool>,
     /// Reused between frames so the un-padded copy allocates once, not per frame.
     scratch: Vec<u8>,
+    /// Frame-rate cap for builds that cannot cap at the source.
+    gate: Option<FrameGate>,
 }
 
 struct Handler {
@@ -123,6 +134,13 @@ impl GraphicsCaptureApiHandler for Handler {
         if self.flags.stop.load(Ordering::Relaxed) {
             capture_control.stop();
             return Ok(());
+        }
+
+        // Dropped before the GPU-to-CPU copy, so a capped frame costs nothing.
+        if let Some(gate) = self.flags.gate.as_mut() {
+            if !gate.admit(Instant::now()) {
+                return Ok(());
+            }
         }
 
         let (w, h) = (frame.width(), frame.height());
@@ -173,6 +191,7 @@ impl GraphicsCaptureApiHandler for Handler {
 pub struct CaptureSession {
     control: Option<CaptureControl<Handler, Box<dyn std::error::Error + Send + Sync>>>,
     stop: Arc<AtomicBool>,
+    options: CaptureOptions,
 }
 
 impl CaptureSession {
@@ -206,20 +225,28 @@ impl CaptureSession {
         };
 
         let stop = Arc::new(AtomicBool::new(false));
-        let fps = cfg.fps.max(1);
-
-        // Keep the OS capture border even when the app window is hidden.
-        let border = DrawBorderSettings::WithBorder;
+        let options = CaptureOptions::choose(os_support()?, cfg.fps);
 
         let settings = Settings::new(
             monitor,
-            // The operator sees what the person sees.
-            CursorCaptureSettings::WithCursor,
-            border,
+            // The operator sees what the person sees. Builds without the setting
+            // capture the cursor by default.
+            if options.cursor {
+                CursorCaptureSettings::WithCursor
+            } else {
+                CursorCaptureSettings::Default
+            },
+            // Never turned off. Builds without `IsBorderRequired` always draw it.
+            if options.border {
+                DrawBorderSettings::WithBorder
+            } else {
+                DrawBorderSettings::Default
+            },
             SecondaryWindowSettings::Default,
-            MinimumUpdateIntervalSettings::Custom(Duration::from_micros(
-                1_000_000 / u64::from(fps),
-            )),
+            match options.source_interval {
+                Some(interval) => MinimumUpdateIntervalSettings::Custom(interval),
+                None => MinimumUpdateIntervalSettings::Default,
+            },
             DirtyRegionSettings::Default,
             ColorFormat::Bgra8,
             Flags {
@@ -227,16 +254,28 @@ impl CaptureSession {
                 metrics,
                 stop: Arc::clone(&stop),
                 scratch: Vec::new(),
+                gate: options.software_interval.map(FrameGate::new),
             },
         );
 
-        let control = Handler::start_free_threaded(settings)
-            .map_err(|e| CaptureError::Start(format!("{e:?}")))?;
+        let control = Handler::start_free_threaded(settings).map_err(|e| {
+            let detail = format!("{e:?}");
+            match unsupported_setting(&detail) {
+                Some(name) => CaptureError::UnsupportedSetting(name.into()),
+                None => CaptureError::Start(detail),
+            }
+        })?;
 
         Ok(Self {
             control: Some(control),
             stop,
+            options,
         })
+    }
+
+    /// The settings this capture was started with, after OS fallbacks.
+    pub fn options(&self) -> CaptureOptions {
+        self.options
     }
 
     /// True once the capture thread has finished.
@@ -274,6 +313,37 @@ pub fn display_signature() -> Option<(u32, u32, u32)> {
     Some((count, primary.width().ok()?, primary.height().ok()?))
 }
 
+/// Asks Windows which optional capture settings this build has.
+fn os_support() -> Result<OsSupport, CaptureError> {
+    let check = |r: Result<bool, windows_capture::graphics_capture_api::Error>| {
+        r.map_err(|e| CaptureError::Unsupported(e.to_string()))
+    };
+    Ok(OsSupport {
+        cursor: check(GraphicsCaptureApi::is_cursor_settings_supported())?,
+        border: check(GraphicsCaptureApi::is_border_settings_supported())?,
+        min_update_interval: check(GraphicsCaptureApi::is_minimum_update_interval_supported())?,
+    })
+}
+
+/// Names the setting when a start failure is `windows-capture` refusing an
+/// option this build lacks. Matched on the debug text because the variant sits
+/// behind two generic error wrappers.
+fn unsupported_setting(detail: &str) -> Option<&'static str> {
+    [
+        ("CursorConfigUnsupported", "cursor"),
+        ("BorderConfigUnsupported", "border"),
+        ("SecondaryWindowsUnsupported", "secondary_windows"),
+        (
+            "MinimumUpdateIntervalUnsupported",
+            "minimum_update_interval",
+        ),
+        ("DirtyRegionUnsupported", "dirty_region"),
+    ]
+    .into_iter()
+    .find(|(variant, _)| detail.contains(variant))
+    .map(|(_, name)| name)
+}
+
 /// Number of monitors currently attached, for multi-monitor planning.
 pub fn monitor_count() -> u32 {
     Monitor::enumerate().map(|m| m.len() as u32).unwrap_or(0)
@@ -285,6 +355,27 @@ pub type FrameCounter = Arc<AtomicU32>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_refused_setting_is_told_apart_from_a_start_failure() {
+        assert_eq!(
+            unsupported_setting("GraphicsCaptureApiError(BorderConfigUnsupported)"),
+            Some("border")
+        );
+        assert_eq!(
+            unsupported_setting("GraphicsCaptureApiError(MinimumUpdateIntervalUnsupported)"),
+            Some("minimum_update_interval")
+        );
+        assert_eq!(
+            unsupported_setting("GraphicsCaptureApiError(WindowsError(0x887A0005))"),
+            None
+        );
+        assert_eq!(
+            CaptureError::UnsupportedSetting("border".into()).issue(),
+            CaptureIssue::UnsupportedSetting
+        );
+    }
 
     #[test]
     fn default_config_is_the_shipping_profile() {

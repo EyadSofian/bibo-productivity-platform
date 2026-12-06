@@ -448,7 +448,11 @@ fn write_log(level: &str, message: &str) {
     let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) else {
         return;
     };
-    let _ = writeln!(file, "{} {level} {message}", unix_seconds());
+    // One write per line: the service and the installer's `--install-service`
+    // run append to this file at the same moment, and `writeln!` issues several
+    // writes that interleave (the device log showed two timestamps fused).
+    let line = format!("{} {level} {message}\n", unix_seconds());
+    let _ = file.write_all(line.as_bytes());
 }
 
 #[cfg(test)]

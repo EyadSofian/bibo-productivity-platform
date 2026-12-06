@@ -59,7 +59,8 @@ export type CaptureIssue =
   | "capture_closed"
   | "capture_stalled"
   | "resumed_from_sleep"
-  | "display_changed";
+  | "display_changed"
+  | "unsupported_setting";
 
 export type PublisherMetrics = {
   frames_captured?: number;

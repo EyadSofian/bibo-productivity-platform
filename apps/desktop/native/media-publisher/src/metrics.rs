@@ -62,10 +62,13 @@ pub enum CaptureIssue {
     ResumedFromSleep,
     /// Monitor count or primary resolution changed.
     DisplayChanged,
+    /// This Windows build lacks a capture setting that was requested. Not a
+    /// sleep or driver problem, and retrying does not help.
+    UnsupportedSetting,
 }
 
 impl CaptureIssue {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::None,
         Self::WgcUnsupported,
         Self::NoMonitor,
@@ -75,6 +78,7 @@ impl CaptureIssue {
         Self::CaptureStalled,
         Self::ResumedFromSleep,
         Self::DisplayChanged,
+        Self::UnsupportedSetting,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -88,6 +92,7 @@ impl CaptureIssue {
             Self::CaptureStalled => "capture_stalled",
             Self::ResumedFromSleep => "resumed_from_sleep",
             Self::DisplayChanged => "display_changed",
+            Self::UnsupportedSetting => "unsupported_setting",
         }
     }
 

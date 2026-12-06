@@ -65,6 +65,7 @@
     "capture_stalled": "Screen images stopped arriving.",
     "resumed_from_sleep": "The device woke from sleep and could not restore screen capture.",
     "display_changed": "The displays or resolution changed and capture could not recover.",
+    "unsupported_setting": "This Windows version does not support a screen-capture setting the app asked for. Update the BiBoTracking app on this device.",
     "publisher_start_failed": "The streaming helper could not start on the device.",
     "publisher_exited": "The streaming helper stopped repeatedly on the device.",
     "locked": "The screen is locked.",
