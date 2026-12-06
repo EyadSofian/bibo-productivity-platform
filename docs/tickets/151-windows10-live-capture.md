@@ -1,6 +1,6 @@
-# 151 — Live view fails on Windows 10: `BorderConfigUnsupported` (planned 1.6.9)
+# 151 — Live view fails on Windows 10: `BorderConfigUnsupported` (1.6.9)
 
-Status: **Implemented, not released.** Waiting for review of this report before the release.
+Status: **Released 1.6.9** (2026-12-06 15:09 UTC, commit `ba428c6`). Device verification on Windows 10 pending.
 
 ## Evidence (device Bebo.Test01, 2026-12-06)
 - Windows 10 Pro 22H2, build 19045, Intel UHD Graphics 620, physical PC (no VMware Tools).
