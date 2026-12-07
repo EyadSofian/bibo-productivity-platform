@@ -265,6 +265,17 @@ pub fn connect_pipe(name: &str) -> std::io::Result<std::fs::File> {
     OpenOptions::new().read(true).write(true).open(name)
 }
 
+/// Connects to the agent's Unix socket (macOS).
+///
+/// The agent listens in a directory only its own user can open, before spawning
+/// us. As on Windows, a failure here is fatal and surfaced immediately. Reads
+/// and writes on a socket are independent, so the command reader needs none of
+/// the Windows pipe workaround below.
+#[cfg(unix)]
+pub fn connect_pipe(path: &str) -> std::io::Result<std::os::unix::net::UnixStream> {
+    std::os::unix::net::UnixStream::connect(path)
+}
+
 /// Reads a synchronous pipe handle without ever parking inside `ReadFile`.
 ///
 /// The pipe is opened for synchronous I/O, and Windows serializes synchronous

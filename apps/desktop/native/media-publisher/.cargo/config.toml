@@ -10,3 +10,12 @@
 # of the upstream binaries, not a preference of ours.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# On macOS the prebuilt libwebrtc carries Objective-C categories and class
+# constants. Without -ObjC the linker drops the categories, and the process
+# aborts in libwebrtc's static initializers before main() runs.
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-args=-ObjC"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-args=-ObjC"]

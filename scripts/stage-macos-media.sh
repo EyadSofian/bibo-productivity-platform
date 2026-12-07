@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Builds the macOS media publisher and stages it where Tauri's externalBin
+# expects it (apps/desktop/src-tauri/binaries/media-publisher-<triple>).
+#
+#   scripts/stage-macos-media.sh            # this Mac's architecture (dev, CI checks)
+#   scripts/stage-macos-media.sh universal  # Apple Silicon + Intel, for the release DMG
+#
+# The publisher has its own Cargo workspace and .cargo/config.toml (which adds
+# the -ObjC link flag libwebrtc needs on macOS), so it is built separately from
+# the app.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CRATE="$ROOT/apps/desktop/native/media-publisher"
+OUT="$ROOT/apps/desktop/src-tauri/binaries"
+TARGET_DIR="${MEDIA_TARGET_DIR:-$CRATE/target}"
+mode="${1:-host}"
+
+build() {
+  cargo build \
+    --manifest-path "$CRATE/Cargo.toml" \
+    --config "$CRATE/.cargo/config.toml" \
+    --target-dir "$TARGET_DIR" \
+    --locked --release --bin media-publisher --target "$1"
+}
+
+mkdir -p "$OUT"
+case "$mode" in
+  universal)
+    build aarch64-apple-darwin
+    build x86_64-apple-darwin
+    lipo -create \
+      "$TARGET_DIR/aarch64-apple-darwin/release/media-publisher" \
+      "$TARGET_DIR/x86_64-apple-darwin/release/media-publisher" \
+      -output "$OUT/media-publisher-universal-apple-darwin"
+    staged="$OUT/media-publisher-universal-apple-darwin"
+    ;;
+  host)
+    triple="$(rustc -vV | sed -n 's/^host: //p')"
+    build "$triple"
+    cp "$TARGET_DIR/$triple/release/media-publisher" "$OUT/media-publisher-$triple"
+    staged="$OUT/media-publisher-$triple"
+    ;;
+  *)
+    echo "usage: $0 [host|universal]" >&2
+    exit 2
+    ;;
+esac
+
+# A publisher that cannot start is worse than none: fail the build here.
+"$staged" --version
+echo "staged $staged ($(lipo -archs "$staged"))"

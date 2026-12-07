@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "Accesibilidad",
-      "description": "Permite que la app lea la ventana/app activa para el seguimiento de actividad."
+      "description": "Permite a la app leer la app/ventana activa y la dirección de la página web abierta en tu navegador, nunca su contenido."
     },
     "input_monitoring": {
       "label": "Monitorización de entrada",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "Grabación de pantalla",
-      "description": "Permite que la app realice capturas de pantalla periódicas."
+      "description": "Permite a la app tomar capturas periódicas y mostrar tu pantalla en directo cuando tu empresa abre una vista en vivo. macOS muestra su indicador de grabación mientras tanto."
     },
     "keystrokes": {
       "label": "Actividad y pulsaciones",

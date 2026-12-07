@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "Accessibilité",
-      "description": "Permet à l'application de lire la fenêtre/l'application active pour le suivi d'activité."
+      "description": "Permet à l'app de lire l'app/la fenêtre active et l'adresse de la page web ouverte dans votre navigateur, jamais son contenu."
     },
     "input_monitoring": {
       "label": "Surveillance des saisies",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "Enregistrement de l'écran",
-      "description": "Permet à l'application de réaliser des captures d'écran périodiques."
+      "description": "Permet à l'app de prendre des captures périodiques et d'afficher votre écran en direct quand votre entreprise ouvre une vue en direct. macOS affiche alors son indicateur d'enregistrement."
     },
     "keystrokes": {
       "label": "Activité et frappes",

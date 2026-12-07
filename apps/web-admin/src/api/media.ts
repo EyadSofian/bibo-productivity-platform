@@ -60,7 +60,8 @@ export type CaptureIssue =
   | "capture_stalled"
   | "resumed_from_sleep"
   | "display_changed"
-  | "unsupported_setting";
+  | "unsupported_setting"
+  | "screen_permission_denied";
 
 export type PublisherMetrics = {
   frames_captured?: number;

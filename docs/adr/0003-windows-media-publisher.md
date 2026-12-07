@@ -58,8 +58,9 @@ every 100 ms. Stop asks the child to exit and kills/reaps it after a 400 ms grac
 period. These are configured budgets, not measured end-to-end latency guarantees.
 Old event readers cannot change the indicator for a newer session.
 
-The sidecar is included through `tauri.windows.conf.json` only. macOS builds do
-not require a Windows executable. Windows CI tests and stages the publisher before
+The sidecar is included through `tauri.windows.conf.json`, and since 1.6.10 also
+through `tauri.macos.conf.json` with a ScreenCaptureKit capture backend
+(ticket 153). Windows CI tests and stages the publisher before
 building Tauri. The local installer script fails on every failed build, checks
 artifact timestamps and emits checksums. Installation and a real stream remain
 required before treating an installer as releasable.

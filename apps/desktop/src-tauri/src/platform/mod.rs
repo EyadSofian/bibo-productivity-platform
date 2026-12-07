@@ -87,7 +87,7 @@ pub struct ActiveWindowInfo {
 
 /// A browser address read from the browser's own address-bar accessibility
 /// element. It deliberately contains no page body, cookies, form values, or keys.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserAddress {
     pub url: String,

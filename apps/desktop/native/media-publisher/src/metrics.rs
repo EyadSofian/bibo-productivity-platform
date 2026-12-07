@@ -65,10 +65,14 @@ pub enum CaptureIssue {
     /// This Windows build lacks a capture setting that was requested. Not a
     /// sleep or driver problem, and retrying does not help.
     UnsupportedSetting,
+    /// macOS: the person has not granted Screen Recording to the app. Retrying
+    /// does not help until they do.
+    #[serde(rename = "screen_permission_denied")]
+    PermissionDenied,
 }
 
 impl CaptureIssue {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::None,
         Self::WgcUnsupported,
         Self::NoMonitor,
@@ -79,6 +83,7 @@ impl CaptureIssue {
         Self::ResumedFromSleep,
         Self::DisplayChanged,
         Self::UnsupportedSetting,
+        Self::PermissionDenied,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -93,6 +98,7 @@ impl CaptureIssue {
             Self::ResumedFromSleep => "resumed_from_sleep",
             Self::DisplayChanged => "display_changed",
             Self::UnsupportedSetting => "unsupported_setting",
+            Self::PermissionDenied => "screen_permission_denied",
         }
     }
 

@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "Accessibility",
-      "description": "Lets the app read the active window/app for activity tracking."
+      "description": "Lets the app read the active app/window and the address of the web page open in your browser — never page contents."
     },
     "input_monitoring": {
       "label": "Input monitoring",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "Screen recording",
-      "description": "Lets the app capture periodic screenshots."
+      "description": "Lets the app capture periodic screenshots and show your screen live when your company opens a live view. macOS shows its recording indicator while it does."
     },
     "keystrokes": {
       "label": "Activity & keystroke counts",

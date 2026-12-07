@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "辅助功能",
-      "description": "允许应用读取当前活动窗口/应用以进行活动跟踪。"
+      "description": "允许应用读取当前活动的应用/窗口以及浏览器中打开网页的地址，绝不读取页面内容。"
     },
     "input_monitoring": {
       "label": "输入监控",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "屏幕录制",
-      "description": "允许应用定期捕获截图。"
+      "description": "允许应用定期截屏，并在公司打开实时查看时实时显示您的屏幕。期间 macOS 会显示其录制指示器。"
     },
     "keystrokes": {
       "label": "活动与按键计数",

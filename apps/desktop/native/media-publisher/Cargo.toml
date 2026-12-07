@@ -2,7 +2,7 @@
 name = "media-publisher"
 version = "0.1.0"
 edition = "2021"
-description = "Windows screen capture sidecar for the BiBoTracking video-first media plane"
+description = "Windows and macOS screen capture sidecar for the BiBoTracking video-first media plane"
 publish = false
 autobins = false
 
@@ -61,3 +61,9 @@ livekit = { version = "0.8.4", features = ["rustls-tls-native-roots"] }
 [target.'cfg(windows)'.dev-dependencies]
 futures-util = "0.3"
 livekit-api = { version = "0.6.4", default-features = false, features = ["access-token", "rustls-tls-native-roots"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# ScreenCaptureKit (macOS 12.3+). The OS shows its recording indicator for every
+# stream it delivers; pinned so a backend change is a deliberate bump.
+screencapturekit = "=12.0.1"
+livekit = { version = "0.8.4", features = ["rustls-tls-native-roots"] }

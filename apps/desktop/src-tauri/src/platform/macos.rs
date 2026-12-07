@@ -24,7 +24,7 @@ pub fn capability_rows(_s: &Settings) -> Vec<CapabilityRow> {
         row(
             "accessibility",
             "Accessibility",
-            "Lets the app read the active window/app for activity tracking.",
+            "Lets the app read the active app/window and the address of the web page open in your browser — never page contents.",
             Permission::Accessibility,
         ),
         row(
@@ -36,7 +36,7 @@ pub fn capability_rows(_s: &Settings) -> Vec<CapabilityRow> {
         row(
             "screen_recording",
             "Screen Recording",
-            "Lets the app capture periodic screenshots.",
+            "Lets the app capture periodic screenshots and show your screen live when your company opens a live view. macOS shows its recording indicator while it does.",
             Permission::ScreenRecording,
         ),
     ]
@@ -321,4 +321,377 @@ pub fn idle_seconds() -> f64 {
         fn CGEventSourceSecondsSinceLastEventType(state: u32, event_type: u32) -> f64;
     }
     unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) }
+}
+
+// ---------- native browser URL reader ----------
+
+/// Why a browser read produced no URL. Typed so the device health report can
+/// say what went wrong without ever carrying a URL or a window title. The
+/// slugs match the Windows reader so the server sees one vocabulary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserReadMiss {
+    /// The foreground app is not a supported browser.
+    NotBrowser,
+    /// The browser has no focused window (minimized, closing, full-screen space switch).
+    NoWindow,
+    /// The Accessibility API refused the browser (permission revoked, browser busy).
+    AxError,
+    /// The window exposed no web page (start page, settings, a tab still loading).
+    NoAddressBar,
+    /// The page is not a web address (new tab, file://, browser-internal pages).
+    NotWebAddress,
+}
+
+impl BrowserReadMiss {
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::NotBrowser => "not_browser",
+            Self::NoWindow => "no_window",
+            Self::AxError => "ax_error",
+            Self::NoAddressBar => "no_address_bar",
+            Self::NotWebAddress => "not_web_address",
+        }
+    }
+}
+
+/// Reads the address of the page shown in the foreground browser through the
+/// macOS Accessibility API, using the Accessibility permission the app already
+/// asks for. No browser extension and no Apple Events (Automation) permission
+/// are needed.
+///
+/// It reads only the `AXURL` attribute of the browser's web-area element, the
+/// same value a screen reader announces -- never page contents, form values,
+/// cookies or keystrokes.
+pub struct BrowserUrlReader {
+    /// Chromium builds its accessibility tree only once a client asks for it.
+    /// Remember which browser processes were already asked.
+    enabled_pids: std::collections::HashSet<i64>,
+    cached: Option<ax::CachedArea>,
+}
+
+impl BrowserUrlReader {
+    /// `None` until the Accessibility permission is granted; the caller retries.
+    pub fn new() -> Option<Self> {
+        if permission_status(Permission::Accessibility) != PermissionState::Granted {
+            return None;
+        }
+        Some(Self {
+            enabled_pids: std::collections::HashSet::new(),
+            cached: None,
+        })
+    }
+
+    pub fn read(
+        &mut self,
+        active: &super::ActiveWindowInfo,
+    ) -> Result<super::BrowserAddress, BrowserReadMiss> {
+        let (browser, chromium) =
+            browser_name(&active.app_name).ok_or(BrowserReadMiss::NotBrowser)?;
+        let pid = i32::try_from(active.pid).map_err(|_| BrowserReadMiss::NoWindow)?;
+        let app = ax::Element::application(pid).ok_or(BrowserReadMiss::AxError)?;
+        if chromium && self.enabled_pids.insert(active.pid) {
+            // Chromium's documented switch for assistive clients. It turns on the
+            // browser's own accessibility tree; nothing is changed on the page.
+            app.set_bool("AXManualAccessibility", true);
+        }
+        // A browser with every window closed still answers, with itself.
+        let window = app
+            .element("AXFocusedWindow")
+            .or_else(|| app.element("AXMainWindow"))
+            .filter(|window| window.role().as_deref() == Some("AXWindow"))
+            .ok_or(BrowserReadMiss::NoWindow)?;
+
+        let address = |url: String| super::BrowserAddress {
+            url,
+            browser: browser.to_string(),
+        };
+
+        // Fast path: the page area found last time for this window.
+        if let Some(cached) = self
+            .cached
+            .as_ref()
+            .filter(|c| c.pid == pid && c.window == window)
+        {
+            if let Some(url) = cached.area.url() {
+                return normalize_page_url(&url)
+                    .map(address)
+                    .ok_or(BrowserReadMiss::NotWebAddress);
+            }
+            self.cached = None;
+        }
+
+        let area = ax::largest_web_area(&window).ok_or(BrowserReadMiss::NoAddressBar)?;
+        let url = area.url().ok_or(BrowserReadMiss::NotWebAddress)?;
+        self.cached = Some(ax::CachedArea { pid, window, area });
+        normalize_page_url(&url)
+            .map(address)
+            .ok_or(BrowserReadMiss::NotWebAddress)
+    }
+}
+
+/// Display name for a supported browser, and whether it is Chromium-based.
+fn browser_name(app_name: &str) -> Option<(&'static str, bool)> {
+    let app = app_name.to_ascii_lowercase();
+    if app.contains("edge") {
+        Some(("Edge", true))
+    } else if app.contains("chrome") || app == "chromium" {
+        Some(("Chrome", true))
+    } else if app.contains("brave") {
+        Some(("Brave", true))
+    } else if app == "arc" {
+        Some(("Arc", true))
+    } else if app.contains("vivaldi") {
+        Some(("Vivaldi", true))
+    } else if app.contains("opera") {
+        Some(("Opera", true))
+    } else if app.contains("yandex") {
+        Some(("Yandex", true))
+    } else if app.contains("firefox") {
+        Some(("Firefox", false))
+    } else if app.contains("safari") {
+        Some(("Safari", false))
+    } else {
+        None
+    }
+}
+
+/// Only web pages count as visits. `AXURL` is always a full URL, so there is no
+/// scheme guessing here (unlike the Windows address-bar text).
+fn normalize_page_url(raw: &str) -> Option<String> {
+    let url = raw.trim();
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    (web && url.len() <= 4096 && !url.chars().any(char::is_whitespace)).then(|| url.to_string())
+}
+
+/// Thin, safe wrappers over the few Accessibility calls the reader needs.
+mod ax {
+    use core_foundation::array::{CFArray, CFArrayRef};
+    use core_foundation::base::{CFType, CFTypeRef, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_foundation::url::CFURL;
+    use std::os::raw::c_void;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementCopyAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+        fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> u8;
+    }
+
+    const AX_SUCCESS: i32 = 0;
+    const AX_VALUE_CG_SIZE: u32 = 2;
+    /// A busy browser must not stall the tracker thread.
+    const MESSAGING_TIMEOUT_S: f32 = 0.5;
+    /// Bounds on the one-off search for the page area. Browser chrome is
+    /// shallow; the page itself is never descended into.
+    const MAX_DEPTH: usize = 24;
+    const MAX_NODES: usize = 800;
+
+    /// An `AXUIElementRef`, retained for as long as this value lives.
+    #[derive(Clone)]
+    pub struct Element(CFType);
+
+    impl PartialEq for Element {
+        fn eq(&self, other: &Self) -> bool {
+            // CFEqual: the same UI element, even through different references.
+            self.0 == other.0
+        }
+    }
+
+    pub struct CachedArea {
+        pub pid: i32,
+        pub window: Element,
+        pub area: Element,
+    }
+
+    impl Element {
+        pub fn application(pid: i32) -> Option<Self> {
+            let raw = unsafe { AXUIElementCreateApplication(pid) };
+            if raw.is_null() {
+                return None;
+            }
+            unsafe { AXUIElementSetMessagingTimeout(raw, MESSAGING_TIMEOUT_S) };
+            Some(Self(unsafe { CFType::wrap_under_create_rule(raw) }))
+        }
+
+        fn copy(&self, attribute: &str) -> Option<CFType> {
+            let name = CFString::new(attribute);
+            let mut value: CFTypeRef = std::ptr::null();
+            let status = unsafe {
+                AXUIElementCopyAttributeValue(
+                    self.0.as_CFTypeRef(),
+                    name.as_concrete_TypeRef(),
+                    &mut value,
+                )
+            };
+            if status != AX_SUCCESS || value.is_null() {
+                return None;
+            }
+            Some(unsafe { CFType::wrap_under_create_rule(value) })
+        }
+
+        pub fn element(&self, attribute: &str) -> Option<Element> {
+            self.copy(attribute).map(Element)
+        }
+
+        pub fn set_bool(&self, attribute: &str, value: bool) {
+            let name = CFString::new(attribute);
+            let flag = if value {
+                CFBoolean::true_value()
+            } else {
+                CFBoolean::false_value()
+            };
+            unsafe {
+                AXUIElementSetAttributeValue(
+                    self.0.as_CFTypeRef(),
+                    name.as_concrete_TypeRef(),
+                    flag.as_CFTypeRef(),
+                );
+            }
+        }
+
+        pub(super) fn role(&self) -> Option<String> {
+            self.copy("AXRole")?
+                .downcast::<CFString>()
+                .map(|s| s.to_string())
+        }
+
+        fn children(&self) -> Vec<Element> {
+            let Some(value) = self.copy("AXChildren") else {
+                return Vec::new();
+            };
+            if !value.instance_of::<CFArray<CFType>>() {
+                return Vec::new();
+            }
+            // Retained by `value`, which outlives this borrow.
+            let array: CFArray<CFType> =
+                unsafe { CFArray::wrap_under_get_rule(value.as_CFTypeRef() as CFArrayRef) };
+            array.iter().map(|child| Element(child.clone())).collect()
+        }
+
+        fn area(&self) -> f64 {
+            let Some(value) = self.copy("AXSize") else {
+                return 0.0;
+            };
+            let mut size = [0f64; 2];
+            let ok = unsafe {
+                AXValueGetValue(
+                    value.as_CFTypeRef(),
+                    AX_VALUE_CG_SIZE,
+                    size.as_mut_ptr().cast(),
+                )
+            };
+            if ok == 0 {
+                return 0.0;
+            }
+            size[0].max(0.0) * size[1].max(0.0)
+        }
+
+        /// The page address of a web-area element.
+        pub fn url(&self) -> Option<String> {
+            let value = self.copy("AXURL")?;
+            if let Some(url) = value.downcast::<CFURL>() {
+                return Some(url.get_string().to_string());
+            }
+            value.downcast::<CFString>().map(|s| s.to_string())
+        }
+    }
+
+    /// The main page of a browser window: the largest `AXWebArea`, so a side
+    /// panel or a small embedded view never wins over the tab being looked at.
+    pub fn largest_web_area(window: &Element) -> Option<Element> {
+        let mut queue = std::collections::VecDeque::from([(window.clone(), 0usize)]);
+        let mut visited = 0usize;
+        let mut best: Option<(f64, Element)> = None;
+        while let Some((element, depth)) = queue.pop_front() {
+            visited += 1;
+            if visited > MAX_NODES {
+                break;
+            }
+            if element.role().as_deref() == Some("AXWebArea") {
+                let area = element.area();
+                if best.as_ref().is_none_or(|(size, _)| area > *size) {
+                    best = Some((area, element));
+                }
+                // Never walk into the page itself.
+                continue;
+            }
+            if depth < MAX_DEPTH {
+                queue.extend(
+                    element
+                        .children()
+                        .into_iter()
+                        .map(|child| (child, depth + 1)),
+                );
+            }
+        }
+        best.map(|(_, element)| element)
+    }
+}
+
+#[cfg(test)]
+mod browser_url_tests {
+    use super::*;
+
+    #[test]
+    fn browsers_are_recognised_by_their_macos_app_names() {
+        assert_eq!(browser_name("Google Chrome"), Some(("Chrome", true)));
+        assert_eq!(browser_name("Microsoft Edge"), Some(("Edge", true)));
+        assert_eq!(browser_name("Brave Browser"), Some(("Brave", true)));
+        assert_eq!(browser_name("Arc"), Some(("Arc", true)));
+        assert_eq!(browser_name("Safari"), Some(("Safari", false)));
+        assert_eq!(browser_name("Firefox"), Some(("Firefox", false)));
+        assert_eq!(browser_name("Finder"), None);
+        assert_eq!(browser_name("Archive Utility"), None);
+    }
+
+    /// Manual check against a real browser. Needs the Accessibility
+    /// permission for the process running the test:
+    /// `BROWSER_PID=<pid> BROWSER_APP="Google Chrome" cargo test --lib reads_a_running_browser -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn reads_a_running_browser() {
+        let pid: i64 = std::env::var("BROWSER_PID").unwrap().parse().unwrap();
+        let app_name = std::env::var("BROWSER_APP").unwrap();
+        let mut reader = BrowserUrlReader::new().expect("Accessibility permission");
+        let active = super::super::ActiveWindowInfo {
+            app_name,
+            title: None,
+            pid,
+        };
+        let first = reader.read(&active);
+        println!("first read: {first:?}");
+        // Chromium may need a moment to build its tree after being asked.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let second = reader.read(&active);
+        println!("second read: {second:?}");
+        assert!(second.is_ok());
+    }
+
+    #[test]
+    fn only_web_pages_are_recorded() {
+        assert_eq!(
+            normalize_page_url("https://example.com/a?b=1").as_deref(),
+            Some("https://example.com/a?b=1")
+        );
+        assert_eq!(
+            normalize_page_url("http://intranet:8080/").as_deref(),
+            Some("http://intranet:8080/")
+        );
+        assert_eq!(normalize_page_url("chrome://newtab/"), None);
+        assert_eq!(normalize_page_url("file:///Users/me/notes.txt"), None);
+        assert_eq!(normalize_page_url("about:blank"), None);
+        assert_eq!(normalize_page_url("favorites://"), None);
+    }
 }

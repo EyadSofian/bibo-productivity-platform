@@ -21,12 +21,16 @@
 pub mod pipe;
 #[cfg(windows)]
 mod windows_privacy;
+#[cfg(target_os = "macos")]
+mod macos_privacy;
+#[cfg(target_os = "macos")]
+pub mod socket;
 
 use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -39,7 +43,7 @@ use crate::sync::client::BackendClient;
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Poll cadence while local capture is blocked (locked screen, private app,
 /// paused). Short enough to report a pause to a waiting viewer promptly.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const BLOCKED_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
 /// Most recent video failure on this device as `code` or `code:reason`, with
@@ -51,7 +55,7 @@ pub fn last_failure() -> Option<(String, i64)> {
     LAST_FAILURE.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn note_failure(code: &str, reason: &str) {
     let value = if reason.is_empty() {
         code.to_string()
@@ -222,7 +226,7 @@ pub struct MediaContext {
 ///
 /// Non-Windows builds are a no-op: the sidecar is Windows-only today.
 pub fn start(ctx: MediaContext) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
@@ -238,7 +242,7 @@ pub fn start(ctx: MediaContext) {
             rt.block_on(supervise(ctx));
         });
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = ctx;
     }
@@ -249,9 +253,9 @@ enum CaptureBlock {
     Paused,
     ScreenPolicy,
     SignedOut,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     LockedOrDisconnected,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     SensitiveApp,
 }
 
@@ -262,9 +266,9 @@ impl CaptureBlock {
             Self::Paused => "paused",
             Self::ScreenPolicy => "schedule",
             Self::SignedOut => "signed_out",
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::LockedOrDisconnected => "locked",
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::SensitiveApp => "private_app",
         }
     }
@@ -276,7 +280,7 @@ impl CaptureBlock {
         match self {
             Self::Paused => true,
             Self::ScreenPolicy | Self::SignedOut => false,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::LockedOrDisconnected | Self::SensitiveApp => true,
         }
     }
@@ -284,7 +288,7 @@ impl CaptureBlock {
     fn publisher_state(self) -> &'static str {
         match self {
             Self::Paused | Self::ScreenPolicy | Self::SignedOut => "policy_blocked",
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::LockedOrDisconnected | Self::SensitiveApp => "policy_blocked",
         }
     }
@@ -311,9 +315,13 @@ fn capture_block(ctx: &MediaContext) -> Option<CaptureBlock> {
     if ctx.auth.session().is_none() {
         return Some(CaptureBlock::SignedOut);
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        if !windows_privacy::capture_allowed() {
+        #[cfg(windows)]
+        let session_open = windows_privacy::capture_allowed();
+        #[cfg(target_os = "macos")]
+        let session_open = macos_privacy::capture_allowed();
+        if !session_open {
             return Some(CaptureBlock::LockedOrDisconnected);
         }
         let skip = ctx.control.screenshot_skip_apps.read().unwrap();
@@ -334,19 +342,19 @@ fn capture_allowed(ctx: &MediaContext) -> bool {
 /// flaky link restarted every few seconds and never reached "live". The
 /// backend still ends the SFU room itself when a session stops, which cuts
 /// the publisher off regardless of what this agent believes.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const POLL_GRACE: Duration = Duration::from_secs(15);
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const POLL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Unexpected publisher exits tolerated per session before it is failed.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_PUBLISHER_RESTARTS: u32 = 3;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const PAUSE_REPORT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Metrics body for a live session that is paused on the device. Counters are
 /// zero because no publisher is running; `pause_reason` tells the viewer why.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn paused_metrics(reason: &str) -> serde_json::Value {
     serde_json::json!({
         "frames_captured": 0, "frames_published": 0, "frames_dropped": 0,
@@ -356,7 +364,7 @@ fn paused_metrics(reason: &str) -> serde_json::Value {
     })
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn report(
     client: &BackendClient,
     session_id: &str,
@@ -371,7 +379,7 @@ async fn report(
     .await;
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn supervise(ctx: MediaContext) {
     tokio::time::sleep(STARTUP_DELAY).await;
     // One client for the lifetime of the supervisor, so polls reuse a warm
@@ -564,8 +572,20 @@ async fn supervise(ctx: MediaContext) {
     }
 }
 
-/// How a publisher process ended, as far as restarting it is concerned.
+/// The agent-to-sidecar channel: a named pipe on Windows, a Unix socket on macOS.
 #[cfg(windows)]
+mod transport {
+    pub type Server = super::pipe::PipeServer;
+    pub type Conn = std::fs::File;
+}
+#[cfg(target_os = "macos")]
+mod transport {
+    pub type Server = super::socket::SocketServer;
+    pub type Conn = std::os::unix::net::UnixStream;
+}
+
+/// How a publisher process ended, as far as restarting it is concerned.
+#[cfg(any(windows, target_os = "macos"))]
 enum PublisherExit {
     /// It sent a terminal failure the backend already knows about.
     Reported,
@@ -574,18 +594,20 @@ enum PublisherExit {
 }
 
 /// A running sidecar for one session.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 struct ActiveSession {
     session_id: String,
     child: std::process::Child,
     /// Set by the event reader once a terminal failure has been reported.
     terminal: Arc<AtomicBool>,
     // Keep the command half of the pipe open while the publisher runs.
-    _writer: std::fs::File,
+    _writer: transport::Conn,
     // Held so the pipe stays open for the lifetime of the session.
-    _server: pipe::PipeServer,
+    _server: transport::Server,
     // Windows kills every process in this job if the agent exits unexpectedly.
     // This closes the one lifecycle hole a named-pipe EOF alone cannot cover.
+    // On macOS the socket closes with the agent, and the sidecar stops on EOF.
+    #[cfg(windows)]
     _job: KillOnCloseJob,
 }
 
@@ -629,7 +651,7 @@ fn contain_sidecar(child: &std::process::Child) -> Result<KillOnCloseJob, String
     Ok(owned)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl ActiveSession {
     fn exit_kind(&mut self) -> Option<PublisherExit> {
         if !matches!(self.child.try_wait(), Ok(Some(_)) | Err(_)) {
@@ -718,7 +740,54 @@ fn launch_sidecar(exe: &std::path::Path, pipe_name: &str) -> Result<std::process
         .map_err(|e| format!("spawn sidecar: {e}"))
 }
 
-#[cfg(windows)]
+/// Resolves the sidecar inside the app bundle (`Contents/MacOS`), where Tauri's
+/// `externalBin` installs it. Same order as on Windows: override, bundle, error.
+#[cfg(target_os = "macos")]
+fn sidecar_path() -> Result<std::path::PathBuf, String> {
+    if let Ok(p) = std::env::var("CTRACKING_MEDIA_PUBLISHER") {
+        let p = std::path::PathBuf::from(p);
+        if p.exists() {
+            return Ok(p);
+        }
+        return Err(format!(
+            "CTRACKING_MEDIA_PUBLISHER points at a missing file: {}",
+            p.display()
+        ));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in [
+                "media-publisher",
+                "media-publisher-universal-apple-darwin",
+                "media-publisher-aarch64-apple-darwin",
+                "media-publisher-x86_64-apple-darwin",
+            ] {
+                let p = dir.join(name);
+                if p.exists() {
+                    return Ok(p);
+                }
+            }
+        }
+    }
+    Err("media-publisher not found next to the app; set CTRACKING_MEDIA_PUBLISHER".into())
+}
+
+/// The publisher is a plain command-line helper: it opens no window and no
+/// Dock icon, and inherits no terminal. macOS attributes its screen capture to
+/// this app, so the person sees the app's name on the recording indicator.
+#[cfg(target_os = "macos")]
+fn launch_sidecar(exe: &std::path::Path, socket: &std::path::Path) -> Result<std::process::Child, String> {
+    std::process::Command::new(exe)
+        .arg("--pipe")
+        .arg(socket)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("spawn sidecar: {e}"))
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 async fn start_session(
     client: &BackendClient,
     ctx: &MediaContext,
@@ -743,10 +812,17 @@ async fn start_session(
     // rightly refuses to share.
     static SPAWNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let spawn = SPAWNS.fetch_add(1, Ordering::Relaxed);
+    #[cfg(windows)]
     let name = pipe::pipe_name(&format!("{session_id}-{spawn}"));
+    #[cfg(windows)]
     let mut server = pipe::PipeServer::create(&name)?;
+    #[cfg(target_os = "macos")]
+    let name = socket::socket_path(spawn);
+    #[cfg(target_os = "macos")]
+    let mut server = socket::SocketServer::create(&name)?;
 
-    let mut child = launch_sidecar(&exe, &name)?;
+    let mut child = launch_sidecar(&exe, name.as_ref())?;
+    #[cfg(windows)]
     let job = match contain_sidecar(&child) {
         Ok(job) => job,
         Err(error) => {
@@ -757,9 +833,15 @@ async fn start_session(
     };
 
     // The sidecar connects immediately; if it cannot, do not leave it running.
-    if let Err(e) = server.wait_for_client_while(Duration::from_secs(5), || {
-        capture_allowed(ctx) && matches!(child.try_wait(), Ok(None))
-    }) {
+    #[cfg(target_os = "macos")]
+    let child_pid = child.id();
+    let allowed = || capture_allowed(ctx) && matches!(child.try_wait(), Ok(None));
+    #[cfg(windows)]
+    let connected = server.wait_for_client_while(Duration::from_secs(5), allowed);
+    // Only the process just spawned may connect.
+    #[cfg(target_os = "macos")]
+    let connected = server.wait_for_client_while(child_pid, Duration::from_secs(5), allowed);
+    if let Err(e) = connected {
         let _ = child.kill();
         let _ = child.wait();
         return Err(e);
@@ -820,12 +902,13 @@ async fn start_session(
         terminal,
         _writer: writer,
         _server: server,
+        #[cfg(windows)]
         _job: job,
     })
 }
 
 /// First `name: detail` token of a sidecar failure detail, if it is a typed slug.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn failure_slug(detail: &str) -> &str {
     let slug = detail.split(':').next().unwrap_or("").trim();
     let valid = !slug.is_empty()
@@ -839,9 +922,9 @@ fn failure_slug(detail: &str) -> &str {
 }
 
 /// Reads sidecar events and relays them to status + backend.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn spawn_event_reader(
-    reader: std::fs::File,
+    reader: transport::Conn,
     ctx: MediaContext,
     client: BackendClient,
     session_id: String,
@@ -1101,6 +1184,63 @@ mod tests {
     /// set LIVEKIT_TEST_TOKEN=<publish token for the room below>
     /// cargo test media::tests::agent_drives_sidecar -- --nocapture --ignored
     /// ```
+    /// macOS: the agent spawns the real publisher, accepts it on the private
+    /// socket, sends `Start`, and gets a typed failure back from an SFU that
+    /// does not exist. Proves spawn, peer check and both directions of IPC.
+    ///
+    /// ```text
+    /// scripts/stage-macos-media.sh host
+    /// CTRACKING_MEDIA_PUBLISHER=$PWD/binaries/media-publisher-aarch64-apple-darwin \
+    ///   cargo test --lib agent_drives_mac_sidecar -- --ignored --nocapture
+    /// ```
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs the staged sidecar binary; run explicitly"]
+    fn agent_drives_mac_sidecar_over_its_socket() {
+        let exe = std::env::var("CTRACKING_MEDIA_PUBLISHER").expect("CTRACKING_MEDIA_PUBLISHER");
+        let path = socket::socket_path(u64::from(std::process::id()));
+        let mut server = socket::SocketServer::create(&path).expect("create socket");
+        let mut child = launch_sidecar(std::path::Path::new(&exe), &path).expect("spawn sidecar");
+        let pid = child.id();
+        server
+            .wait_for_client_while(pid, Duration::from_secs(5), || true)
+            .expect("sidecar should connect");
+        let (reader, mut writer) = server.split().expect("split socket");
+
+        let cfg = PublishConfig {
+            url: "ws://127.0.0.1:9".into(),
+            token: "not-a-token".into(),
+            room: "biz-itest--session-mac".into(),
+            monitor: 0,
+            width: 1280,
+            height: 720,
+            fps: 15,
+            indicator_shown: false,
+        };
+        let mut line = serde_json::to_vec(&Command::Start(cfg)).unwrap();
+        line.push(b'\n');
+        writer.write_all(&line).expect("send start");
+
+        let mut states = Vec::new();
+        let mut fatal = None;
+        for l in BufReader::new(reader).lines() {
+            let Ok(l) = l else { break };
+            match serde_json::from_str::<Event>(l.trim()) {
+                Ok(Event::State { state, .. }) => states.push(state),
+                Ok(Event::Fatal { code, .. }) => {
+                    fatal = Some(code);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let _ = child.wait();
+        eprintln!("states={states:?} fatal={fatal:?}");
+        assert_eq!(states.first().map(String::as_str), Some("idle"));
+        assert!(states.iter().any(|s| s == "starting"));
+        assert_eq!(fatal.as_deref(), Some("connection_failed"));
+    }
+
     #[cfg(windows)]
     #[test]
     #[ignore = "needs the sidecar binary and a live SFU; run explicitly"]

@@ -760,6 +760,7 @@ var captureIssues = map[string]bool{
 	"": true, "none": true, "wgc_unsupported": true, "no_monitor": true, "start_failed": true,
 	"no_first_frame": true, "capture_closed": true, "capture_stalled": true,
 	"resumed_from_sleep": true, "display_changed": true, "unsupported_setting": true,
+	"screen_permission_denied": true,
 }
 
 var pauseReasons = map[string]bool{"": true, "locked": true, "private_app": true, "paused": true}

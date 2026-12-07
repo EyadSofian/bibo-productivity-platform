@@ -408,12 +408,12 @@ pub fn start(db: Arc<Db>, control: Arc<TrackerControl>) {
 /// extension ingest arrives, discard the buffer and let the richer extension
 /// record win. This prevents duplicate time while still supporting an install
 /// with no extension.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 const BROWSER_FALLBACK_GRACE_S: i64 = 90;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 const BROWSER_FALLBACK_CHUNK_S: i64 = 60;
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BrowserObservation {
     url: String,
@@ -421,7 +421,7 @@ struct BrowserObservation {
     browser: String,
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 #[derive(Debug, Clone)]
 struct BrowserInterval {
     start_ts: i64,
@@ -430,7 +430,7 @@ struct BrowserInterval {
     duration_s: i64,
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 impl BrowserInterval {
     fn visit(self) -> Option<crate::storage::BrowserVisit> {
         (self.duration_s > 0).then_some(crate::storage::BrowserVisit {
@@ -443,14 +443,14 @@ impl BrowserInterval {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 #[derive(Default)]
 struct BrowserFallbackTracker {
     current: Option<BrowserInterval>,
     pending: Vec<crate::storage::BrowserVisit>,
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 impl BrowserFallbackTracker {
     fn close_current(&mut self) {
         if let Some(visit) = self.current.take().and_then(BrowserInterval::visit) {
@@ -571,16 +571,18 @@ impl BrowserCaptureHealth {
     }
 }
 
-/// Reads the URL of the foreground browser straight from its address bar, with
-/// no browser extension. This is the primary URL source on Windows. It is
+/// Reads the URL of the foreground browser natively, with no browser extension:
+/// the address bar through UI Automation on Windows, the page's accessibility
+/// `AXURL` on macOS. This is the primary URL source on both. It is
 /// opt-out/consent/schedule gated and still yields to an extension if one
 /// happens to be installed, so time is never counted twice.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
     thread::spawn(move || {
         let health = &BROWSER_HEALTH;
-        // UI Automation can be briefly unavailable right after sign-in. Keep
-        // trying instead of leaving the device without URLs until restart.
+        // UI Automation can be briefly unavailable right after sign-in, and on
+        // macOS the reader waits for the Accessibility permission. Keep trying
+        // instead of leaving the device without URLs until restart.
         let mut reader = loop {
             match crate::platform::BrowserUrlReader::new() {
                 Some(reader) => break reader,
@@ -588,7 +590,7 @@ pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
                     if health.reader.swap(URL_READER_UNAVAILABLE, Ordering::Relaxed)
                         != URL_READER_UNAVAILABLE
                     {
-                        crate::log_warn!("browser-url", "Windows UI Automation unavailable; retrying");
+                        crate::log_warn!("browser-url", "native URL reader unavailable; retrying");
                     }
                     thread::sleep(Duration::from_secs(60));
                 }

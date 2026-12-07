@@ -80,6 +80,12 @@ jobs:
           --bundles ${{ matrix.bundle }}
           --config src-tauri/tauri.railway.conf.json
 
+      - name: Verify and stage macOS media publisher
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --manifest-path apps/desktop/native/media-publisher/Cargo.toml --config apps/desktop/native/media-publisher/.cargo/config.toml --locked --all-targets
+          ./scripts/stage-macos-media.sh universal
+
       # Developer ID signing and notarization switch on by themselves once the
       # Apple secrets exist (docs/10-release-signing-notarization.md). Without
       # them the app is ad-hoc signed: it installs, but Gatekeeper asks the user
@@ -122,6 +128,10 @@ jobs:
           archs=$(lipo -archs "$app/Contents/MacOS/ctracking")
           echo "architectures: $archs"
           case "$archs" in *x86_64*arm64*|*arm64*x86_64*) ;; *) echo "::error::not a Universal binary"; exit 1 ;; esac
+          publisher="$app/Contents/MacOS/media-publisher"
+          test -x "$publisher" || { echo "::error::live-view publisher missing from the app"; exit 1; }
+          case "$(lipo -archs "$publisher")" in *x86_64*arm64*|*arm64*x86_64*) ;; *) echo "::error::publisher is not Universal"; exit 1 ;; esac
+          "$publisher" --version
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Identifier|Authority|Signature|TeamIdentifier' || true
           plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"

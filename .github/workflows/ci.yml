@@ -186,9 +186,11 @@ jobs:
           Copy-Item C:\media-build\release\media-publisher.exe apps/desktop/src-tauri/binaries/media-publisher-x86_64-pc-windows-msvc.exe
           Remove-Item Env:CARGO_TARGET_DIR
 
-      - name: Test portable media protocol on macOS
+      - name: Verify and stage macOS media publisher
         if: runner.os == 'macOS'
-        run: cargo test --manifest-path apps/desktop/native/media-publisher/Cargo.toml --config apps/desktop/native/media-publisher/.cargo/config.toml --locked --all-targets
+        run: |
+          cargo test --manifest-path apps/desktop/native/media-publisher/Cargo.toml --config apps/desktop/native/media-publisher/.cargo/config.toml --locked --all-targets
+          ./scripts/stage-macos-media.sh host
 
       - name: cargo check
         working-directory: apps/desktop/src-tauri

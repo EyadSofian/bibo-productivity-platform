@@ -8,6 +8,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/apps/desktop"
 
+# macOS bundles the live-view publisher next to the app. Build it once so Tauri
+# finds it; later runs reuse the staged binary.
+if [[ "$(uname)" == "Darwin" ]]; then
+  triple="$(rustc -vV | sed -n 's/^host: //p')"
+  if [[ ! -x "src-tauri/binaries/media-publisher-$triple" ]]; then
+    "$ROOT/scripts/stage-macos-media.sh" host
+  fi
+fi
+
 export CTRACKING_BACKEND_URL="${CTRACKING_BACKEND_URL:-http://localhost:5174}"
 echo "→ desktop (tauri dev) → backend at $CTRACKING_BACKEND_URL"
 echo "   first build compiles Rust — give it a minute."

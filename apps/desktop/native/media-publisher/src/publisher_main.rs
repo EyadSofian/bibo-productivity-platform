@@ -1,6 +1,7 @@
-//! Sidecar entry point.
+//! Sidecar entry point (Windows and macOS).
 //!
-//! Lifecycle: connect to the agent's pipe, wait for `Start`, capture (and publish),
+//! Lifecycle: connect to the agent's pipe (a named pipe on Windows, a Unix
+//! socket on macOS), wait for `Start`, capture (and publish),
 //! report state and metrics, stop immediately on `Stop` or when the pipe closes.
 //!
 //! A closed pipe means the agent is gone. That is treated as an implicit stop: the
@@ -18,9 +19,10 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(windows)]
+use media_publisher::agent_ipc::PipeCommandSource;
 use media_publisher::agent_ipc::{
-    connect_pipe, write_event, Command, CommandReader, Event, IpcError, PipeCommandSource,
-    PublisherState,
+    connect_pipe, write_event, Command, CommandReader, Event, IpcError, PublisherState,
 };
 use media_publisher::capture_session::{self, CaptureConfig, CaptureSession};
 use media_publisher::control::ControlGate;
@@ -140,7 +142,9 @@ fn serve(pipe: &str) -> i32 {
     // main thread stays free to supervise the capture between commands.
     let (commands_tx, commands) = mpsc::channel::<Result<Command, IpcError>>();
     std::thread::spawn(move || {
-        let mut reader = CommandReader::new(PipeCommandSource::new(stream));
+        #[cfg(windows)]
+        let stream = PipeCommandSource::new(stream);
+        let mut reader = CommandReader::new(stream);
         loop {
             let next = reader.next();
             let finished = next.is_err();
@@ -590,7 +594,10 @@ impl Live {
                         reported.as_str()
                     )),
                 );
-                if self.recovery_rounds >= MAX_RECOVERY_ROUNDS {
+                // A missing permission will not appear during a backoff.
+                if self.recovery_rounds >= MAX_RECOVERY_ROUNDS
+                    || reported == CaptureIssue::PermissionDenied
+                {
                     return Err((reported, detail));
                 }
                 self.pending_issue = reported;
@@ -611,9 +618,9 @@ impl Drop for Live {
     }
 }
 
-/// Builds a Windows Graphics Capture session and waits for it to prove itself
-/// with a published frame. Each attempt creates a fresh WinRT worker, D3D11
-/// device and frame pool; retrying LiveKit would not repair any of those.
+/// Builds a capture session (Windows Graphics Capture or ScreenCaptureKit) and
+/// waits for it to prove itself with a published frame. Each attempt creates a
+/// fresh capture; retrying LiveKit would not repair a broken one.
 fn start_capture_with_recovery(
     config: CaptureConfig,
     metrics: Arc<Metrics>,
@@ -670,8 +677,12 @@ fn start_capture_with_recovery(
                     "capture_start_attempt_failed",
                     Some(&format!("attempt={attempt} error={}", last_error.1)),
                 );
-                // Retrying cannot add a setting the OS does not have.
-                if last_error.0 == CaptureIssue::UnsupportedSetting {
+                // Retrying cannot add a setting the OS does not have, nor grant
+                // a permission the person has not given.
+                if matches!(
+                    last_error.0,
+                    CaptureIssue::UnsupportedSetting | CaptureIssue::PermissionDenied
+                ) {
                     break;
                 }
                 if attempt < CAPTURE_START_ATTEMPTS {

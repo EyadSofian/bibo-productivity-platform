@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "Trợ năng",
-      "description": "Cho phép ứng dụng đọc cửa sổ/ứng dụng đang hoạt động để theo dõi hoạt động."
+      "description": "Cho phép ứng dụng đọc ứng dụng/cửa sổ đang hoạt động và địa chỉ trang web đang mở trong trình duyệt, không bao giờ đọc nội dung trang."
     },
     "input_monitoring": {
       "label": "Giám sát nhập liệu",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "Ghi màn hình",
-      "description": "Cho phép ứng dụng chụp ảnh màn hình định kỳ."
+      "description": "Cho phép ứng dụng chụp màn hình định kỳ và hiển thị màn hình trực tiếp khi công ty mở chế độ xem trực tiếp. macOS hiển thị chỉ báo ghi hình trong lúc đó."
     },
     "keystrokes": {
       "label": "Hoạt động & số lần gõ phím",

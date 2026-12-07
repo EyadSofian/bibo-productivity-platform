@@ -25,7 +25,9 @@
 #[cfg(windows)]
 use std::collections::HashSet;
 
-use crate::control::{Button, ControlMessage, Point};
+#[cfg(windows)]
+use crate::control::Button;
+use crate::control::{ControlMessage, Point};
 
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -37,6 +39,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 /// One wheel notch, as Windows defines it.
+#[cfg_attr(not(windows), allow(dead_code))]
 const WHEEL_DELTA: i32 = 120;
 
 /// `SendInput`'s absolute coordinate space is 0..65535 on each axis.
@@ -52,6 +55,8 @@ pub enum InjectError {
     SendFailed { sent: u32, expected: u32 },
     /// The virtual desktop reported a zero or negative size.
     DegenerateLayout,
+    /// This platform has no remote input (macOS): every message is refused.
+    Unsupported,
 }
 
 impl std::fmt::Display for InjectError {
@@ -64,6 +69,7 @@ impl std::fmt::Display for InjectError {
                 write!(f, "SendInput accepted {sent} of {expected} events")
             }
             Self::DegenerateLayout => write!(f, "virtual desktop has no area"),
+            Self::Unsupported => write!(f, "remote input is not available on this platform"),
         }
     }
 }
@@ -140,6 +146,7 @@ impl MonitorLayout {
 }
 
 /// Whether a virtual-key code is one Windows actually defines.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn valid_vk(code: u32) -> bool {
     (1..=254).contains(&code)
 }
@@ -648,4 +655,33 @@ impl Drop for InputInjector {
     fn drop(&mut self) {
         self.release_all();
     }
+}
+
+/// macOS has no remote input. The publisher's control loop still runs, because
+/// it is also what notices the room disconnecting, but nothing is ever injected
+/// and every control message is answered with an error.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct InputInjector;
+
+#[cfg(not(windows))]
+impl InputInjector {
+    pub fn new(_layout: MonitorLayout) -> Self {
+        Self
+    }
+
+    pub fn apply(&mut self, _msg: &ControlMessage) -> Result<(), InjectError> {
+        Err(InjectError::Unsupported)
+    }
+
+    /// Nothing is ever held down.
+    pub fn release_all(&mut self) {}
+}
+
+#[cfg(not(windows))]
+pub fn set_dpi_awareness() {}
+
+#[cfg(not(windows))]
+pub fn detect() -> MonitorLayout {
+    MonitorLayout::from_monitors(Vec::new())
 }

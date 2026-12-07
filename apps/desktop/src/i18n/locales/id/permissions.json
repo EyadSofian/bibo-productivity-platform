@@ -18,7 +18,7 @@
   "caps": {
     "accessibility": {
       "label": "Aksesibilitas",
-      "description": "Mengizinkan aplikasi membaca jendela/aplikasi aktif untuk pelacakan aktivitas."
+      "description": "Memungkinkan aplikasi membaca aplikasi/jendela aktif dan alamat halaman web yang terbuka di browser Anda, tanpa isi halamannya."
     },
     "input_monitoring": {
       "label": "Pemantauan Input",
@@ -26,7 +26,7 @@
     },
     "screen_recording": {
       "label": "Perekaman Layar",
-      "description": "Mengizinkan aplikasi mengambil tangkapan layar berkala."
+      "description": "Memungkinkan aplikasi mengambil tangkapan layar berkala dan menampilkan layar Anda secara langsung saat perusahaan membuka tampilan langsung. macOS menampilkan indikator perekamannya selama itu."
     },
     "keystrokes": {
       "label": "Aktivitas & jumlah ketikan",
