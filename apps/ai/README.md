@@ -19,8 +19,9 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
   - *write*: `gpt-5.5` writes a short assessment from the numbers, in words only.
   - Today's report is reused for 20 minutes; past days are final. Yesterday is
     finalised for everyone after 01:00 Cairo.
-- **MCP** at `/mcp` (Streamable HTTP, stateless, JSON): `find_employee`,
-  `employee_now`, `employee_day`, `employee_period`, `team_day`.
+- **MCP** at `/mcp` (Streamable HTTP, stateless, JSON): `bibo_find_employee`,
+  `bibo_employee_now`, `bibo_employee_day`, `bibo_employee_period`, `bibo_team_day`
+  (prefixed so Qodo's MCP gateway can scope them as the `bibo` dashboard).
 
 ## Security
 - Bearer key per business (`ai.mcp_keys`, SHA-256 only). No key or a revoked key → 401.
@@ -39,7 +40,7 @@ railway ssh -s ai -- python -m bibo_ai.keys create <business_id> <name>
 railway ssh -s ai -- python -m bibo_ai.keys list
 railway ssh -s ai -- python -m bibo_ai.keys revoke <key_id>
 BIBO_MCP_URL=https://ai-production-293e5171.up.railway.app/mcp BIBO_MCP_TOKEN=… \
-  uv run python scripts/mcp_call.py employee_day '{"employee":"…","user_message":"…"}'
+  uv run python scripts/mcp_call.py bibo_employee_day '{"employee":"…","user_message":"…"}'
 ```
 
 Variables: `AI_DATABASE_URL`, `OPENAI_API_KEY`, `ODOO_URL`, `ODOO_DB`,
