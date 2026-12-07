@@ -39,7 +39,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # the same origin. The entrypoint fixes ownership of a newly attached Railway
 # volume before dropping privileges to the unprivileged app user.
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates su-exec \
+RUN apk add --no-cache ca-certificates su-exec ffmpeg \
     && addgroup -S -g 10001 app \
     && adduser -S -D -H -u 10001 -G app app \
     && mkdir -p /app/web/admin /app/storage/screenshots /app/logs \

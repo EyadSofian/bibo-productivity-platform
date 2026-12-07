@@ -224,3 +224,4 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 149. Native URL capture without an extension (Windows UIA reader rewrite + capture health), media poll storm fix, typed video failure reasons, local agent log, recording-retention backoff — **Implemented (1.6.7)**
 150. Native auto-update in Rust (works with a hidden window / locked screen) + update state in the device health log — **Implemented (1.6.8)**
 151. Live view on Windows 10 22H2: stop forcing WGC settings the OS lacks (`BorderConfigUnsupported`), software frame cap, `unsupported_setting` reason, command-channel backoff reset after Railway 15-min cuts, atomic supervisor log lines — **Released (1.6.9)**
+152. Daily screenshot video per employee: server-side MP4 from the day's screenshots (cross-fades, time stamps, gap cards), `daily_timelapses` metadata, Railway volume storage behind a `VideoStore` interface for Bunny later, dashboard Day video player — **Implemented**

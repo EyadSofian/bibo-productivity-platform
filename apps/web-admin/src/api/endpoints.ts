@@ -42,6 +42,7 @@ import type {
   ReportEmployee,
   RemoteAssistSession,
   ScreenshotsResponse,
+  TimelapsesResponse,
   Tokens,
   User,
   MonitoringProfile,
@@ -344,6 +345,20 @@ export function reportScreenshots(
   return request<ScreenshotsResponse>(`/v1/reports/employees/${employeeId}/screenshots`, {
     query: { from, to, limit, offset },
   });
+}
+
+export function reportTimelapses(employeeId: string, from: number, to: number) {
+  if (isDemo()) return Promise.resolve<TimelapsesResponse>({ timelapses: [], enabled: false, time_zone: "" });
+  return request<TimelapsesResponse>(`/v1/reports/employees/${employeeId}/timelapses`, {
+    query: { from, to },
+  });
+}
+
+export function rebuildTimelapse(employeeId: string, day: string) {
+  return request<{ queued: boolean; day: string }>(
+    `/v1/reports/employees/${employeeId}/timelapses/rebuild`,
+    { method: "POST", body: { day } },
+  );
 }
 
 // ---------- devices (F40) ----------

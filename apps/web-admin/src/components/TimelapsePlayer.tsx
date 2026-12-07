@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { rebuildTimelapse, reportTimelapses } from "../api/endpoints";
+import { fetchTimelapseObjectUrl } from "../api/client";
+import type { Timelapse } from "../api/types";
+import { fmtBytes, fmtClock, fmtDuration } from "../lib/format";
+import { useAsync } from "../lib/useAsync";
+import { ErrorNote, Segmented } from "../ui/kit";
+import { Icon } from "../ui/Icon";
+
+const SPEEDS = ["0.5", "1", "2", "4"] as const;
+type Speed = (typeof SPEEDS)[number];
+
+/** The calendar day of `unix` as YYYY-MM-DD in the viewer's zone. */
+function localDay(unix: number): string {
+  const d = new Date(unix * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+const toUnix = (iso: string | null) => (iso ? Math.floor(Date.parse(iso) / 1000) : 0);
+
+/**
+ * The day's screenshots as one video, built on the server (ADR 0006). Today's
+ * video is refreshed by the server about every 30 minutes while new
+ * screenshots arrive, so the panel polls while it is open.
+ */
+export function TimelapsePlayer({ employeeId, from, to, today }: {
+  employeeId: string; from: number; to: number; today: boolean;
+}) {
+  const { t } = useTranslation("app");
+  const day = localDay(from);
+  const list = useAsync(() => reportTimelapses(employeeId, from, to), [employeeId, from, to], today ? 60_000 : 15_000);
+  const item: Timelapse | undefined = list.data?.timelapses.find((x) => x.day === day) ?? list.data?.timelapses[0];
+  const [queued, setQueued] = useState(false);
+  const [rebuildError, setRebuildError] = useState<unknown>(null);
+
+  const rebuild = async () => {
+    setRebuildError(null);
+    try {
+      await rebuildTimelapse(employeeId, day);
+      setQueued(true);
+      list.reload();
+    } catch (e) {
+      setRebuildError(e);
+    }
+  };
+  useEffect(() => setQueued(false), [item?.built_at]);
+
+  if (list.data && !list.data.enabled && !item) return null;
+
+  const building = queued || item?.status === "processing" || item?.status === "pending";
+
+  return (
+    <section className="timelapse" aria-label={t("timelapse.title")}>
+      <div className="shots-heading">
+        <div>
+          <h3 className="timelapse-title"><Icon name="play" /> {t("timelapse.title")}</h3>
+          <p className="muted">{today ? t("timelapse.hintToday") : t("timelapse.hint")}</p>
+        </div>
+        {list.data?.enabled ? (
+          <button type="button" className="btn btn-sm" onClick={rebuild} disabled={building}>
+            <Icon name="refresh" /> {item ? t("timelapse.rebuild") : t("timelapse.build")}
+          </button>
+        ) : null}
+      </div>
+      <ErrorNote error={list.error ?? rebuildError} onRetry={list.reload} />
+      {item?.status === "ready" || (item?.built_at && item.status !== "failed") ? (
+        <ReadyVideo item={item} />
+      ) : building ? (
+        <div className="timelapse-empty"><span className="spinner" /> {t("timelapse.building")}</div>
+      ) : item?.status === "failed" ? (
+        <div className="timelapse-empty">{t("timelapse.failed")}</div>
+      ) : list.data ? (
+        <div className="timelapse-empty muted">{t("timelapse.none")}</div>
+      ) : null}
+      {building && item?.built_at ? <p className="muted">{t("timelapse.refreshing")}</p> : null}
+    </section>
+  );
+}
+
+function ReadyVideo({ item }: { item: Timelapse }) {
+  const { t } = useTranslation("app");
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [speed, setSpeed] = useState<Speed>("1");
+  const video = useRef<HTMLVideoElement>(null);
+
+  // Reload when the server rebuilt the day (built_at changes).
+  useEffect(() => {
+    let disposed = false;
+    let objectUrl: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    fetchTimelapseObjectUrl(item.id).then((value) => {
+      if (disposed) URL.revokeObjectURL(value);
+      else { objectUrl = value; setUrl(value); }
+    }).catch(() => { if (!disposed) setFailed(true); });
+    return () => {
+      disposed = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [item.id, item.built_at]);
+
+  useEffect(() => {
+    if (video.current) video.current.playbackRate = Number(speed);
+  }, [speed, url]);
+
+  const span = item.first_shot_at && item.last_shot_at
+    ? `${fmtClock(toUnix(item.first_shot_at))} – ${fmtClock(toUnix(item.last_shot_at))}` : "";
+
+  return (
+    <div className="timelapse-ready">
+      {failed ? (
+        <div className="timelapse-empty">{t("timelapse.unavailable")}</div>
+      ) : url ? (
+        <video ref={video} className="timelapse-video" src={url} controls playsInline preload="auto" />
+      ) : (
+        <div className="timelapse-empty"><span className="spinner" /></div>
+      )}
+      <div className="timelapse-meta">
+        <span className="muted">
+          {t("timelapse.meta", { count: item.frame_count, span, length: fmtDuration(Math.round(item.duration_ms / 1000)), size: fmtBytes(item.byte_size) })}
+          {item.built_at ? ` · ${t("timelapse.updated", { time: fmtClock(toUnix(item.built_at)) })}` : ""}
+        </span>
+        <div className="timelapse-actions">
+          <Segmented<Speed>
+            value={speed}
+            onChange={setSpeed}
+            label={t("timelapse.speed")}
+            options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))}
+          />
+          {url ? (
+            <a className="btn btn-sm" href={url} download={`timelapse-${item.day}.mp4`}>
+              <Icon name="download" /> {t("timelapse.download")}
+            </a>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

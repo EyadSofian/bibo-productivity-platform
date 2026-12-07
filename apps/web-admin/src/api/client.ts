@@ -177,6 +177,23 @@ export async function fetchImageObjectUrl(clientUuid: string): Promise<string> {
 }
 
 
+// Auth-gated video fetch for a daily timelapse. A day is a few MB, so it is
+// pulled whole and played from an object URL the caller must revoke.
+export async function fetchTimelapseObjectUrl(id: string): Promise<string> {
+  const tok = tokenStore.getAccess();
+  const res = await fetch(buildUrl(`/v1/timelapses/${id}/video`), {
+    headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+  });
+  if (res.status === 401) {
+    const ok = await refreshOnce();
+    if (ok) return fetchTimelapseObjectUrl(id);
+    emitLogout();
+    throw new ApiError(401, "Session expired.", null);
+  }
+  if (!res.ok) throw new ApiError(res.status, `Video failed (${res.status})`, null);
+  return URL.createObjectURL(await res.blob());
+}
+
 // --- live frame streaming ---
 
 /** One live screen frame pushed over SSE. `image` is base64-encoded WebP. */

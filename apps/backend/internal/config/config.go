@@ -75,6 +75,12 @@ type Config struct {
 	LDAPAllowedPorts []int
 	// Public backend URL written into managed deployment configurations.
 	PublicBaseURL string
+
+	// Daily screenshot videos (docs/adr/0006). Built only while still capture
+	// is enabled and ffmpeg is installed.
+	TimelapseEnabled  bool
+	TimelapseTimeZone string // IANA zone that cuts calendar days, e.g. Africa/Cairo
+	FFmpegPath        string
 }
 
 // Load reads .env (if present) then the process environment. It returns an error
@@ -123,6 +129,10 @@ func Load() (*Config, error) {
 		EnterpriseSecretKey:     os.Getenv("ENTERPRISE_SECRET_KEY"),
 		LDAPAllowPrivateTargets: getenvBool("LDAP_ALLOW_PRIVATE_TARGETS", false),
 		PublicBaseURL:           os.Getenv("PUBLIC_BASE_URL"),
+
+		TimelapseEnabled:  getenvBool("TIMELAPSE_ENABLED", true),
+		TimelapseTimeZone: getenv("TIMELAPSE_TZ", "Africa/Cairo"),
+		FFmpegPath:        getenv("FFMPEG_PATH", "ffmpeg"),
 	}
 	for _, p := range getenvList("LDAP_ALLOWED_PORTS") {
 		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {

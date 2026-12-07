@@ -87,3 +87,14 @@ func (s *Store) Remove(rel string) error {
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }
+
+// AbsPath resolves a DB-recorded relative path to an absolute path confined to
+// the storage root, for readers that need a file name rather than a handle.
+func (s *Store) AbsPath(rel string) (string, error) {
+	abs := filepath.Join(s.root, filepath.Clean("/"+rel))
+	root := filepath.Clean(s.root) + string(os.PathSeparator)
+	if !hasPrefix(abs, root) {
+		return "", errors.New("path escapes storage root")
+	}
+	return abs, nil
+}

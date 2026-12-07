@@ -579,6 +579,7 @@ const (
 	AuditRecordingStop      = "recording.stop"
 	AuditRecordingView      = "recording.view"
 	AuditPlaybackTokenMint  = "recording.playback_token.mint"
+	AuditTimelapseView      = "timelapse.view"
 )
 
 // Audit outcomes.

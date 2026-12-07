@@ -322,6 +322,30 @@ export interface ScreenshotsResponse {
   offset: number;
 }
 
+/** One employee's day of screenshots built into a video on the server (ADR 0006). */
+export interface Timelapse {
+  id: string;
+  day: string;
+  day_start: string;
+  day_end: string;
+  status: "pending" | "processing" | "ready" | "failed";
+  frame_count: number;
+  first_shot_at: string | null;
+  last_shot_at: string | null;
+  duration_ms: number;
+  byte_size: number;
+  error: string | null;
+  built_at: string | null;
+  updated_at: string;
+}
+
+export interface TimelapsesResponse {
+  timelapses: Timelapse[];
+  /** False when this server cannot build videos (no ffmpeg or screenshots off). */
+  enabled: boolean;
+  time_zone: string;
+}
+
 // Thrown by the client for non-2xx responses so UIs can show inline errors.
 export class ApiError extends Error {
   status: number;

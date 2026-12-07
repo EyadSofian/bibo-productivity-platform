@@ -74,6 +74,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	shotH := handlers.NewScreenshotHandler(st, files, cfg.LegacyStillCaptureEnabled)
 	reportsH := handlers.NewReportsHandler(st, files)
 	retentionH := handlers.NewRetentionHandler(st, ret)
+	timelapseH := handlers.NewTimelapseHandler(st, newTimelapseService(ctx, cfg, st, files))
 	// Live frames are ephemeral and stay out of Postgres; see internal/live.
 	// The command bus is how an agent hears about work without waiting for its
 	// next heartbeat -- an accelerator over the polling paths, never a
@@ -245,6 +246,9 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.GET("/reports/employees/:id/screenshots", reportsH.Screenshots)
 	authed.GET("/reports/employees/:id/presence", presenceH.Employee)
 	authed.GET("/screenshots/:client_uuid", reportsH.ScreenshotImage)
+	authed.GET("/reports/employees/:id/timelapses", timelapseH.List)
+	authed.POST("/reports/employees/:id/timelapses/rebuild", timelapseH.Rebuild)
+	authed.GET("/timelapses/:tid/video", timelapseH.Video)
 
 	// Serve static content (same origin as the API) when configured:
 	//   /         → marketing landing page (dir/index.html)

@@ -508,5 +508,22 @@
     "suspend": "Suspend",
     "activate": "Activate",
     "companyId": "Company ID (for managed.json on employee PCs):"
+  },
+  "timelapse": {
+    "title": "Day video",
+    "hint": "All of this day's screenshots played as one video, about one second per screenshot.",
+    "hintToday": "All of today's screenshots so far as one video. It updates about every 30 minutes while new screenshots arrive.",
+    "build": "Build video",
+    "rebuild": "Rebuild",
+    "building": "Building the video…",
+    "refreshing": "A newer version is being built. The current video stays available.",
+    "failed": "The video could not be built. Try Rebuild, or check again after more screenshots arrive.",
+    "none": "No video yet. It is built automatically once the device has uploaded screenshots for this day.",
+    "unavailable": "Video unavailable",
+    "meta_one": "{{count}} screenshot · {{span}} · {{length}} · {{size}}",
+    "meta_other": "{{count}} screenshots · {{span}} · {{length}} · {{size}}",
+    "updated": "updated {{time}}",
+    "speed": "Playback speed",
+    "download": "Download"
   }
 }
