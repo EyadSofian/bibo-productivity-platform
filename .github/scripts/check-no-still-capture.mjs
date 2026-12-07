@@ -56,6 +56,12 @@ const LEGACY_IMAGE_PATHS = new Set([
   // The ADR 0001 measurement harness. It reproduces the old bytea frame path in
   // order to measure it, and is retired with that path in V12.
   "scripts/measure-live-frame-cost.go",
+  // ADR 0006 (owner decision, 2026-12-07): the daily video job decodes the
+  // ADR 0004 screenshots to encode one MP4 per employee per day. Removed
+  // together with ADR 0004.
+  "apps/backend/internal/timelapse/render.go",
+  "apps/backend/internal/timelapse/timelapse_test.go",
+  "apps/backend/internal/timelapse/preview_test.go",
 ]);
 
 /**
