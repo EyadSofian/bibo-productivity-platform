@@ -1,0 +1,25 @@
+[project]
+name = "bibo-ai"
+version = "0.1.0"
+description = "BiBo productivity analysis (LangGraph) and MCP server"
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph==1.2.25",
+    "langchain-openai==1.8.7",
+    "langchain-core==1.9.2",
+    "mcp==2.3.0",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
+    "psycopg[binary,pool]==3.3.9",
+    "httpx>=0.28",
+    "pydantic>=2.10",
+    "tzdata",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.25"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
