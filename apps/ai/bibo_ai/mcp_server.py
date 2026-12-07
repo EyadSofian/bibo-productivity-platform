@@ -30,7 +30,7 @@ How to use it:
 - Every number comes from measured data. Quote the numbers as returned; do not estimate or recompute them.
 - When you mention a score, also say what it is based on (the `basis` field), and that idle time includes calls and meetings away from the keyboard.
 - Dates are YYYY-MM-DD in the company's time zone. Leave the date out for today.
-- Always pass `user_message`: the person's message that led to this call, word for word.
+- Pass `user_message`: the person's message that led to this call, word for word. It is kept in the audit log. (Qodo's gateway logs it on its side and does not forward it.)
 """
 
 MAX_PERIOD_DAYS = 31
@@ -131,13 +131,13 @@ def build(service: Service) -> MCPServer:
 
     @mcp.tool(description="Find employees by name (Arabic or English), email or username. Returns user_id, job, department, manager and when their computer was last seen.")
     @audited
-    async def bibo_find_employee(query: str, user_message: str, ctx: Context, key: dict) -> dict:
+    async def bibo_find_employee(query: str, ctx: Context, key: dict, user_message: str = "") -> dict:
         people = await service.directory.find(key["business_id"], query, limit=8)
         return {"matches": [_public(p) for p in people]}
 
     @mcp.tool(description="What an employee is doing right now: online or not, the app and window in front, the website open, and how many minutes ago each was seen.")
     @audited
-    async def bibo_employee_now(employee: str, user_message: str, ctx: Context, key: dict) -> dict:
+    async def bibo_employee_now(employee: str, ctx: Context, key: dict, user_message: str = "") -> dict:
         person = await resolve(key["business_id"], employee)
         return {"employee": _public(person), "now": await service.now(key["business_id"], person["user_id"])}
 
@@ -149,13 +149,13 @@ def build(service: Service) -> MCPServer:
         )
     )
     @audited
-    async def bibo_employee_day(employee: str, user_message: str, ctx: Context, key: dict, date: str | None = None, language: str | None = None) -> dict:
+    async def bibo_employee_day(employee: str, ctx: Context, key: dict, user_message: str = "", date: str | None = None, language: str | None = None) -> dict:
         person = await resolve(key["business_id"], employee)
         return await service.report(key["business_id"], person["user_id"], parse_day(date), _lang(language, service))
 
     @mcp.tool(description=f"One employee's trend over a period of up to {MAX_PERIOD_DAYS} days: the daily metrics for each day and the averages. Dates YYYY-MM-DD.")
     @audited
-    async def bibo_employee_period(employee: str, start_date: str, end_date: str, user_message: str, ctx: Context, key: dict) -> dict:
+    async def bibo_employee_period(employee: str, start_date: str, end_date: str, ctx: Context, key: dict, user_message: str = "") -> dict:
         person = await resolve(key["business_id"], employee)
         start, end = parse_day(start_date), parse_day(end_date)
         if end < start:
@@ -174,7 +174,7 @@ def build(service: Service) -> MCPServer:
 
     @mcp.tool(description="The whole team (or one department) on one day: each employee's hours, idle %, focus %, score and verdict, best first. date: YYYY-MM-DD, empty for today.")
     @audited
-    async def bibo_team_day(user_message: str, ctx: Context, key: dict, date: str | None = None, department: str | None = None) -> dict:
+    async def bibo_team_day(ctx: Context, key: dict, user_message: str = "", date: str | None = None, department: str | None = None) -> dict:
         day = parse_day(date)
         rows = []
         for user_id in await service.active_users(key["business_id"], day):

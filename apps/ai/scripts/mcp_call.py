@@ -34,4 +34,4 @@ if isinstance(result, dict) and result.get("structuredContent") is not None:
 elif isinstance(result, dict) and "content" in result:
     print("isError" if result.get("isError") else "", (result["content"][0].get("text") if result["content"] else ""))
 else:
-    print(json.dumps(result, ensure_ascii=False, indent=1)[:4000])
+    print(json.dumps(result, ensure_ascii=False, indent=1))
