@@ -14,14 +14,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS DMG
+          # One Universal 2 build covers Apple Silicon and Intel Macs, so a
+          # single download link works for every employee.
+          - name: macOS DMG (Universal)
             os: macos-latest
             bundle: app,dmg
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             artifact: macos-installer
             artifact_path: |
-              apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
-              apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz
-              apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
+              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           - name: Windows MSI + updater
             os: windows-latest
             bundle: msi,nsis
@@ -43,6 +46,8 @@ jobs:
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -66,6 +71,7 @@ jobs:
           Remove-Item Env:CARGO_TARGET_DIR
 
       - name: Build installer
+        if: runner.os == 'Windows'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -73,6 +79,54 @@ jobs:
           pnpm --filter @ctracking/desktop tauri build
           --bundles ${{ matrix.bundle }}
           --config src-tauri/tauri.railway.conf.json
+
+      # Developer ID signing and notarization switch on by themselves once the
+      # Apple secrets exist (docs/10-release-signing-notarization.md). Without
+      # them the app is ad-hoc signed: it installs, but Gatekeeper asks the user
+      # to allow it once, and macOS asks for Screen Recording again after each
+      # update because an ad-hoc identity changes with every build.
+      - name: Build installer (macOS)
+        if: runner.os == 'macOS'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # An empty variable would override the configured identity with
+          # nothing, so drop every Apple variable that has no secret behind it.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Signing with Developer ID${APPLE_ID:+ and notarizing}"
+          else
+            echo "::warning::No Developer ID secrets; the macOS app is ad-hoc signed and Gatekeeper will ask users to allow it once."
+          fi
+          pnpm --filter @ctracking/desktop tauri build \
+            --target universal-apple-darwin \
+            --bundles ${{ matrix.bundle }} \
+            --config src-tauri/tauri.railway.conf.json
+
+      - name: Verify macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          bundle=apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+          app=$(find "$bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)
+          dmg=$(find "$bundle/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)
+          test -n "$app" && test -n "$dmg"
+          archs=$(lipo -archs "$app/Contents/MacOS/ctracking")
+          echo "architectures: $archs"
+          case "$archs" in *x86_64*arm64*|*arm64*x86_64*) ;; *) echo "::error::not a Universal binary"; exit 1 ;; esac
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E 'Identifier|Authority|Signature|TeamIdentifier' || true
+          plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"
+          hdiutil verify "$dmg"
+          spctl -a -vv -t exec "$app" || echo "Gatekeeper does not accept this build without user approval (expected when ad-hoc signed)."
 
       - name: Reproduce upgrade with the old visible agent still running
         if: runner.os == 'Windows'

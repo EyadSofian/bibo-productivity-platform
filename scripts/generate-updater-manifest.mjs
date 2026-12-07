@@ -32,6 +32,7 @@ async function walk(directory) {
 }
 
 function macArch(filename) {
+  if (filename.includes("universal")) return "universal";
   if (filename.includes("aarch64")) return "aarch64";
   if (filename.includes("x86_64")) return "x86_64";
   throw new Error(`Cannot infer macOS architecture from ${filename}`);
@@ -61,17 +62,23 @@ async function platformEntry(bundle, publishedName = path.basename(bundle)) {
   };
 }
 
+const arch = macArch(path.basename(macInstaller));
+// A Universal 2 archive runs on both Apple Silicon and Intel, so both updater
+// platforms point at the same signed bytes.
+const macPlatforms = arch === "universal" ? ["aarch64", "x86_64"] : [arch];
+// Tauri emits a stable macOS archive name. Give each published copy a
+// versioned URL so older cached manifests keep their matching signed bytes.
+const macEntry = await platformEntry(
+  macBundle,
+  `BiBoTracking_${config.version}_${arch}.app.tar.gz`,
+);
+
 const manifest = {
   version: config.version,
   notes: `${config.productName} ${config.version}`,
   pub_date: new Date().toISOString(),
   platforms: {
-    // Tauri emits a stable macOS archive name. Give each published copy a
-    // versioned URL so older cached manifests keep their matching signed bytes.
-    [`darwin-${macArch(path.basename(macInstaller))}`]: await platformEntry(
-      macBundle,
-      `BiBoTracking_${config.version}_${macArch(path.basename(macInstaller))}.app.tar.gz`,
-    ),
+    ...Object.fromEntries(macPlatforms.map((name) => [`darwin-${name}`, macEntry])),
     "windows-x86_64": await platformEntry(windowsBundle),
   },
 };
