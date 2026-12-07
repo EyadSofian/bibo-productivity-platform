@@ -1,6 +1,6 @@
 # 153 — macOS: downloadable Universal app, live view, website URLs without an extension (1.6.10)
 
-Status: **Implemented**, pending release as 1.6.10.
+Status: **Released 1.6.10** (2026-12-07, `latest.json` published; Mac DMG and Windows installers on Railway). A live view from the dashboard to a Mac is not verified yet.
 
 ## Why
 The Mac download on Railway was still 1.6.3 (Apple Silicon only, December 1), and on macOS:
