@@ -29,9 +29,15 @@ case "$mode" in
   universal)
     build aarch64-apple-darwin
     build x86_64-apple-darwin
+    # `tauri build --target universal-apple-darwin` compiles the app once per
+    # architecture, and each pass looks for its own triple; the bundle then
+    # uses the Universal file.
+    for triple in aarch64-apple-darwin x86_64-apple-darwin; do
+      cp "$TARGET_DIR/$triple/release/media-publisher" "$OUT/media-publisher-$triple"
+    done
     lipo -create \
-      "$TARGET_DIR/aarch64-apple-darwin/release/media-publisher" \
-      "$TARGET_DIR/x86_64-apple-darwin/release/media-publisher" \
+      "$OUT/media-publisher-aarch64-apple-darwin" \
+      "$OUT/media-publisher-x86_64-apple-darwin" \
       -output "$OUT/media-publisher-universal-apple-darwin"
     staged="$OUT/media-publisher-universal-apple-darwin"
     ;;
