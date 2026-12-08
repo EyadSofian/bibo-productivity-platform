@@ -9,7 +9,6 @@ import { domainOf } from "../lib/rollup";
 import { useAsync } from "../lib/useAsync";
 import { Dialog, Empty, ErrorNote, LoadingRows } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { TimelapsePlayer } from "./TimelapsePlayer";
 
 const PAGE_SIZE = 24;
 
@@ -29,7 +28,6 @@ export function ScreenshotsPanel({ employeeId, from, to, today }: {
 
   return (
     <div className="shots-panel">
-      <TimelapsePlayer employeeId={employeeId} from={from} to={to} today={today} />
       <div className="shots-heading">
         <p className="muted">{t("screenshots.hint")}</p>
         <button type="button" className="btn btn-sm" onClick={shots.reload}>

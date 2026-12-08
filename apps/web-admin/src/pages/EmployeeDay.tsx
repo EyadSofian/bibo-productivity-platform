@@ -15,6 +15,7 @@ import { usePageHeader } from "../app/AppShell";
 import { useBusinesses } from "../app/useBusinesses";
 import { SessionPlayer, type SeekRequest } from "../components/SessionPlayer/SessionPlayer";
 import { ScreenshotsPanel, ShotImage } from "../components/ScreenshotsPanel";
+import { TimelapsePlayer } from "../components/TimelapsePlayer";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
 import { firstRecordedMoment, safeHref, uniqueVisits, workingWindow } from "../lib/dayModel";
@@ -297,7 +298,15 @@ export default function EmployeeDay() {
         ) : tab === "screenshots" ? (
           <ScreenshotsPanel key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
         ) : (
-          <SessionPlayer recordings={d.recordings} seek={seek} samples={d.activity.samples} />
+          <div className="video-panel">
+            <TimelapsePlayer key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
+            {d.recordings.length > 0 || seek ? (
+              <section className="video-sessions" aria-label={t("employee.sessionRecordings")}>
+                <h3 className="video-sessions-title">{t("employee.sessionRecordings")}</h3>
+                <SessionPlayer recordings={d.recordings} seek={seek} samples={d.activity.samples} />
+              </section>
+            ) : null}
+          </div>
         )}
       </section>
 

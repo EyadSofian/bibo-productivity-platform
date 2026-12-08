@@ -157,3 +157,13 @@ time,
     scroll-behavior: auto !important;
   }
 }
+
+/* Safety net for the inline icons (ui/Icon.tsx): they carry no width/height, so
+   an icon placed where no component rule sizes it would stretch to its
+   container. :where() keeps this at zero specificity, so every existing
+   ".x svg" rule still wins. */
+:where(svg[viewBox="0 0 24 24"]) {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}

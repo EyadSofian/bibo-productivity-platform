@@ -348,7 +348,7 @@ export function reportScreenshots(
 }
 
 export function reportTimelapses(employeeId: string, from: number, to: number) {
-  if (isDemo()) return Promise.resolve<TimelapsesResponse>({ timelapses: [], enabled: false, time_zone: "" });
+  if (isDemo()) return Promise.resolve<TimelapsesResponse>({ timelapses: [], enabled: true, time_zone: "" });
   return request<TimelapsesResponse>(`/v1/reports/employees/${employeeId}/timelapses`, {
     query: { from, to },
   });

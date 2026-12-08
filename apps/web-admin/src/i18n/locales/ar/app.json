@@ -94,7 +94,8 @@
     "gap": "بدون بيانات خلال اليوم",
     "viewPageShot": "عرض لقطة الصفحة",
     "pageShotTitle": "{{page}} · {{time}}",
-    "openPage": "فتح الموقع"
+    "openPage": "فتح الموقع",
+    "sessionRecordings": "تسجيلات الجلسات"
   },
   "input": {
     "keys": "ضغطات المفاتيح",

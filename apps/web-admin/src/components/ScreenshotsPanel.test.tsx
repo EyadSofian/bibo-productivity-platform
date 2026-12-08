@@ -18,6 +18,7 @@ import * as api from "../api/endpoints";
 import * as client from "../api/client";
 import { fmtClock } from "../lib/format";
 import { ScreenshotsPanel } from "./ScreenshotsPanel";
+import { TimelapsePlayer } from "./TimelapsePlayer";
 
 const day = new Date();
 day.setHours(0, 0, 0, 0);
@@ -70,6 +71,8 @@ describe("ScreenshotsPanel", () => {
   });
 });
 
+const showVideo = () => render(<TimelapsePlayer employeeId="e1" from={DAY} to={DAY + 86400} today={false} />);
+
 describe("TimelapsePlayer time index", () => {
   it("shows the clock of the frame on screen and jumps to an hour", async () => {
     vi.mocked(api.reportTimelapses).mockResolvedValue({
@@ -77,7 +80,7 @@ describe("TimelapsePlayer time index", () => {
       time_zone: "",
       timelapses: [video({ timeline: [{ t_ms: 0, ts: at(9, 12) }, { t_ms: 1000, ts: at(10, 5) }, { t_ms: 2000, ts: at(10, 40) }] })],
     });
-    const { container } = show();
+    const { container } = showVideo();
     const hour10 = await screen.findByRole("button", { name: `Jump to ${fmtClock(at(10))}` });
     expect(screen.getByRole("group", { name: "Jump to an hour" })).toBeTruthy();
     expect(screen.getByText(fmtClock(at(9, 12)))).toBeTruthy();
@@ -95,7 +98,7 @@ describe("TimelapsePlayer time index", () => {
 
   it("adds nothing for videos without an index", async () => {
     vi.mocked(api.reportTimelapses).mockResolvedValue({ enabled: true, time_zone: "", timelapses: [video({ timeline: null })] });
-    const { container } = show();
+    const { container } = showVideo();
     await vi.waitFor(() => expect(container.querySelector("video")).toBeTruthy());
     expect(screen.queryByRole("group", { name: "Jump to an hour" })).toBeNull();
     expect(container.querySelector(".timelapse-clock")).toBeNull();
