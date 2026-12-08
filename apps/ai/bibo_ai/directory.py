@@ -45,18 +45,41 @@ class Directory:
         employees = await self.odoo.employees()
         for e in employees:
             await self.db.execute(
-                "INSERT INTO ai.odoo_employees (business_id, odoo_id, name, work_email, private_email, job, department, department_path, manager, active, synced_at) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,true,now()) ON CONFLICT (business_id, odoo_id) DO UPDATE SET "
+                "INSERT INTO ai.odoo_employees (business_id, odoo_id, name, work_email, private_email, job, department, department_path, department_odoo_id, manager, active, synced_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,now()) ON CONFLICT (business_id, odoo_id) DO UPDATE SET "
                 "name=EXCLUDED.name, work_email=EXCLUDED.work_email, private_email=EXCLUDED.private_email, job=EXCLUDED.job, "
-                "department=EXCLUDED.department, department_path=EXCLUDED.department_path, manager=EXCLUDED.manager, active=true, synced_at=now(), "
+                "department=EXCLUDED.department, department_path=EXCLUDED.department_path, department_odoo_id=EXCLUDED.department_odoo_id, "
+                "manager=EXCLUDED.manager, active=true, synced_at=now(), "
                 "name_ar=CASE WHEN ai.odoo_employees.name=EXCLUDED.name THEN ai.odoo_employees.name_ar ELSE '' END",
-                biz, e["odoo_id"], e["name"], e["work_email"], e["private_email"], e["job"], e["department"], e["department_path"], e["manager"],
+                biz, e["odoo_id"], e["name"], e["work_email"], e["private_email"], e["job"], e["department"], e["department_path"],
+                e["department_odoo_id"], e["manager"],
             )
         ids = [e["odoo_id"] for e in employees]
         await self.db.execute("UPDATE ai.odoo_employees SET active=false WHERE business_id=%s AND NOT (odoo_id = ANY(%s))", biz, ids)
+        departments = await self._departments(biz)
         linked = await self._link_by_email(biz)
         named = await self._arabic_names(biz)
-        return {"odoo_employees": len(employees), "linked": linked, "arabic_names_added": named}
+        return {"odoo_employees": len(employees), "odoo_departments": departments, "linked": linked, "arabic_names_added": named}
+
+    async def _departments(self, biz: str) -> int | str:
+        """Cache hr.department. A failure here must not stop the employee sync."""
+        assert self.odoo
+        try:
+            departments = await self.odoo.departments()
+        except Exception as exc:
+            log.warning("department sync failed: %s", exc)
+            return "failed"
+        for d in departments:
+            await self.db.execute(
+                "INSERT INTO ai.odoo_departments (business_id, odoo_id, name, complete_name, parent_odoo_id, manager_odoo_id, manager_name, active, synced_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,now()) ON CONFLICT (business_id, odoo_id) DO UPDATE SET "
+                "name=EXCLUDED.name, complete_name=EXCLUDED.complete_name, parent_odoo_id=EXCLUDED.parent_odoo_id, "
+                "manager_odoo_id=EXCLUDED.manager_odoo_id, manager_name=EXCLUDED.manager_name, active=EXCLUDED.active, synced_at=now()",
+                biz, d["odoo_id"], d["name"], d["complete_name"], d["parent_odoo_id"], d["manager_odoo_id"], d["manager_name"], d["active"],
+            )
+        ids = [d["odoo_id"] for d in departments]
+        await self.db.execute("UPDATE ai.odoo_departments SET active=false WHERE business_id=%s AND NOT (odoo_id = ANY(%s))", biz, ids)
+        return len(departments)
 
     async def _link_by_email(self, biz: str) -> int:
         for column, method in (("work_email", "work_email"), ("private_email", "private_email")):

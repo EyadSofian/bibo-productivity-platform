@@ -22,6 +22,7 @@ from .directory import Directory
 from .facts import current_activity, day_window
 from .graph import DayAnalysis
 from .llm import LLM
+from .usage import UsageLog
 from .profiles import PROFILE_DAYS, ProfileBuilder
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ class Service:
     def __init__(self, settings: Settings, db: Database) -> None:
         self.s, self.db = settings, db
         self.llm = LLM(settings) if settings.llm_enabled else None
+        if self.llm:
+            self.llm.sink = UsageLog(db).record
         self.directory = Directory(settings, db, self.llm)
         self.analysis = DayAnalysis(settings, db, self.directory, self.llm)
         self.profiles = ProfileBuilder(settings, db, self.directory, self.llm)

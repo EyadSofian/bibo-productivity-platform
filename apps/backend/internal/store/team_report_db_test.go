@@ -84,6 +84,27 @@ func TestRosterReportsInputTotalsForTheRequestedDay(t *testing.T) {
 	t.Fatal("employee missing from roster")
 }
 
+// Idle time comes from the state timeline and is clipped to the day, so an
+// idle stretch that began the evening before counts only its part after midnight.
+func TestRosterReportsIdleTimeClippedToTheDay(t *testing.T) {
+	f := newSyncFixture(t)
+	dayStart := testBase - testBase%86400
+	f.syncStates(t, []OsStateRow{
+		{ClientUUID: uuid.NewString(), State: "idle", Ts: dayStart - 600, DurationS: 900},    // 300s inside
+		{ClientUUID: uuid.NewString(), State: "active", Ts: dayStart + 300, DurationS: 1200}, // not idle
+		{ClientUUID: uuid.NewString(), State: "idle", Ts: dayStart + 1500, DurationS: 600},
+		{ClientUUID: uuid.NewString(), State: "idle", Ts: dayStart + 86400 + 60, DurationS: 600}, // next day
+	})
+
+	roster, err := f.store.Roster(f.ctx, f.bizID, dayStart, dayStart+86400)
+	if err != nil {
+		t.Fatalf("roster: %v", err)
+	}
+	if len(roster) != 1 || roster[0].IdleTodayS != 900 {
+		t.Fatalf("roster = %+v, want one row with 900s idle", roster)
+	}
+}
+
 func TestTeamReportAggregatesAcrossEmployees(t *testing.T) {
 	f := newTeamFixture(t)
 	from := int64(1_700_000_000)

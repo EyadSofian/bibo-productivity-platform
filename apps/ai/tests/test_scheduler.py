@@ -29,3 +29,11 @@ def test_refresh_runs_in_working_hours_at_the_set_interval():
     assert not today_refresh_due(d(23), None, 120)
     assert not today_refresh_due(d(10), d(9), 120)
     assert today_refresh_due(d(11), d(9), 120)
+
+
+def test_usage_counts_read_langchain_metadata():
+    from bibo_ai.usage import counts
+    assert counts(None) == {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+    meta = {"input_tokens": 9000, "output_tokens": 1200, "total_tokens": 10200,
+            "input_token_details": {"cache_read": 4000}, "output_token_details": {"reasoning": 300}}
+    assert counts(meta) == {"input_tokens": 9000, "cached_tokens": 4000, "output_tokens": 1200, "reasoning_tokens": 300}

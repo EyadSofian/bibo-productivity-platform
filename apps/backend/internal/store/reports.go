@@ -55,6 +55,9 @@ type RosterEntry struct {
 	// Input totals for the window: keystrokes and mouse clicks (counts only).
 	KeystrokesToday int64 `json:"keystrokes_today"`
 	ClicksToday     int64 `json:"clicks_today"`
+	// Idle seconds in the window from the device-state timeline (os_states),
+	// clipped to the window exactly as the per-employee states report does.
+	IdleTodayS int64 `json:"idle_today_s"`
 }
 
 // Roster returns a business's employees with last-seen, active seconds and
@@ -89,7 +92,10 @@ func (s *Store) Roster(ctx context.Context, businessID string, dayStart, dayEnd 
 		                    AND k.ts_bucket >= $2 AND k.ts_bucket < $3), 0) AS keys_today,
 		       COALESCE((SELECT sum(k.clicks) FROM keystroke_buckets k
 		                  WHERE k.user_id = u.id AND k.business_id = $1
-		                    AND k.ts_bucket >= $2 AND k.ts_bucket < $3), 0) AS clicks_today
+		                    AND k.ts_bucket >= $2 AND k.ts_bucket < $3), 0) AS clicks_today,
+		       COALESCE((SELECT sum(LEAST(o.ts + o.duration_s, $3) - GREATEST(o.ts, $2)) FROM os_states o
+		                  WHERE o.user_id = u.id AND o.business_id = $1 AND o.state = 'idle'
+		                    AND o.ts < $3 AND o.ts + o.duration_s > $2), 0) AS idle_today
 		  FROM memberships m
 		  JOIN users u ON u.id = m.user_id
 		  LEFT JOIN LATERAL (
@@ -119,7 +125,7 @@ func (s *Store) Roster(ctx context.Context, businessID string, dayStart, dayEnd 
 			&e.DeviceID, &e.PresenceState, &e.CurrentApp, &e.CurrentWindow,
 			&e.PresenceSince, &e.PresenceSeenAt, &e.SessionStartedAt,
 			&e.ActiveTodayS, &e.ActiveYesterdayS, &e.ScreenshotsToday, &e.ScreenshotsYday, &keyMinutes,
-			&e.KeystrokesToday, &e.ClicksToday); err != nil {
+			&e.KeystrokesToday, &e.ClicksToday, &e.IdleTodayS); err != nil {
 			return nil, err
 		}
 		if e.ActiveTodayS > 0 {

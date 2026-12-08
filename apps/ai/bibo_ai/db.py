@@ -55,6 +55,23 @@ CREATE TABLE IF NOT EXISTS ai.odoo_employees (
     PRIMARY KEY (business_id, odoo_id)
 );
 
+ALTER TABLE ai.odoo_employees ADD COLUMN IF NOT EXISTS department_odoo_id integer;
+
+-- Odoo hr.department, cached. Departments gone from Odoo are kept, marked inactive.
+CREATE TABLE IF NOT EXISTS ai.odoo_departments (
+    business_id     uuid NOT NULL,
+    odoo_id         integer NOT NULL,
+    name            text NOT NULL,
+    complete_name   text NOT NULL DEFAULT '',
+    parent_odoo_id  integer,
+    manager_odoo_id integer,
+    manager_name    text NOT NULL DEFAULT '',
+    active          boolean NOT NULL DEFAULT true,
+    synced_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (business_id, odoo_id)
+);
+CREATE INDEX IF NOT EXISTS idx_odoo_employees_department ON ai.odoo_employees (business_id, department_odoo_id);
+
 -- Which Odoo employee a BiBo user is. Email first; `manual` overrides it.
 CREATE TABLE IF NOT EXISTS ai.employee_links (
     business_id uuid NOT NULL,

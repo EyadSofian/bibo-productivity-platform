@@ -12,6 +12,8 @@ import { SignUp } from "./auth/SignUp";
 const Overview = lazy(() => import("./pages/Overview"));
 const Employees = lazy(() => import("./pages/Employees"));
 const EmployeeDay = lazy(() => import("./pages/EmployeeDay"));
+const Departments = lazy(() => import("./pages/Departments"));
+const DepartmentDetail = lazy(() => import("./pages/DepartmentDetail"));
 const LiveMonitor = lazy(() => import("./pages/LiveMonitor"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const Directory = lazy(() => import("./pages/Directory"));
@@ -47,6 +49,8 @@ export default function App() {
                 <Route index element={page(<Overview />)} />
                 <Route path="employees" element={page(<Employees />)} />
                 <Route path="employees/:id" element={page(<EmployeeDay />)} />
+                <Route path="departments" element={page(<Departments />)} />
+                <Route path="departments/:id" element={page(<DepartmentDetail />)} />
                 <Route path="live" element={page(<LiveMonitor />)} />
                 <Route path="tasks" element={page(<Tasks />)} />
                 <Route path="devices" element={page(<Devices />)} />

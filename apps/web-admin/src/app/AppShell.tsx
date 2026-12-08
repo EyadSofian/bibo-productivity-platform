@@ -28,6 +28,7 @@ export function usePageHeader(title: string, subtitle?: ReactNode, actions?: Rea
 const NAV: Array<{ to: string; key: string; icon: IconName; end?: boolean }> = [
   { to: "/", key: "overview", icon: "overview", end: true },
   { to: "/employees", key: "employees", icon: "users" },
+  { to: "/departments", key: "departments", icon: "layers" },
   { to: "/live", key: "live", icon: "live" },
   { to: "/tasks", key: "tasks", icon: "tasks" },
 ];

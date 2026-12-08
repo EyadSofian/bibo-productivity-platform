@@ -230,3 +230,4 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 155. macOS keep running: App Nap opt-out, LaunchAgent supervisor that relaunches the agent, DMG/translocation install warning — **Built 1.6.11 (manual Mac distribution)**
 156. Page screenshot per opened URL (click URL → its screenshot), day video timeline (clock + hour jumps, 1.5 s/shot, interval shots only), macOS Quit guarded by org lock — **Built 1.6.12**
 157. AI daily work inference (tasks from window/page titles vs job, AI-assistant use), 14-day employee profile, today/profile precompute, REST `/api/v1` beside MCP — **Implemented**
+159. Departments from Odoo: `hr.department` synced hourly into `ai.odoo_departments`, `/v1/reports/departments` (+ `/:id`), roster `idle_today_s`, Departments list/detail pages with live figures — **Implemented**

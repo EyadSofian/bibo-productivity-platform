@@ -203,6 +203,8 @@ export interface ReportEmployee {
   keystrokes_today?: number;
   /** Mouse clicks counted in the roster day. Absent on older backends. */
   clicks_today?: number;
+  /** Idle seconds in the roster day, from the device-state timeline. Absent on older backends. */
+  idle_today_s?: number;
 }
 
 export interface ActivitySample {
@@ -489,4 +491,50 @@ export interface AiDayReport {
 
 export interface AiSummaryResponse {
   summaries: Array<{ day: string; language: string; final: boolean; built_at: string; report: AiDayReport }>;
+}
+
+// ---------- departments from Odoo (ticket 159) ----------
+
+export interface OdooDepartmentManager {
+  name: string;
+  /** The BiBo user the head of department is, when linked. */
+  user_id: string | null;
+}
+
+/** An Odoo hr.department of a business the caller owns. `id` is the Odoo id. */
+export interface OdooDepartment {
+  id: number;
+  business_id: string;
+  name: string;
+  /** Odoo complete_name, e.g. "Board / CEO / Sales". */
+  path: string;
+  parent_id: number | null;
+  manager: OdooDepartmentManager;
+  /** Active Odoo employees in this department (not counting sub-departments). */
+  employees_total: number;
+  /** BiBo users linked to employees in it. */
+  tracked_user_ids: string[];
+}
+
+export interface OdooDepartmentChild {
+  id: number;
+  name: string;
+  employees_total: number;
+}
+
+export interface OdooDepartmentEmployee {
+  odoo_id: number;
+  name: string;
+  name_ar: string;
+  job: string;
+  email: string;
+  /** Direct manager's name from Odoo. */
+  manager: string;
+  user_id: string | null;
+}
+
+export interface OdooDepartmentDetail {
+  department: OdooDepartment;
+  children: OdooDepartmentChild[];
+  employees: OdooDepartmentEmployee[];
 }

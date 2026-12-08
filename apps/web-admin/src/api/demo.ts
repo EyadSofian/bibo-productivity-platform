@@ -10,6 +10,7 @@
 // This file adds NO business logic — endpoints.ts just short-circuits to it
 // when the flag is on, and behaves exactly as before when it is off.
 // ─────────────────────────────────────────────────────────────────────
+import { ApiError } from "./types";
 import type {
   ActivityResponse,
   BrowserVisit,
@@ -23,6 +24,9 @@ import type {
   MonitoringProfileInput,
   Organization,
   OrganizationItemInput,
+  OdooDepartment,
+  OdooDepartmentDetail,
+  OdooDepartmentEmployee,
   OsStateInterval,
   OsStateReport,
   ReportEmployee,
@@ -231,6 +235,7 @@ export function demoRoster(): ReportEmployee[] {
       focus_pct_today: 55 + Math.round(r() * 33),
       keystrokes_today: Math.round(active / 60) * (18 + Math.round(r() * 30)),
       clicks_today: Math.round(active / 60) * (4 + Math.round(r() * 8)),
+      idle_today_s: Math.round(active * (0.08 + r() * 0.22)),
     };
   });
 }
@@ -467,4 +472,60 @@ export function demoStates(): OsStateReport {
       : null,
     intervals,
   };
+}
+
+// ---------- Odoo departments (ticket 159) ----------
+
+type DemoOdooEmployee = OdooDepartmentEmployee & { department: number };
+
+const DEMO_ODOO_EMPLOYEES: DemoOdooEmployee[] = [
+  { odoo_id: 101, department: 1, name: "Amina Farouk", name_ar: "أمينة فاروق", job: "Managing Director", email: "amina@northstar.co", manager: "", user_id: "demo-owner" },
+  { odoo_id: 102, department: 1, name: "Youssef Mansour", name_ar: "يوسف منصور", job: "Finance Controller", email: "youssef.mansour@northstar.co", manager: "Amina Farouk", user_id: null },
+  { odoo_id: 121, department: 12, name: "Daniel Kim", name_ar: "دانيال كيم", job: "Engineering Lead", email: "daniel.kim@northstar.co", manager: "Amina Farouk", user_id: "demo-daniel" },
+  { odoo_id: 122, department: 12, name: "Fatima Hassan", name_ar: "فاطمة حسن", job: "Product Designer", email: "fatima.hassan@northstar.co", manager: "Daniel Kim", user_id: "demo-fatima" },
+  { odoo_id: 123, department: 12, name: "Omar Khaled", name_ar: "عمر خالد", job: "Backend Developer", email: "omar.khaled@northstar.co", manager: "Daniel Kim", user_id: null },
+  { odoo_id: 124, department: 12, name: "Lina Haddad", name_ar: "لينا حداد", job: "QA Engineer", email: "lina.haddad@northstar.co", manager: "Daniel Kim", user_id: null },
+  { odoo_id: 141, department: 14, name: "Nour Samir", name_ar: "نور سمير", job: "Operations Manager", email: "nour.samir@northstar.co", manager: "Amina Farouk", user_id: null },
+  { odoo_id: 142, department: 14, name: "Mateo Ruiz", name_ar: "ماتيو رويز", job: "Customer Success", email: "mateo.ruiz@northstar.co", manager: "Nour Samir", user_id: "demo-mateo" },
+  { odoo_id: 143, department: 14, name: "Priya Shah", name_ar: "بريا شاه", job: "Support Specialist", email: "priya.shah@northstar.co", manager: "Nour Samir", user_id: "demo-priya" },
+  { odoo_id: 144, department: 14, name: "Karim Fathy", name_ar: "كريم فتحي", job: "Logistics Coordinator", email: "karim.fathy@northstar.co", manager: "Nour Samir", user_id: null },
+];
+
+const DEMO_ODOO_DEPARTMENTS: Array<Omit<OdooDepartment, "employees_total" | "tracked_user_ids" | "business_id"> & { head: number }> = [
+  { id: 1, name: "Management", path: "Management", parent_id: null, head: 101, manager: { name: "", user_id: null } },
+  { id: 12, name: "Engineering", path: "Management / Engineering", parent_id: 1, head: 121, manager: { name: "", user_id: null } },
+  { id: 14, name: "Operations", path: "Management / Operations", parent_id: 1, head: 141, manager: { name: "", user_id: null } },
+];
+
+function demoOdooDepartmentRow(d: (typeof DEMO_ODOO_DEPARTMENTS)[number]): OdooDepartment {
+  const people = DEMO_ODOO_EMPLOYEES.filter((e) => e.department === d.id);
+  const head = DEMO_ODOO_EMPLOYEES.find((e) => e.odoo_id === d.head);
+  return {
+    id: d.id,
+    business_id: DEMO_BUSINESS_ID,
+    name: d.name,
+    path: d.path,
+    parent_id: d.parent_id,
+    manager: { name: head?.name ?? "", user_id: head?.user_id ?? null },
+    employees_total: people.length,
+    tracked_user_ids: people.flatMap((e) => (e.user_id ? [e.user_id] : [])),
+  };
+}
+
+export function demoOdooDepartments(): OdooDepartment[] {
+  return DEMO_ODOO_DEPARTMENTS.map(demoOdooDepartmentRow).sort((a, b) => b.employees_total - a.employees_total || a.name.localeCompare(b.name));
+}
+
+export function demoOdooDepartment(id: number): Promise<OdooDepartmentDetail> {
+  const d = DEMO_ODOO_DEPARTMENTS.find((item) => item.id === id);
+  if (!d) return Promise.reject(new ApiError(404, "not found", null));
+  return Promise.resolve({
+    department: demoOdooDepartmentRow(d),
+    children: DEMO_ODOO_DEPARTMENTS.filter((c) => c.parent_id === id).map((c) => ({
+      id: c.id,
+      name: c.name,
+      employees_total: DEMO_ODOO_EMPLOYEES.filter((e) => e.department === c.id).length,
+    })),
+    employees: DEMO_ODOO_EMPLOYEES.filter((e) => e.department === id).map(({ department: _department, ...e }) => e),
+  });
 }

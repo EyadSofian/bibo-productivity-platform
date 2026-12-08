@@ -9,6 +9,8 @@ import {
   demoDeleteOrganizationItem,
   demoCreateMonitoringProfile,
   demoDeleteMonitoringProfile,
+  demoOdooDepartment,
+  demoOdooDepartments,
   demoEmployees,
   demoKeystrokes,
   demoRoster,
@@ -51,6 +53,8 @@ import type {
   Organization,
   OrganizationItemInput,
   OsStateReport,
+  OdooDepartment,
+  OdooDepartmentDetail,
   WorkTask,
   CreateTaskInput,
   TaskTimeline,
@@ -264,6 +268,20 @@ export function reportEmployees(businessId: string, day?: { from: number; to: nu
   if (isDemo()) return Promise.resolve({ employees: demoRoster() });
   return request<{ employees: ReportEmployee[] }>("/v1/reports/employees", {
     query: day ? { business_id: businessId, from: day.from, to: day.to } : { business_id: businessId },
+  });
+}
+
+/** Odoo departments of every business the caller owns, largest first (ticket 159). */
+export function reportDepartments() {
+  if (isDemo()) return Promise.resolve({ departments: demoOdooDepartments() });
+  return request<{ departments: OdooDepartment[] }>("/v1/reports/departments");
+}
+
+/** One Odoo department with its employees and direct sub-departments. 404 when not the caller's. */
+export function reportDepartment(id: number | string, businessId?: string) {
+  if (isDemo()) return demoOdooDepartment(Number(id));
+  return request<OdooDepartmentDetail>(`/v1/reports/departments/${encodeURIComponent(String(id))}`, {
+    query: businessId ? { business_id: businessId } : undefined,
   });
 }
 

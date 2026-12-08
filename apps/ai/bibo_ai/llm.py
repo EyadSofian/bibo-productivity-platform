@@ -159,38 +159,56 @@ class LLM:
         common = {"api_key": settings.openai_api_key, "max_retries": 2, "timeout": 90}
         self.classifier = ChatOpenAI(model=settings.classify_model, reasoning_effort="low", **common)
         self.writer = ChatOpenAI(model=settings.narrate_model, reasoning_effort="low", **common)
+        # Set by the service: async (purpose, model, usage_metadata) -> None.
+        self.sink = None
+
+    async def _structured(self, model: ChatOpenAI, schema, messages: list, purpose: str):
+        """One strict structured call whose token usage is recorded."""
+        runnable = model.with_structured_output(schema, method="json_schema", strict=True, include_raw=True)
+        out = await runnable.ainvoke(messages)
+        if self.sink is not None:
+            await self.sink(purpose, model.model_name, getattr(out.get("raw"), "usage_metadata", None))
+        if out.get("parsing_error") is not None:
+            raise out["parsing_error"]
+        if out.get("parsed") is None:
+            raise ValueError(f"{purpose}: the model returned no structured output")
+        return out["parsed"]
 
     async def classify(self, job: str, department: str, items: list[dict]) -> list[ItemLabel]:
         """items: [{kind, name, sample}] — sample is a short window title or page title."""
-        structured = self.classifier.with_structured_output(Labels, method="json_schema", strict=True)
         payload = {"job": job or "unknown", "department": department or "unknown", "items": items}
-        result: Labels = await structured.ainvoke(
-            [SystemMessage(CLASSIFY_SYSTEM), HumanMessage("<data>\n" + json.dumps(payload, ensure_ascii=False) + "\n</data>")]
+        result: Labels = await self._structured(
+            self.classifier, Labels,
+            [SystemMessage(CLASSIFY_SYSTEM), HumanMessage("<data>\n" + json.dumps(payload, ensure_ascii=False) + "\n</data>")],
+            "classify",
         )
         wanted = {(i["kind"], i["name"]) for i in items}
         return [x for x in result.items if (x.kind, x.name) in wanted]
 
     async def arabic_names(self, people: list[dict]) -> dict[int, str]:
-        structured = self.classifier.with_structured_output(ArabicNames, method="json_schema", strict=True)
-        result: ArabicNames = await structured.ainvoke(
-            [SystemMessage(NAMES_SYSTEM), HumanMessage("<data>\n" + json.dumps(people, ensure_ascii=False) + "\n</data>")]
+        result: ArabicNames = await self._structured(
+            self.classifier, ArabicNames,
+            [SystemMessage(NAMES_SYSTEM), HumanMessage("<data>\n" + json.dumps(people, ensure_ascii=False) + "\n</data>")],
+            "arabic_names",
         )
         ids = {p["odoo_id"] for p in people}
         return {n.odoo_id: n.name_ar.strip() for n in result.names if n.odoo_id in ids and n.name_ar.strip()}
 
     async def analyse_day(self, context: dict, language: str) -> DayInsight:
         """The day's written assessment and inferred tasks, in one call."""
-        structured = self.writer.with_structured_output(DayInsight, method="json_schema", strict=True)
         system = ANALYSE_SYSTEM.replace("{language_name}", _language_name(language))
-        return await structured.ainvoke(
-            [SystemMessage(system), HumanMessage("<data>\n" + json.dumps(context, ensure_ascii=False) + "\n</data>")]
+        return await self._structured(
+            self.writer, DayInsight,
+            [SystemMessage(system), HumanMessage("<data>\n" + json.dumps(context, ensure_ascii=False) + "\n</data>")],
+            "analyse_day",
         )
 
     async def group_themes(self, job: str, department: str, days: list[dict], language: str) -> Themes:
         """days: [{day, tasks: [{index, title}]}]"""
-        structured = self.classifier.with_structured_output(Themes, method="json_schema", strict=True)
         system = THEMES_SYSTEM.replace("{language_name}", _language_name(language))
         payload = {"job": job or "unknown", "department": department or "unknown", "days": days}
-        return await structured.ainvoke(
-            [SystemMessage(system), HumanMessage("<data>\n" + json.dumps(payload, ensure_ascii=False) + "\n</data>")]
+        return await self._structured(
+            self.classifier, Themes,
+            [SystemMessage(system), HumanMessage("<data>\n" + json.dumps(payload, ensure_ascii=False) + "\n</data>")],
+            "group_themes",
         )
