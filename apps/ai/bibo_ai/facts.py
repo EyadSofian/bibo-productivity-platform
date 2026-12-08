@@ -81,6 +81,10 @@ def _redact(text: str) -> str:
     return _LONG_NUMBER.sub("[number]", _EMAIL.sub("[email]", text))
 
 
+# Edge/Chrome put the browser profile name before the browser's own name.
+_PROFILE_SUFFIX = re.compile(r"\s+[-–—]\s+(Personal|Work|Profile \d+|Default|شخصي|العمل)$", re.IGNORECASE)
+
+
 def clean_title(text: str | None) -> str:
     """A window or page title fit to show a model or a manager.
 
@@ -89,6 +93,7 @@ def clean_title(text: str | None) -> str:
     """
     text = " ".join(_ZERO_WIDTH.sub("", text or "").split())
     text = _BROWSER_SUFFIX.sub("", text)
+    text = _PROFILE_SUFFIX.sub("", text)
     text = _MORE_PAGES.sub("", _UNREAD.sub("", text))
     text = " ".join(_redact(text).split())
     return text if len(text) <= EVIDENCE_TITLE_MAX else text[: EVIDENCE_TITLE_MAX - 1] + "…"

@@ -30,7 +30,7 @@ def test_browser_suffixes_are_stripped():
     assert clean_title("Docs - Opera") == "Docs"
     assert clean_title("Apple – Safari") == "Apple"
     assert clean_title("Report - Google Chrome - Work") == "Report"
-    assert clean_title("Sales deck and 3 more pages - Personal - Microsoft​ Edge") == "Sales deck - Personal"
+    assert clean_title("Sales deck and 3 more pages - Personal - Microsoft​ Edge") == "Sales deck"
 
 
 def test_unread_counter_and_whitespace_go():
@@ -117,3 +117,10 @@ def test_tracker_and_lock_screen_are_not_evidence():
     ]
     items = build_evidence(samples, [], ZoneInfo("Africa/Cairo"))
     assert [i["source"] for i in items] == ["Figma"]
+
+
+def test_browser_profile_name_is_dropped():
+    from bibo_ai.facts import clean_title
+    assert clean_title("Chatwoot - Personal - Microsoft\u200b Edge") == "Chatwoot"
+    assert clean_title("Odoo - Events - Work") == "Odoo - Events"
+    assert clean_title("Personal finance - Google Chrome") == "Personal finance"
