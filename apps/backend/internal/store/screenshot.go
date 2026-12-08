@@ -80,21 +80,44 @@ type ScreenshotRow struct {
 	Height          *int
 	DisplayID       *int
 	ClientUpdatedAt int64
+	// Trigger is ScreenshotTriggerInterval (the periodic capture; also the
+	// default when empty) or ScreenshotTriggerPage (taken shortly after the
+	// employee opened PageURL). PageURL and PageTitle are nil for interval shots.
+	Trigger   string
+	PageURL   *string
+	PageTitle *string
 }
+
+// Screenshot triggers stored in screenshots.trigger.
+const (
+	ScreenshotTriggerInterval = "interval"
+	ScreenshotTriggerPage     = "page"
+)
 
 const screenshotUpsert = `
 INSERT INTO screenshots
-  (client_uuid, user_id, business_id, device_id, ts, file_path, byte_size, width, height, display_id, client_updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+  (client_uuid, user_id, business_id, device_id, ts, file_path, byte_size, width, height, display_id, client_updated_at,
+   trigger, page_url, page_title)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 ON CONFLICT (client_uuid) DO UPDATE SET
   ts = EXCLUDED.ts, file_path = EXCLUDED.file_path, byte_size = EXCLUDED.byte_size,
   width = EXCLUDED.width, height = EXCLUDED.height, display_id = EXCLUDED.display_id,
-  client_updated_at = EXCLUDED.client_updated_at, received_at = now()`
+  client_updated_at = EXCLUDED.client_updated_at, trigger = EXCLUDED.trigger,
+  page_url = EXCLUDED.page_url, page_title = EXCLUDED.page_title, received_at = now()`
 
 // UpsertScreenshot idempotently records screenshot metadata keyed by client_uuid.
 func (s *Store) UpsertScreenshot(ctx context.Context, userID, businessID string, r ScreenshotRow) error {
+	trigger := r.Trigger
+	if trigger == "" {
+		trigger = ScreenshotTriggerInterval
+	}
+	pageURL, pageTitle := r.PageURL, r.PageTitle
+	if trigger != ScreenshotTriggerPage {
+		pageURL, pageTitle = nil, nil
+	}
 	_, err := s.pool.Exec(ctx, screenshotUpsert,
 		r.ClientUUID, userID, businessID, r.DeviceID, r.Ts,
-		r.FilePath, r.ByteSize, r.Width, r.Height, r.DisplayID, r.ClientUpdatedAt)
+		r.FilePath, r.ByteSize, r.Width, r.Height, r.DisplayID, r.ClientUpdatedAt,
+		trigger, pageURL, pageTitle)
 	return err
 }

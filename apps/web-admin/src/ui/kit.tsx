@@ -373,7 +373,21 @@ export type UsageItem = {
   meta?: string;
   glyph?: IconName;
   /** Rows revealed when the item is expanded. */
-  detail?: Array<{ key: string; primary: string; secondary?: string; value: string; href?: string | null }>;
+  detail?: UsageDetail[];
+};
+
+export type UsageDetail = {
+  key: string;
+  primary: string;
+  secondary?: string;
+  value: string;
+  href?: string | null;
+  /**
+   * Makes the row's main click open something in the dashboard (a page's
+   * screenshot) instead of following `href`; `href` then moves to a small
+   * external-link button beside the value. `icon` marks the row as having it.
+   */
+  action?: { onClick: () => void; label: string; icon: IconName };
 };
 
 export function UsageList({
@@ -435,7 +449,32 @@ export function UsageList({
               )}
               {expandable && isOpen ? (
                 <ul className="usage-detail">
-                  {item.detail!.map((d) => (
+                  {item.detail!.map((d) => d.action ? (
+                    <li key={d.key}>
+                      <span className="truncate">
+                        <button type="button" className="usage-detail-action" onClick={d.action.onClick} title={d.action.label}>
+                          <Icon name={d.action.icon} label={d.action.label} />
+                          <span className="truncate">{d.primary}</span>
+                        </button>
+                        {d.secondary ? <span className="url truncate">{d.secondary}</span> : null}
+                      </span>
+                      <span className="usage-detail-end">
+                        {d.href ? (
+                          <a
+                            className="btn btn-ghost btn-icon btn-sm"
+                            href={d.href}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            aria-label={t("actions.openSite", { name: d.primary })}
+                            title={t("actions.openSite", { name: d.primary })}
+                          >
+                            <Icon name="external" />
+                          </a>
+                        ) : null}
+                        <span className="num muted">{d.value}</span>
+                      </span>
+                    </li>
+                  ) : (
                     <li key={d.key}>
                       <span className="truncate">
                         {d.href ? (

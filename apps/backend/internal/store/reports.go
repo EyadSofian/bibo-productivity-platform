@@ -238,14 +238,34 @@ type BrowserVisit struct {
 	PageTitle *string `json:"page_title"`
 	Browser   *string `json:"browser"`
 	DurationS int     `json:"duration_s"`
+	// ShotID is the client_uuid of the page screenshot taken for this visit
+	// (served by GET /v1/screenshots/:client_uuid), or null when there is none.
+	ShotID *string `json:"shot_id"`
 }
 
-// BrowserReport returns page visits in range, most recent first.
+// pageShotSlackS is how far (seconds) before a visit starts or after it ends a
+// page screenshot may be taken and still belong to that visit.
+const pageShotSlackS = 120
+
+// BrowserReport returns page visits in range, most recent first. Each visit
+// carries the page screenshot closest to its start: same user and business,
+// trigger 'page', the exact same URL, taken within pageShotSlackS of the visit.
 func (s *Store) BrowserReport(ctx context.Context, employeeID, ownerID string, from, to int64) ([]BrowserVisit, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT ts, url, domain, page_title, browser, duration_s FROM browser_visits
-		  WHERE user_id = $1 AND `+ownedFilter+` AND ts >= $3 AND ts < $4
-		  ORDER BY ts DESC`, employeeID, ownerID, from, to)
+		`SELECT v.ts, v.url, v.domain, v.page_title, v.browser, v.duration_s, shot.client_uuid::text
+		   FROM browser_visits v
+		   LEFT JOIN LATERAL (
+		     SELECT sc.client_uuid FROM screenshots sc
+		      WHERE sc.user_id = v.user_id AND sc.business_id = v.business_id
+		        AND sc.trigger = 'page' AND sc.page_url = v.url
+		        AND sc.ts BETWEEN v.ts - $5 AND v.ts + v.duration_s + $5
+		      ORDER BY abs(sc.ts - v.ts), sc.ts, sc.id
+		      LIMIT 1
+		   ) shot ON true
+		  WHERE v.user_id = $1
+		    AND v.business_id IN (SELECT id FROM businesses WHERE owner_user_id = $2)
+		    AND v.ts >= $3 AND v.ts < $4
+		  ORDER BY v.ts DESC`, employeeID, ownerID, from, to, int64(pageShotSlackS))
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +274,7 @@ func (s *Store) BrowserReport(ctx context.Context, employeeID, ownerID string, f
 	out := []BrowserVisit{}
 	for rows.Next() {
 		var v BrowserVisit
-		if err := rows.Scan(&v.Ts, &v.URL, &v.Domain, &v.PageTitle, &v.Browser, &v.DurationS); err != nil {
+		if err := rows.Scan(&v.Ts, &v.URL, &v.Domain, &v.PageTitle, &v.Browser, &v.DurationS, &v.ShotID); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -272,13 +292,18 @@ type ScreenshotMeta struct {
 	Width      *int   `json:"width"`
 	Height     *int   `json:"height"`
 	DisplayID  *int   `json:"display_id"`
+	// Trigger is "interval" (periodic capture) or "page" (taken after the
+	// employee opened PageURL). PageURL and PageTitle are null for interval shots.
+	Trigger   string  `json:"trigger"`
+	PageURL   *string `json:"page_url"`
+	PageTitle *string `json:"page_title"`
 }
 
 // ScreenshotsReport returns paginated screenshot metadata, most recent first.
 func (s *Store) ScreenshotsReport(ctx context.Context, employeeID, ownerID string, from, to int64, limit, offset int) ([]ScreenshotMeta, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT client_uuid, device_id, ts, extract(epoch FROM received_at)::bigint,
-		        byte_size, width, height, display_id FROM screenshots
+		        byte_size, width, height, display_id, trigger, page_url, page_title FROM screenshots
 		  WHERE user_id = $1 AND `+ownedFilter+` AND ts >= $3 AND ts < $4
 		  ORDER BY ts DESC LIMIT $5 OFFSET $6`, employeeID, ownerID, from, to, limit, offset)
 	if err != nil {
@@ -290,7 +315,7 @@ func (s *Store) ScreenshotsReport(ctx context.Context, employeeID, ownerID strin
 	for rows.Next() {
 		var m ScreenshotMeta
 		if err := rows.Scan(&m.ClientUUID, &m.DeviceID, &m.Ts, &m.ReceivedAt,
-			&m.ByteSize, &m.Width, &m.Height, &m.DisplayID); err != nil {
+			&m.ByteSize, &m.Width, &m.Height, &m.DisplayID, &m.Trigger, &m.PageURL, &m.PageTitle); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

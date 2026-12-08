@@ -1099,6 +1099,16 @@ impl BackendClient {
             if let Some(b) = business_id {
                 form = form.text("business_id", b.to_string());
             }
+            // Ticket 156: a shot taken when a new page opened names that page.
+            // Older servers ignore unknown fields.
+            if let Some(page) = &shot.page {
+                form = form
+                    .text("trigger", "page")
+                    .text("page_url", page.url.clone());
+                if let Some(title) = &page.title {
+                    form = form.text("page_title", title.clone());
+                }
+            }
             let part = reqwest::multipart::Part::bytes(bytes.clone())
                 .file_name(file_name.clone())
                 .mime_str("image/webp")

@@ -12,9 +12,15 @@ vi.mock("../api/endpoints", () => ({
   reportStates: vi.fn(),
 }));
 vi.mock("../api/media", () => ({ listEmployeeRecordings: vi.fn(), mintPlaybackToken: vi.fn() }));
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
+  fetchImageObjectUrl: vi.fn(),
+}));
 
 import * as api from "../api/endpoints";
+import * as client from "../api/client";
 import * as media from "../api/media";
+import { fmtClock } from "../lib/format";
 import EmployeeDay from "./EmployeeDay";
 
 const today = new Date();
@@ -66,6 +72,9 @@ beforeEach(() => {
     intervals: [{ state: "active", ts: T, duration_s: 5400 }, { state: "idle", ts: T + 5400, duration_s: 600 }],
   });
   vi.mocked(media.listEmployeeRecordings).mockResolvedValue({ recordings: [] });
+  vi.mocked(client.fetchImageObjectUrl).mockResolvedValue("blob:page-shot");
+  // jsdom has no object URLs; the image component revokes its URL on close.
+  URL.revokeObjectURL = vi.fn();
 });
 
 const open = () => renderPage(<EmployeeDay />, { path: "/employees/e1", route: "/employees/:id" });
@@ -96,6 +105,33 @@ describe("EmployeeDay", () => {
     fireEvent.click(screen.getByRole("button", { name: /evil\.test/ }));
     expect(screen.queryByRole("link", { name: "Not a link" })).toBeNull();
     expect(screen.getByText("Not a link")).toBeTruthy();
+  });
+
+  it("opens a page's screenshot from the sites list, keeping the site one click away", async () => {
+    vi.mocked(api.reportBrowser).mockResolvedValue({
+      visits: [
+        { ts: T + 3600, url: "https://mail.google.com/mail/u/0", domain: "mail.google.com", page_title: "Inbox", browser: "chrome", duration_s: 60, shot_id: null },
+        { ts: T + 3660, url: "https://mail.google.com/mail/u/0", domain: "mail.google.com", page_title: "Inbox", browser: "chrome", duration_s: 60, shot_id: "shot-1" },
+        { ts: T + 3720, url: "https://mail.google.com/mail/u/1", domain: "mail.google.com", page_title: "Sent", browser: "chrome", duration_s: 60 },
+      ],
+    });
+    await open();
+    fireEvent.click(await screen.findByRole("tab", { name: "Websites" }));
+    fireEvent.click(await screen.findByRole("button", { name: /mail\.google\.com/ }));
+
+    // The page with a shot opens it; the site moves to a separate link.
+    expect(screen.queryByRole("link", { name: "Inbox" })).toBeNull();
+    const site = screen.getByRole("link", { name: "Open Inbox in a new tab" });
+    expect(site.getAttribute("href")).toBe("https://mail.google.com/mail/u/0");
+    // A page without a shot keeps today's link.
+    expect(screen.getByRole("link", { name: "Sent" }).getAttribute("href")).toBe("https://mail.google.com/mail/u/1");
+
+    fireEvent.click(screen.getByRole("button", { name: /View the page's screenshot.*Inbox/ }));
+    const title = `Inbox · ${fmtClock(T + 3660)}`;
+    expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
+    expect(await screen.findByRole("img", { name: title })).toBeTruthy();
+    expect(client.fetchImageObjectUrl).toHaveBeenCalledWith("shot-1");
+    expect(screen.getAllByText("https://mail.google.com/mail/u/0").length).toBeGreaterThan(1);
   });
 
   it("says when the device's app is too old to count the mouse", async () => {

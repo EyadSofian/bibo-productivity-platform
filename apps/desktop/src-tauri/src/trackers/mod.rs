@@ -22,7 +22,7 @@ use chrono_tz::Tz;
 pub mod os_state;
 
 use crate::platform::ActiveWindowInfo;
-use crate::storage::{ActivitySample, Db, Screenshot};
+use crate::storage::{ActivitySample, Db, PageTag, Screenshot};
 
 /// How often the active-window/idle loop polls.
 const POLL: Duration = Duration::from_secs(1);
@@ -518,6 +518,83 @@ impl BrowserFallbackTracker {
     }
 }
 
+// ---------- page screenshots (ticket 156) ----------
+
+/// A page counts as shown once its URL has been steady this long; the next poll
+/// after that takes the shot, so it lands a few seconds after the page opened.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+const PAGE_SHOT_SETTLE_S: i64 = 2;
+/// The same page is shot again only after this long.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+const PAGE_SHOT_REPEAT_S: i64 = 15 * 60;
+/// Never two page shots closer than this.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+const PAGE_SHOT_MIN_GAP_S: i64 = 8;
+/// Storage bound for heavy browsing.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+const PAGE_SHOT_MAX_PER_HOUR: usize = 90;
+
+/// Decides when a newly opened web page gets its screenshot: one per page,
+/// once its address has been steady long enough for the content to show.
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+#[derive(Default)]
+struct PageShotScheduler {
+    candidate: Option<(String, i64)>,
+    taken: HashMap<String, i64>,
+    recent: std::collections::VecDeque<i64>,
+    last_shot: i64,
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+fn page_key(url: &str) -> String {
+    url.split('#').next().unwrap_or(url).to_string()
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+impl PageShotScheduler {
+    /// Feed the foreground page (None = no browser page in front). Returns true
+    /// when that page should be captured now; call `record` after capturing.
+    fn tick(&mut self, url: Option<&str>, now: i64) -> bool {
+        let Some(url) = url else {
+            self.candidate = None;
+            return false;
+        };
+        let key = page_key(url);
+        let since = match &self.candidate {
+            Some((k, since)) if *k == key => *since,
+            _ => {
+                self.candidate = Some((key, now));
+                return false;
+            }
+        };
+        if now.saturating_sub(since) < PAGE_SHOT_SETTLE_S {
+            return false;
+        }
+        if self
+            .taken
+            .get(&key)
+            .is_some_and(|t| now.saturating_sub(*t) < PAGE_SHOT_REPEAT_S)
+        {
+            return false;
+        }
+        if now.saturating_sub(self.last_shot) < PAGE_SHOT_MIN_GAP_S {
+            return false;
+        }
+        while self.recent.front().is_some_and(|t| now.saturating_sub(*t) >= 3600) {
+            self.recent.pop_front();
+        }
+        self.recent.len() < PAGE_SHOT_MAX_PER_HOUR
+    }
+
+    fn record(&mut self, url: &str, now: i64) {
+        self.taken
+            .retain(|_, t| now.saturating_sub(*t) < PAGE_SHOT_REPEAT_S);
+        self.taken.insert(page_key(url), now);
+        self.last_shot = now;
+        self.recent.push_back(now);
+    }
+}
+
 // ---------- browser URL capture health ----------
 
 /// Reader states reported in the device health line.
@@ -577,7 +654,7 @@ impl BrowserCaptureHealth {
 /// opt-out/consent/schedule gated and still yields to an extension if one
 /// happens to be installed, so time is never counted twice.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
+pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>, shots_dir: std::path::PathBuf) {
     thread::spawn(move || {
         let health = &BROWSER_HEALTH;
         // UI Automation can be briefly unavailable right after sign-in, and on
@@ -599,6 +676,7 @@ pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
         health.reader.store(URL_READER_OK, Ordering::Relaxed);
         crate::log_info!("browser-url", "native address-bar reader started");
         let mut tracker = BrowserFallbackTracker::default();
+        let mut page_shots = PageShotScheduler::default();
         loop {
             thread::sleep(Duration::from_secs(2));
             let now = now_ts();
@@ -629,6 +707,25 @@ pub fn start_browser_fallback(db: Arc<Db>, control: Arc<TrackerControl>) {
             } else {
                 None
             };
+            // Ticket 156: screenshot each newly opened page once it has shown.
+            let page_url = observation.as_ref().map(|o| o.url.as_str());
+            if page_shots.tick(page_url, now) && still_capture_ready(&control) {
+                if let Some(obs) = observation.as_ref() {
+                    let domain_only = control.domain_only.load(Ordering::Relaxed);
+                    let tag = PageTag {
+                        url: if domain_only {
+                            crate::server::origin_only(&obs.url)
+                        } else {
+                            obs.url.clone()
+                        },
+                        title: if domain_only { None } else { obs.page_title.clone() },
+                    };
+                    // Recorded even when nothing was saved (skip-listed app,
+                    // capture miss) so one page is never retried every poll.
+                    capture_shot(&db, &shots_dir, &control, Some(&tag));
+                    page_shots.record(&obs.url, now);
+                }
+            }
             let extension_seen = control.extension_last_seen.load(Ordering::Relaxed);
             for mut visit in tracker.tick(enabled && active_user, observation, extension_seen, now) {
                 if control.domain_only.load(Ordering::Relaxed) {
@@ -916,15 +1013,10 @@ fn contains_word(name: &str, pat: &str) -> bool {
 /// can have several windows (e.g. two Chrome windows) and size says nothing
 /// about which is in front. Returns `None` on any lookup/capture miss so the
 /// caller falls back to a full-screen shot.
-fn capture_active_window(
-    db: &Db,
-    dir: &Path,
-    active: &ActiveWindowInfo,
-    now: i64,
-) -> Option<usize> {
+fn find_active_xcap_window(active: &ActiveWindowInfo) -> Option<xcap::Window> {
     let windows = xcap::Window::all().ok()?;
     let title = active.title.as_deref().unwrap_or("");
-    let win = windows
+    windows
         .into_iter()
         .filter(|w| {
             w.pid().map(|p| p as i64 == active.pid).unwrap_or(false)
@@ -933,10 +1025,21 @@ fn capture_active_window(
         .max_by_key(|w| {
             let title_match = !title.is_empty() && w.title().map(|t| t == title).unwrap_or(false);
             (title_match, w.z().unwrap_or(i32::MIN))
-        })?;
+        })
+}
+
+fn capture_active_window(
+    db: &Db,
+    dir: &Path,
+    active: &ActiveWindowInfo,
+    now: i64,
+    page: Option<&PageTag>,
+) -> Option<usize> {
+    let win = find_active_xcap_window(active)?;
     let img = win.capture_image().ok()?;
     let (bytes, w, h) = compress_to_webp(&img);
-    let path = dir.join(format!("{now}_window.webp"));
+    let suffix = if page.is_some() { "_page" } else { "" };
+    let path = dir.join(format!("{now}_window{suffix}.webp"));
     if let Err(e) = std::fs::write(&path, &bytes) {
         crate::log_warn!("screenshot", "save failed: {e}");
         return None;
@@ -948,7 +1051,7 @@ fn capture_active_window(
         width: Some(w as i64),
         height: Some(h as i64),
     };
-    if let Err(e) = db.insert_screenshot(&shot) {
+    if let Err(e) = db.insert_screenshot_tagged(&shot, page) {
         crate::log_warn!("screenshot", "db insert failed: {e}");
         return None;
     }
@@ -961,6 +1064,22 @@ fn capture_active_window(
 /// and record each shot in the DB. Returns how many shots were saved.
 /// Requires Screen Recording.
 pub fn capture_once(db: &Db, dir: &Path, control: &TrackerControl) -> usize {
+    capture_shot(db, dir, control, None)
+}
+
+/// Every gate a still capture needs, for callers outside the interval loop.
+fn still_capture_ready(control: &TrackerControl) -> bool {
+    use crate::platform::{permission_status, Permission, PermissionState};
+    still_capture_permitted(control)
+        && control.category_allowed("screen")
+        && control.capture_screenshots.load(Ordering::Relaxed)
+        && permission_status(Permission::ScreenRecording) == PermissionState::Granted
+}
+
+/// One capture. `page` tags a shot taken because a new web page opened; such a
+/// shot covers only the browser: its window in privacy mode, otherwise the
+/// display the browser window is on.
+fn capture_shot(db: &Db, dir: &Path, control: &TrackerControl, page: Option<&PageTag>) -> usize {
     // The authoritative gate. This function is the only place a still image is
     // written to disk and to the local database, so the check lives here rather
     // than only in its callers: a future caller cannot reintroduce stored
@@ -994,7 +1113,7 @@ pub fn capture_once(db: &Db, dir: &Path, control: &TrackerControl) -> usize {
     if mode == SHOT_MODE_PRIVACY {
         if let Some(saved) = active
             .as_ref()
-            .and_then(|win| capture_active_window(db, dir, win, now))
+            .and_then(|win| capture_active_window(db, dir, win, now, page))
         {
             return saved;
         }
@@ -1014,8 +1133,23 @@ pub fn capture_once(db: &Db, dir: &Path, control: &TrackerControl) -> usize {
         }
     };
 
+    // A page shot keeps only the display showing the browser.
+    let page_monitor = page.and_then(|_| {
+        let win = active.as_ref().and_then(find_active_xcap_window)?;
+        win.current_monitor().ok()?.id().ok()
+    });
+    let suffix = if page.is_some() { "_page" } else { "" };
     let mut saved = 0;
     for (i, monitor) in monitors.into_iter().enumerate() {
+        if page.is_some() {
+            let keep = match page_monitor {
+                Some(id) => monitor.id().ok() == Some(id),
+                None => i == 0,
+            };
+            if !keep {
+                continue;
+            }
+        }
         let img = match monitor.capture_image() {
             Ok(img) => img,
             Err(e) => {
@@ -1026,7 +1160,7 @@ pub fn capture_once(db: &Db, dir: &Path, control: &TrackerControl) -> usize {
         // Compress to a small WebP; store the *encoded* dimensions so width/height
         // match the bytes on disk (and what the backend records).
         let (bytes, w, h) = compress_to_webp(&img);
-        let path = dir.join(format!("{now}_display{i}.webp"));
+        let path = dir.join(format!("{now}_display{i}{suffix}.webp"));
         if let Err(e) = std::fs::write(&path, &bytes) {
             crate::log_warn!("screenshot", "save failed: {e}");
             continue;
@@ -1038,7 +1172,7 @@ pub fn capture_once(db: &Db, dir: &Path, control: &TrackerControl) -> usize {
             width: Some(w as i64),
             height: Some(h as i64),
         };
-        if let Err(e) = db.insert_screenshot(&shot) {
+        if let Err(e) = db.insert_screenshot_tagged(&shot, page) {
             crate::log_warn!("screenshot", "db insert failed: {e}");
             continue;
         }
@@ -1150,6 +1284,55 @@ fn run(db: Arc<Db>, control: Arc<TrackerControl>) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn page_shot_waits_for_the_page_to_settle_then_shoots_once() {
+        let mut p = PageShotScheduler::default();
+        assert!(!p.tick(Some("https://a.test/x"), 100));
+        assert!(!p.tick(Some("https://a.test/x"), 101));
+        assert!(p.tick(Some("https://a.test/x"), 102));
+        p.record("https://a.test/x", 102);
+        assert!(!p.tick(Some("https://a.test/x"), 110));
+        // Fragment changes are the same page.
+        assert!(!p.tick(Some("https://a.test/x#top"), 130));
+    }
+
+    #[test]
+    fn page_shot_skips_pages_left_before_they_showed() {
+        let mut p = PageShotScheduler::default();
+        assert!(!p.tick(Some("https://a.test/1"), 100));
+        assert!(!p.tick(Some("https://a.test/2"), 101));
+        assert!(!p.tick(None, 102));
+        assert!(!p.tick(Some("https://a.test/2"), 103));
+        assert!(p.tick(Some("https://a.test/2"), 105));
+    }
+
+    #[test]
+    fn page_shot_spacing_repeat_and_hourly_cap() {
+        let mut p = PageShotScheduler::default();
+        let t0 = 10_000;
+        p.tick(Some("https://a.test/1"), t0);
+        assert!(p.tick(Some("https://a.test/1"), t0 + 2));
+        p.record("https://a.test/1", t0 + 2);
+        p.tick(Some("https://a.test/2"), t0 + 3);
+        assert!(!p.tick(Some("https://a.test/2"), t0 + 5), "too close to the last shot");
+        assert!(p.tick(Some("https://a.test/2"), t0 + 10));
+        p.record("https://a.test/2", t0 + 10);
+        // Same page again only after the repeat window.
+        p.tick(Some("https://a.test/1"), t0 + 20);
+        assert!(!p.tick(Some("https://a.test/1"), t0 + 30));
+        assert!(p.tick(Some("https://a.test/1"), t0 + 2 + PAGE_SHOT_REPEAT_S));
+        // Hourly cap.
+        let mut q = PageShotScheduler::default();
+        for i in 0..PAGE_SHOT_MAX_PER_HOUR as i64 {
+            q.record(&format!("https://b.test/{i}"), 1000 + i * PAGE_SHOT_MIN_GAP_S);
+        }
+        let t = 1000 + PAGE_SHOT_MAX_PER_HOUR as i64 * PAGE_SHOT_MIN_GAP_S;
+        q.tick(Some("https://b.test/new"), t);
+        assert!(!q.tick(Some("https://b.test/new"), t + 2));
+        assert!(q.tick(Some("https://b.test/new"), 1000 + 3600 + 3600));
+    }
+
     use super::*;
 
     /// The retirement is a default, not a configuration step. A device that has

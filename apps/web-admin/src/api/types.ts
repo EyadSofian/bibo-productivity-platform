@@ -301,6 +301,11 @@ export interface BrowserVisit {
   page_title: string;
   browser: string;
   duration_s: number;
+  /**
+   * client_uuid of the screenshot the agent took a few seconds after this page
+   * opened ("page shot"). Absent on servers and agents that predate page shots.
+   */
+  shot_id?: string | null;
 }
 
 export interface ScreenshotMeta {
@@ -314,6 +319,11 @@ export interface ScreenshotMeta {
   width: number;
   height: number;
   display_id: number;
+  /** "page" when taken because a new web page opened; absent means "interval". */
+  trigger?: "interval" | "page";
+  /** The page a page shot was taken for. */
+  page_url?: string | null;
+  page_title?: string | null;
 }
 
 export interface ScreenshotsResponse {
@@ -337,6 +347,17 @@ export interface Timelapse {
   error: string | null;
   built_at: string | null;
   updated_at: string;
+  /**
+   * Where each screenshot's slide starts in the video, ascending: t_ms is the
+   * video offset, ts the unix seconds the screenshot was taken. Null for videos
+   * built before the server recorded it.
+   */
+  timeline?: TimelapseIndexEntry[] | null;
+}
+
+export interface TimelapseIndexEntry {
+  t_ms: number;
+  ts: number;
 }
 
 export interface TimelapsesResponse {

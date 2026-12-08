@@ -4,8 +4,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"ctracking/backend/internal/auth"
 	"ctracking/backend/internal/filestore"
@@ -66,6 +68,11 @@ func (h *ScreenshotHandler) Upload(c *gin.Context) {
 	updatedAt, err := strconv.ParseInt(c.PostForm("updated_at"), 10, 64)
 	if err != nil {
 		badRequest(c, "updated_at must be an integer")
+		return
+	}
+	trigger, ok := parseShotTrigger(c.PostForm("trigger"))
+	if !ok {
+		badRequest(c, "trigger must be interval or page")
 		return
 	}
 	// The still pipeline is retired. Acknowledge and discard BEFORE touching the
@@ -159,6 +166,13 @@ func (h *ScreenshotHandler) Upload(c *gin.Context) {
 		Height:          optInt(c.PostForm("height")),
 		DisplayID:       optInt(c.PostForm("display_id")),
 		ClientUpdatedAt: updatedAt,
+		Trigger:         trigger,
+	}
+	// Page metadata only belongs to a page shot. A bad URL or title is dropped,
+	// not refused: the screenshot itself is still valid.
+	if trigger == store.ScreenshotTriggerPage {
+		row.PageURL = cleanPageURL(c.PostForm("page_url"))
+		row.PageTitle = cleanPageTitle(c.PostForm("page_title"))
 	}
 	if err := h.store.UpsertScreenshot(c.Request.Context(), userID, bizID, row); err != nil {
 		serverError(c, err)
@@ -192,6 +206,56 @@ func optInt(s string) *int {
 	}
 	v, err := strconv.Atoi(s)
 	if err != nil {
+		return nil
+	}
+	return &v
+}
+
+// Page-shot metadata limits, matching the CHECK constraints in migration 00031.
+const (
+	maxPageURLLen   = 2048 // characters
+	maxPageTitleLen = 512  // characters
+)
+
+// parseShotTrigger validates the optional "trigger" form field. Absent or empty
+// means "interval", so agents that predate page shots keep working unchanged.
+func parseShotTrigger(v string) (string, bool) {
+	switch v {
+	case "", store.ScreenshotTriggerInterval:
+		return store.ScreenshotTriggerInterval, true
+	case store.ScreenshotTriggerPage:
+		return store.ScreenshotTriggerPage, true
+	}
+	return "", false
+}
+
+// cleanPageURL keeps page_url only when it is an absolute http(s) URL of at
+// most maxPageURLLen characters; anything else is stored as NULL. The value is
+// kept verbatim (not re-encoded) because the browser report matches it to
+// browser_visits.url exactly.
+func cleanPageURL(v string) *string {
+	v = strings.TrimSpace(v)
+	if v == "" || !utf8.ValidString(v) || utf8.RuneCountInString(v) > maxPageURLLen {
+		return nil
+	}
+	u, err := url.Parse(v) // also rejects control characters
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil
+	}
+	return &v
+}
+
+// cleanPageTitle trims page_title and cuts it to maxPageTitleLen characters on
+// a rune boundary. Empty becomes NULL. Invalid UTF-8 and NUL bytes, which
+// Postgres text cannot hold, are removed.
+func cleanPageTitle(v string) *string {
+	v = strings.ToValidUTF8(v, "")
+	v = strings.ReplaceAll(v, "\x00", "")
+	v = strings.TrimSpace(v)
+	if utf8.RuneCountInString(v) > maxPageTitleLen {
+		v = strings.TrimSpace(string([]rune(v)[:maxPageTitleLen]))
+	}
+	if v == "" {
 		return nil
 	}
 	return &v

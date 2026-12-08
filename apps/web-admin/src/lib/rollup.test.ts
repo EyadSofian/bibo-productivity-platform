@@ -182,4 +182,21 @@ describe("rollupByPage", () => {
 
     expect(rows.map((row) => row.url)).toEqual(["https://github.com/a"]);
   });
+
+  it("carries the page's earliest screenshot and when it was taken", () => {
+    const rows = rollupByPage(
+      [
+        // Out of time order on purpose: the earliest shot wins, not the first seen.
+        visit({ ts: 1120, url: "https://github.com/a", shot_id: "shot-late" }),
+        visit({ ts: 1000, url: "https://github.com/a", shot_id: null }),
+        visit({ ts: 1060, url: "https://github.com/a", shot_id: "shot-early" }),
+        visit({ ts: 1200, url: "https://github.com/b" }),
+      ],
+      "github.com",
+    );
+
+    expect(rows[0]).toMatchObject({ url: "https://github.com/a", shotId: "shot-early", shotTs: 1060 });
+    // Older servers send no shot_id at all.
+    expect(rows[1]).toMatchObject({ url: "https://github.com/b", shotId: null, shotTs: null });
+  });
 });

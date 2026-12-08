@@ -14,7 +14,7 @@ import type { ActivityResponse, BrowserVisit, KeystrokeBucket, OsStateReport } f
 import { usePageHeader } from "../app/AppShell";
 import { useBusinesses } from "../app/useBusinesses";
 import { SessionPlayer, type SeekRequest } from "../components/SessionPlayer/SessionPlayer";
-import { ScreenshotsPanel } from "../components/ScreenshotsPanel";
+import { ScreenshotsPanel, ShotImage } from "../components/ScreenshotsPanel";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
 import { firstRecordedMoment, safeHref, uniqueVisits, workingWindow } from "../lib/dayModel";
@@ -29,7 +29,7 @@ import {
   fmtRelative,
   usagePercent,
 } from "../lib/format";
-import { rollupByDomain, rollupByPage } from "../lib/rollup";
+import { rollupByDomain, rollupByPage, type PageRollup } from "../lib/rollup";
 import { useAsync } from "../lib/useAsync";
 import { DayRibbon, HourBars, SplitBar, type HourBar } from "../ui/charts";
 import { Icon } from "../ui/Icon";
@@ -354,6 +354,8 @@ function AppsPanel({ data, onWatch }: { data: DayData; onWatch: (ts: number) => 
 
 function SitesPanel({ visits }: { visits: BrowserVisit[] }) {
   const { t } = useTranslation("app");
+  // The page whose screenshot is open, if any.
+  const [shot, setShot] = useState<PageRollup | null>(null);
   const domains = rollupByDomain(visits);
   const total = domains.reduce((s, x) => s + x.totalS, 0);
   const items = domains.map((dmn) => ({
@@ -368,8 +370,12 @@ function SitesPanel({ visits }: { visits: BrowserVisit[] }) {
       secondary: p.url,
       href: safeHref(p.url),
       value: `${fmtClock(p.firstTs)} · ${fmtDuration(p.totalS)}`,
+      // A page with a screenshot opens it; the site itself stays one click away.
+      action: p.shotId ? { onClick: () => setShot(p), label: t("employee.viewPageShot"), icon: "camera" as const } : undefined,
     })),
   }));
+  const shotTitle = shot ? t("employee.pageShotTitle", { page: shot.title || shot.url, time: fmtClock(shot.shotTs ?? shot.firstTs) }) : "";
+  const shotHref = shot ? safeHref(shot.url) : null;
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <p className="muted">{t("employee.sitesHint", { count: visits.length })}</p>
@@ -381,6 +387,21 @@ function SitesPanel({ visits }: { visits: BrowserVisit[] }) {
         barColor="var(--chart-2)"
         emptyTitle={t("employee.noSites")}
       />
+      <Dialog open={shot !== null} onClose={() => setShot(null)} title={shotTitle} wide>
+        {shot?.shotId ? (
+          <div className="page-shot">
+            <p className="shot-url">{shot.url}</p>
+            <ShotImage id={shot.shotId} alt={shotTitle} full />
+            {shotHref ? (
+              <div>
+                <a className="btn btn-sm" href={shotHref} target="_blank" rel="noreferrer noopener">
+                  <Icon name="external" /> {t("employee.openPage")}
+                </a>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

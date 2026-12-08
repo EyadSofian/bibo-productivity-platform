@@ -874,6 +874,38 @@ button.usage-row {
   white-space: nowrap;
 }
 
+/* A page with a screenshot: the title opens it, the site moves to an icon. */
+.usage-detail-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--brand-ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.usage-detail-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.usage-detail-action svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.usage-detail-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* A URL is Latin, but it sits under its title on the page's own side: plaintext
    orders its characters left-to-right without flipping its alignment. */
 .usage-detail .url {

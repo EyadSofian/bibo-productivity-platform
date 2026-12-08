@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rebuildTimelapse, reportTimelapses } from "../api/endpoints";
 import { fetchTimelapseObjectUrl } from "../api/client";
 import type { Timelapse } from "../api/types";
 import { fmtBytes, fmtClock, fmtDuration } from "../lib/format";
+import { clockAtVideoTime, hourTicks } from "../lib/timelapseIndex";
 import { useAsync } from "../lib/useAsync";
 import { ErrorNote, Segmented } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -84,7 +85,19 @@ function ReadyVideo({ item }: { item: Timelapse }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [speed, setSpeed] = useState<Speed>("1");
+  const [videoS, setVideoS] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
+  // Older videos have no index; they keep the plain player.
+  const timeline = item.timeline && item.timeline.length > 0 ? item.timeline : null;
+  const ticks = useMemo(() => hourTicks(timeline), [timeline]);
+  const clock = clockAtVideoTime(timeline, videoS);
+  const clockHour = ticks.reduce<number | null>((hour, tick) => (clock !== null && tick.hourTs <= clock ? tick.hourTs : hour), null);
+  const onTime = () => { if (video.current) setVideoS(video.current.currentTime); };
+  const seekTo = (seconds: number) => {
+    if (!video.current) return;
+    video.current.currentTime = seconds;
+    setVideoS(seconds);
+  };
 
   // Reload when the server rebuilt the day (built_at changes).
   useEffect(() => {
@@ -114,10 +127,43 @@ function ReadyVideo({ item }: { item: Timelapse }) {
       {failed ? (
         <div className="timelapse-empty">{t("timelapse.unavailable")}</div>
       ) : url ? (
-        <video ref={video} className="timelapse-video" src={url} controls playsInline preload="auto" />
+        <div className="timelapse-stage">
+          <video
+            ref={video}
+            className="timelapse-video"
+            src={url}
+            controls
+            playsInline
+            preload="auto"
+            onTimeUpdate={timeline ? onTime : undefined}
+            onSeeked={timeline ? onTime : undefined}
+            onLoadedMetadata={timeline ? onTime : undefined}
+          />
+          {clock !== null ? (
+            <span className="timelapse-clock num" title={t("timelapse.clock")}>
+              <Icon name="clock" label={t("timelapse.clock")} /> {fmtClock(clock)}
+            </span>
+          ) : null}
+        </div>
       ) : (
         <div className="timelapse-empty"><span className="spinner" /></div>
       )}
+      {url && ticks.length > 0 ? (
+        <div className="timelapse-hours" role="group" aria-label={t("timelapse.hours")}>
+          {ticks.map((tick) => (
+            <button
+              type="button"
+              key={tick.hourTs}
+              className="btn btn-sm btn-ghost num"
+              aria-current={tick.hourTs === clockHour ? "true" : undefined}
+              aria-label={t("timelapse.jumpTo", { time: fmtClock(tick.hourTs) })}
+              onClick={() => seekTo(tick.seekS)}
+            >
+              {fmtClock(tick.hourTs)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="timelapse-meta">
         <span className="muted">
           {t("timelapse.meta", { count: item.frame_count, span, length: fmtDuration(Math.round(item.duration_ms / 1000)), size: fmtBytes(item.byte_size) })}

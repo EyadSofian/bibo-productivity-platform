@@ -16,7 +16,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 /// Latest schema version. Bump when adding a migration below.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// A fresh client-generated UUID (v4), the backend's natural sync key.
 fn new_uuid() -> String {
@@ -139,6 +139,15 @@ pub struct PendingScreenshot {
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub updated_at: i64,
+    /// Set when the shot was taken because a new web page opened.
+    pub page: Option<PageTag>,
+}
+
+/// The web page a "page shot" belongs to (ticket 156).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PageTag {
+    pub url: String,
+    pub title: Option<String>,
 }
 
 impl Db {
@@ -187,6 +196,11 @@ impl Db {
         if version < 4 {
             conn.execute_batch(MIGRATION_4)?;
             version = 4;
+        }
+
+        if version < 5 {
+            conn.execute_batch(MIGRATION_5)?;
+            version = 5;
         }
 
         conn.pragma_update(None, "user_version", version)?;
@@ -312,12 +326,19 @@ impl Db {
         Ok(())
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn insert_screenshot(&self, s: &Screenshot) -> Result<i64> {
+        self.insert_screenshot_tagged(s, None)
+    }
+
+    /// Insert a screenshot, optionally tagged with the web page it was taken for.
+    pub fn insert_screenshot_tagged(&self, s: &Screenshot, page: Option<&PageTag>) -> Result<i64> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO screenshot
-               (ts, file_path, display_id, width, height, client_uuid, synced, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+               (ts, file_path, display_id, width, height, client_uuid, synced, updated_at,
+                page_url, page_title)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)",
             params![
                 s.ts,
                 s.file_path,
@@ -325,7 +346,9 @@ impl Db {
                 s.width,
                 s.height,
                 new_uuid(),
-                now_secs()
+                now_secs(),
+                page.map(|p| p.url.as_str()),
+                page.and_then(|p| p.title.as_deref()),
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -581,7 +604,8 @@ impl Db {
     pub fn pending_screenshots(&self, limit: i64) -> Result<Vec<PendingScreenshot>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT client_uuid, ts, file_path, display_id, width, height, updated_at
+            "SELECT client_uuid, ts, file_path, display_id, width, height, updated_at,
+                    page_url, page_title
              FROM screenshot WHERE synced = 0 ORDER BY id LIMIT ?1",
         )?;
         let rows = stmt
@@ -594,6 +618,10 @@ impl Db {
                     width: r.get(4)?,
                     height: r.get(5)?,
                     updated_at: r.get(6)?,
+                    page: r.get::<_, Option<String>>(7)?.map(|url| PageTag {
+                        url,
+                        title: r.get(8).ok().flatten(),
+                    }),
                 })
             })?
             .collect::<Result<Vec<_>>>()?;
@@ -610,7 +638,8 @@ impl Db {
     ) -> Result<Vec<PendingScreenshot>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT client_uuid, ts, file_path, display_id, width, height, updated_at
+            "SELECT client_uuid, ts, file_path, display_id, width, height, updated_at,
+                    page_url, page_title
              FROM screenshot
              WHERE synced = 0 AND ts >= ?1
              ORDER BY id LIMIT ?2",
@@ -625,6 +654,10 @@ impl Db {
                     width: r.get(4)?,
                     height: r.get(5)?,
                     updated_at: r.get(6)?,
+                    page: r.get::<_, Option<String>>(7)?.map(|url| PageTag {
+                        url,
+                        title: r.get(8).ok().flatten(),
+                    }),
                 })
             })?
             .collect::<Result<Vec<_>>>()?;
@@ -757,6 +790,13 @@ const MIGRATION_4: &str = r#"
 ALTER TABLE keystroke_bucket ADD COLUMN clicks   INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE keystroke_bucket ADD COLUMN scrolls  INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE keystroke_bucket ADD COLUMN mouse_px INTEGER NOT NULL DEFAULT 0;
+"#;
+
+/// Migration v5: a screenshot taken when a new web page opened carries that
+/// page (ticket 156). NULL page_url = an ordinary interval screenshot.
+const MIGRATION_5: &str = r#"
+ALTER TABLE screenshot ADD COLUMN page_url   TEXT;
+ALTER TABLE screenshot ADD COLUMN page_title TEXT;
 "#;
 
 #[cfg(test)]
@@ -910,6 +950,27 @@ mod tests {
         assert_eq!(db.screenshots_between(0, 1000).unwrap().len(), 1);
         let visits = db.browser_visits_between(0, 1000).unwrap();
         assert_eq!(visits[0].url, "https://github.com");
+    }
+
+    #[test]
+    fn page_shot_carries_its_page_through_the_outbox() {
+        let db = db();
+        let shot = |ts| Screenshot {
+            ts,
+            file_path: format!("/tmp/{ts}.webp"),
+            display_id: None,
+            width: Some(10),
+            height: Some(10),
+        };
+        db.insert_screenshot(&shot(100)).unwrap();
+        let page = PageTag {
+            url: "https://example.com/a".into(),
+            title: Some("A".into()),
+        };
+        db.insert_screenshot_tagged(&shot(200), Some(&page)).unwrap();
+        let pending = db.pending_screenshots(10).unwrap();
+        assert_eq!(pending[0].page, None);
+        assert_eq!(pending[1].page.as_ref(), Some(&page));
     }
 
     #[test]

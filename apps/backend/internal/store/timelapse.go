@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -31,19 +32,35 @@ type Timelapse struct {
 	Error           *string    `json:"error"`
 	BuiltAt         *time.Time `json:"built_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	// Timeline maps video time to capture time, one entry per screenshot
+	// slide, sorted by TMs and Ts. Null for videos built before it existed.
+	Timeline []TimelineEntry `json:"timeline"`
+}
+
+// TimelineEntry says that from TMs milliseconds into the video, the screenshot
+// taken at Ts (unix seconds) is on screen.
+type TimelineEntry struct {
+	TMs int64 `json:"t_ms"`
+	Ts  int64 `json:"ts"`
 }
 
 const timelapseColumns = `t.id, t.business_id, t.user_id, to_char(t.day, 'YYYY-MM-DD'), t.day_start, t.day_end,
 	t.status, t.frame_count, t.first_shot_at, t.last_shot_at, t.duration_ms, t.byte_size,
 	t.width, t.height, t.storage_provider, t.storage_key, t.provider_video_id, t.attempts,
-	t.error, t.built_at, t.updated_at`
+	t.error, t.built_at, t.updated_at, t.timeline`
 
 func scanTimelapse(row pgx.Row) (Timelapse, error) {
 	var t Timelapse
+	var timeline []byte
 	err := row.Scan(&t.ID, &t.BusinessID, &t.UserID, &t.Day, &t.DayStart, &t.DayEnd,
 		&t.Status, &t.FrameCount, &t.FirstShotAt, &t.LastShotAt, &t.DurationMS, &t.ByteSize,
 		&t.Width, &t.Height, &t.StorageProvider, &t.StorageKey, &t.ProviderVideoID, &t.Attempts,
-		&t.Error, &t.BuiltAt, &t.UpdatedAt)
+		&t.Error, &t.BuiltAt, &t.UpdatedAt, &timeline)
+	if err == nil && timeline != nil {
+		if err := json.Unmarshal(timeline, &t.Timeline); err != nil {
+			return t, err
+		}
+	}
 	return t, err
 }
 
@@ -57,8 +74,10 @@ type TimelapseCandidate struct {
 	Existing   *Timelapse
 }
 
-// TimelapseCandidates groups screenshots taken at or after sinceTs into
-// employee-days in the time zone tz, and joins any existing video.
+// TimelapseCandidates groups periodic screenshots taken at or after sinceTs
+// into employee-days in the time zone tz, and joins any existing video. Page
+// shots are left out: they never go into the video, so they must not make a
+// day look like it has new frames.
 func (s *Store) TimelapseCandidates(ctx context.Context, tz string, sinceTs int64) ([]TimelapseCandidate, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH days AS (
@@ -66,7 +85,7 @@ func (s *Store) TimelapseCandidates(ctx context.Context, tz string, sinceTs int6
 			       (to_timestamp(ts) AT TIME ZONE $1)::date AS day,
 			       count(*) AS shots
 			  FROM screenshots
-			 WHERE ts >= $2
+			 WHERE ts >= $2 AND trigger = 'interval'
 			 GROUP BY 1, 2, 3
 		)
 		SELECT d.business_id, d.user_id, to_char(d.day, 'YYYY-MM-DD'), d.shots, t.id
@@ -115,11 +134,14 @@ type DayShot struct {
 	DisplayID *int
 }
 
-// ScreenshotsForDay lists an employee's screenshots in [from, to), oldest first.
+// ScreenshotsForDay lists an employee's periodic screenshots in [from, to),
+// oldest first. Page shots are excluded: the day video stays an even,
+// interval-paced record.
 func (s *Store) ScreenshotsForDay(ctx context.Context, businessID, userID string, from, to int64) ([]DayShot, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT ts, file_path, display_id FROM screenshots
 		 WHERE business_id = $1 AND user_id = $2 AND ts >= $3 AND ts < $4
+		   AND trigger = 'interval'
 		 ORDER BY ts, display_id NULLS FIRST`, businessID, userID, from, to)
 	if err != nil {
 		return nil, err
@@ -167,18 +189,28 @@ type TimelapseResult struct {
 	StorageProvider string
 	StorageKey      string
 	ProviderVideoID string
+	Timeline        []TimelineEntry
 }
 
 // FinishTimelapse marks a build ready.
 func (s *Store) FinishTimelapse(ctx context.Context, id string, r TimelapseResult) error {
+	var timeline []byte // nil → NULL
+	if r.Timeline != nil {
+		b, err := json.Marshal(r.Timeline)
+		if err != nil {
+			return err
+		}
+		timeline = b
+	}
 	_, err := s.pool.Exec(ctx, `
 		UPDATE daily_timelapses
 		   SET status = 'ready', frame_count = $2, first_shot_at = $3, last_shot_at = $4,
 		       duration_ms = $5, byte_size = $6, width = $7, height = $8, sha256 = $9,
 		       storage_provider = $10, storage_key = $11, provider_video_id = NULLIF($12, ''),
+		       timeline = $13::jsonb,
 		       attempts = 0, error = NULL, built_at = now(), updated_at = now()
 		 WHERE id = $1`, id, r.FrameCount, r.FirstShotAt, r.LastShotAt, r.DurationMS, r.ByteSize,
-		r.Width, r.Height, r.SHA256, r.StorageProvider, r.StorageKey, r.ProviderVideoID)
+		r.Width, r.Height, r.SHA256, r.StorageProvider, r.StorageKey, r.ProviderVideoID, timeline)
 	return err
 }
 

@@ -243,3 +243,98 @@ func TestEncodeProducesPlayableMP4(t *testing.T) {
 		t.Fatalf("length = %s", length)
 	}
 }
+
+func TestDefaultTimingIsOneAndAHalfSecondsPerShot(t *testing.T) {
+	if DefaultTiming.FPS != 30 || DefaultTiming.Hold != 1200*time.Millisecond ||
+		DefaultTiming.Fade != 300*time.Millisecond || DefaultTiming.Title != 1500*time.Millisecond {
+		t.Fatalf("DefaultTiming = %+v", DefaultTiming)
+	}
+	// Title + two shots: 45 + 9 + 36 + 9 + 36 frames.
+	slides := Plan([]Shot{{Ts: at(9, 0)}, {Ts: at(9, 5)}}, time.Hour, cairo)
+	if got := DefaultTiming.TotalFrames(slides); got != 135 {
+		t.Fatalf("frames = %d, want 135", got)
+	}
+}
+
+func TestTimelineSkipsCardsAndIsSorted(t *testing.T) {
+	shots := []Shot{
+		{Ts: at(9, 0), DisplayID: ip(0)}, {Ts: at(9, 0) + 2, DisplayID: ip(1)}, // one slide
+		{Ts: at(9, 5)},
+		{Ts: at(10, 30)}, // gap card before this one
+		{Ts: at(10, 35)},
+	}
+	slides := Plan(shots, GapFor(5*time.Minute), cairo)
+	tl := DefaultTiming.Timeline(slides)
+	// Frames: title 45, fade 9 → shot@54; +36+9 → shot@99; +36+9 gap 45 +9 → shot@198; +36+9 → shot@243.
+	want := []TimelineEntry{
+		{TMs: 1800, Ts: at(9, 0)},
+		{TMs: 3300, Ts: at(9, 5)},
+		{TMs: 6600, Ts: at(10, 30)},
+		{TMs: 8100, Ts: at(10, 35)},
+	}
+	if len(tl) != len(want) {
+		t.Fatalf("timeline = %+v, want %+v", tl, want)
+	}
+	for i := range want {
+		if tl[i] != want[i] {
+			t.Fatalf("timeline[%d] = %+v, want %+v (all: %+v)", i, tl[i], want[i], tl)
+		}
+		if i > 0 && (tl[i].TMs <= tl[i-1].TMs || tl[i].Ts < tl[i-1].Ts) {
+			t.Fatalf("timeline not sorted: %+v", tl)
+		}
+	}
+	if len(DefaultTiming.Timeline(nil)) != 0 {
+		t.Fatal("no slides must give an empty timeline")
+	}
+}
+
+func TestTimelineRoundsUpToTheFrame(t *testing.T) {
+	// Frame 1 at 30 fps starts at 33.33 ms: 34 ms is inside it, 33 ms is not.
+	if got := DefaultTiming.frameMS(1); got != 34 {
+		t.Fatalf("frameMS(1) = %d, want 34", got)
+	}
+	if got := DefaultTiming.frameMS(30); got != 1000 {
+		t.Fatalf("frameMS(30) = %d, want 1000", got)
+	}
+}
+
+// pixelWriter records the centre pixel of every frame writeFrames emits.
+type pixelWriter struct{ px [][4]byte }
+
+func (w *pixelWriter) Write(p []byte) (int, error) {
+	o := ((Height/2)*Width + Width/2) * 4
+	w.px = append(w.px, [4]byte{p[o], p[o+1], p[o+2], p[o+3]})
+	return len(p), nil
+}
+
+// The timeline must point at the exact frame where the encoder first shows
+// each screenshot fully, so the dashboard's clock and hour seek line up.
+func TestTimelineMatchesEncodedFrames(t *testing.T) {
+	dir := t.TempDir()
+	red := writePNG(t, dir, "a.png", color.RGBA{255, 0, 0, 255})
+	blue := writePNG(t, dir, "b.png", color.RGBA{0, 0, 255, 255})
+	green := writePNG(t, dir, "c.png", color.RGBA{0, 255, 0, 255})
+	slides := Plan([]Shot{{Ts: at(9, 0), Path: red}, {Ts: at(9, 5), Path: blue}, {Ts: at(11, 0), Path: green}},
+		GapFor(5*time.Minute), cairo)
+	w := &pixelWriter{}
+	if _, err := writeFrames(w, slides, testRenderer(t), DefaultTiming); err != nil {
+		t.Fatal(err)
+	}
+	tl := DefaultTiming.Timeline(slides)
+	colors := [][4]byte{{255, 0, 0, 255}, {0, 0, 255, 255}, {0, 255, 0, 255}}
+	if len(tl) != len(colors) {
+		t.Fatalf("timeline = %+v", tl)
+	}
+	for i, e := range tl {
+		frame := int(e.TMs * int64(DefaultTiming.FPS) / 1000) // the frame on screen at TMs
+		if frame >= len(w.px) {
+			t.Fatalf("entry %d points past the end (frame %d of %d)", i, frame, len(w.px))
+		}
+		if w.px[frame] != colors[i] {
+			t.Fatalf("entry %d: frame %d shows %v, want %v", i, frame, w.px[frame], colors[i])
+		}
+		if w.px[frame-1] == colors[i] {
+			t.Fatalf("entry %d: frame %d already shows the slide fully; timeline is late", i, frame-1)
+		}
+	}
+}

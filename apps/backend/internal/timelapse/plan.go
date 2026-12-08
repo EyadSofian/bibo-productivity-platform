@@ -99,9 +99,10 @@ type Timing struct {
 	Title time.Duration // title and gap cards
 }
 
-// DefaultTiming gives about one second per screenshot: a 9-hour day at a
-// 5-minute interval (≈108 shots) plays in just under two minutes.
-var DefaultTiming = Timing{FPS: 30, Hold: 700 * time.Millisecond, Fade: 300 * time.Millisecond, Title: 1500 * time.Millisecond}
+// DefaultTiming gives one and a half seconds per screenshot (1.2 s still plus
+// a 0.3 s cross-fade): a 9-hour day at a 5-minute interval (≈108 shots) plays
+// in about two and three-quarter minutes.
+var DefaultTiming = Timing{FPS: 30, Hold: 1200 * time.Millisecond, Fade: 300 * time.Millisecond, Title: 1500 * time.Millisecond}
 
 func (t Timing) frames(d time.Duration) int {
 	n := int(d * time.Duration(t.FPS) / time.Second)
@@ -129,4 +130,39 @@ func (t Timing) TotalFrames(slides []Slide) int {
 		}
 	}
 	return n
+}
+
+// TimelineEntry marks where a screenshot slide starts in the video.
+type TimelineEntry struct {
+	TMs int64 // video offset in milliseconds of the slide's first fully visible frame
+	Ts  int64 // unix seconds of the screenshot(s) the slide shows
+}
+
+// Timeline lists, for every screenshot slide, the moment it becomes fully
+// visible in the video (the end of the cross-fade into it) and its capture
+// time. Title and gap cards are skipped. It walks the same frame layout as
+// writeFrames — each slide's hold, then a fade between slides — so it is exact
+// for a video encoded from the same slides and timing.
+//
+// TMs is rounded up to the next whole millisecond, so seeking a player to TMs
+// lands on that frame rather than on the last frame of the fade before it.
+func (t Timing) Timeline(slides []Slide) []TimelineEntry {
+	out := []TimelineEntry{}
+	frame := 0 // index of the current slide's first hold frame
+	fade := t.frames(t.Fade)
+	for i, s := range slides {
+		if i > 0 {
+			frame += fade
+		}
+		if s.Kind == SlideShots {
+			out = append(out, TimelineEntry{TMs: t.frameMS(frame), Ts: s.At.Unix()})
+		}
+		frame += t.holdFrames(s)
+	}
+	return out
+}
+
+// frameMS is the start of frame n in whole milliseconds, rounded up.
+func (t Timing) frameMS(n int) int64 {
+	return (int64(n)*1000 + int64(t.FPS) - 1) / int64(t.FPS)
 }

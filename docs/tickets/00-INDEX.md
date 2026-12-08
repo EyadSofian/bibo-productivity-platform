@@ -228,3 +228,4 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 153. macOS: Universal DMG (optional Developer ID notarization), live view via ScreenCaptureKit sidecar over a private Unix socket, website URLs via Accessibility `AXURL` without an extension, `screen_permission_denied` reason — **Released (1.6.10)**
 154. AI productivity layer: LangGraph daily analysis per employee against the Odoo job/department (labels per job, deterministic score, written assessment), MCP server with per-business keys and audit — **Deployed**
 155. macOS keep running: App Nap opt-out, LaunchAgent supervisor that relaunches the agent, DMG/translocation install warning — **Built 1.6.11 (manual Mac distribution)**
+156. Page screenshot per opened URL (click URL → its screenshot), day video timeline (clock + hour jumps, 1.5 s/shot, interval shots only), macOS Quit guarded by org lock — **Built 1.6.12**

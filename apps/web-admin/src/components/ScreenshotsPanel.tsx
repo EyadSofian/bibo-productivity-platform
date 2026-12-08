@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { reportScreenshots } from "../api/endpoints";
 import { fetchImageObjectUrl } from "../api/client";
 import type { ScreenshotMeta } from "../api/types";
 import { fmtClock } from "../lib/format";
+import { domainOf } from "../lib/rollup";
 import { useAsync } from "../lib/useAsync";
 import { Dialog, Empty, ErrorNote, LoadingRows } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -40,12 +42,23 @@ export function ScreenshotsPanel({ employeeId, from, to, today }: {
       ) : (
         <>
           <div className="shots-grid">
-            {items.map((shot) => (
-              <button className="shot-card" type="button" key={shot.client_uuid} onClick={() => setSelected(shot)}>
-                <ShotImage id={shot.client_uuid} alt={t("screenshots.at", { time: fmtClock(shot.ts) })} />
-                <span className="shot-caption">{fmtClock(shot.ts)}</span>
-              </button>
-            ))}
+            {items.map((shot) => {
+              const page = pageLabel(shot);
+              return (
+                <button className="shot-card" type="button" key={shot.client_uuid} onClick={() => setSelected(shot)}>
+                  <ShotImage id={shot.client_uuid} alt={shotTitle(t, shot)} />
+                  <span className="shot-caption">
+                    {fmtClock(shot.ts)}
+                    {page ? (
+                      <span className="shot-page" title={shot.page_title || shot.page_url || undefined}>
+                        <Icon name="globe" />
+                        <span className="truncate ltr-auto">{page}</span>
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
           </div>
           <div className="shots-pager">
             <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => setPage((n) => n - 1)}>{t("screenshots.previous")}</button>
@@ -54,14 +67,32 @@ export function ScreenshotsPanel({ employeeId, from, to, today }: {
           </div>
         </>
       )}
-      <Dialog open={selected !== null} onClose={() => setSelected(null)} title={selected ? t("screenshots.at", { time: fmtClock(selected.ts) }) : ""} wide>
-        {selected ? <ShotImage id={selected.client_uuid} alt={t("screenshots.at", { time: fmtClock(selected.ts) })} full /> : null}
+      <Dialog open={selected !== null} onClose={() => setSelected(null)} title={selected ? shotTitle(t, selected) : ""} wide>
+        {selected?.page_url ? <p className="shot-url">{selected.page_url}</p> : null}
+        {selected ? <ShotImage id={selected.client_uuid} alt={shotTitle(t, selected)} full /> : null}
       </Dialog>
     </div>
   );
 }
 
-function ShotImage({ id, alt, full = false }: { id: string; alt: string; full?: boolean }) {
+/**
+ * What a page shot was taken of: its domain, or its title when the URL does
+ * not parse. Null for interval shots, which keep their plain time caption.
+ */
+function pageLabel(shot: ScreenshotMeta): string | null {
+  if (shot.trigger !== "page") return null;
+  const domain = shot.page_url ? domainOf({ url: shot.page_url, domain: null }) : null;
+  return domain || shot.page_title || shot.page_url || null;
+}
+
+function shotTitle(t: TFunction<"app">, shot: ScreenshotMeta): string {
+  const time = fmtClock(shot.ts);
+  const page = pageLabel(shot);
+  return page ? t("screenshots.pageAt", { page, time }) : t("screenshots.at", { time });
+}
+
+/** One stored screenshot, fetched with the session's token. */
+export function ShotImage({ id, alt, full = false }: { id: string; alt: string; full?: boolean }) {
   const { t } = useTranslation("app");
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);

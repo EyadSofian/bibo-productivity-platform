@@ -99,7 +99,10 @@
     "sitesHint_one": "Every website visited, grouped by site. Open a site to see each link. {{count}} visit recorded.",
     "sitesHint_other": "Every website visited, grouped by site. Open a site to see each link. {{count}} visits recorded.",
     "noSites": "No websites visited on this day",
-    "gap": "No data during the day"
+    "gap": "No data during the day",
+    "viewPageShot": "View the page's screenshot",
+    "pageShotTitle": "{{page}} · {{time}}",
+    "openPage": "Open the website"
   },
   "input": {
     "keys": "Keystrokes",
@@ -147,7 +150,8 @@
     "previous": "Previous",
     "next": "Next",
     "page": "Page {{count}}",
-    "unavailable": "Image unavailable"
+    "unavailable": "Image unavailable",
+    "pageAt": "{{page}} at {{time}}"
   },
   "employees": {
     "title": "Employees",
@@ -524,6 +528,9 @@
     "meta_other": "{{count}} screenshots · {{span}} · {{length}} · {{size}}",
     "updated": "updated {{time}}",
     "speed": "Playback speed",
-    "download": "Download"
+    "download": "Download",
+    "clock": "Time on screen",
+    "hours": "Jump to an hour",
+    "jumpTo": "Jump to {{time}}"
   }
 }

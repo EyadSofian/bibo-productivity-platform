@@ -41,7 +41,8 @@
     "done": "Done",
     "showAll_one": "Show all {{count}}",
     "showAll_other": "Show all {{count}}",
-    "showLess": "Show less"
+    "showLess": "Show less",
+    "openSite": "Open {{name}} in a new tab"
   },
   "errors": {
     "forbidden": "You don't have access to this.",

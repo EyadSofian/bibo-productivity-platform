@@ -268,10 +268,17 @@ func (s *Service) encodeDay(ctx context.Context, businessID, userID string, day,
 	if err != nil {
 		return store.TimelapseResult{}, err
 	}
+	// The time index comes from the very slides and timing just encoded.
+	marks := s.cfg.Timing.Timeline(slides)
+	timeline := make([]store.TimelineEntry, len(marks))
+	for i, m := range marks {
+		timeline[i] = store.TimelineEntry{TMs: m.TMs, Ts: m.Ts}
+	}
 	return store.TimelapseResult{
 		FrameCount: len(shots), FirstShotAt: first, LastShotAt: last,
 		DurationMS: length.Milliseconds(), ByteSize: size, Width: Width, Height: Height,
 		SHA256: sum, StorageProvider: s.videos.Provider(), StorageKey: key, ProviderVideoID: providerID,
+		Timeline: timeline,
 	}, nil
 }
 

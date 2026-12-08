@@ -88,6 +88,70 @@ fn setup_mac_login_item(app: &tauri::AppHandle) {
     }
 }
 
+/// macOS app menu without the stock Quit item (ticket 156). The stock item calls
+/// `NSApp terminate:` directly, so Cmd+Q ended tracking even when the
+/// organization's policy locks it; the tray already hides Quit in that case.
+/// Our Quit follows the same rule: locked → just hide the window.
+#[cfg(target_os = "macos")]
+fn install_mac_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let quit = MenuItem::with_id(app, "app_quit", "Quit Bebo Productivity", true, Some("CmdOrCtrl+Q"))?;
+    let app_menu = Submenu::with_items(
+        app,
+        "Bebo Productivity",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &window])?)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() != "app_quit" {
+            return;
+        }
+        let locked = app
+            .try_state::<Arc<trackers::TrackerControl>>()
+            .is_some_and(|c| c.managed_locked.load(std::sync::atomic::Ordering::Relaxed));
+        if locked {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
+        } else {
+            app.exit(0);
+        }
+    });
+    Ok(())
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply_dock_policy(_app: &tauri::AppHandle, _hide: bool) {}
 
@@ -194,6 +258,7 @@ pub fn run() {
             {
                 app.manage(MacActivity(mac_keepalive::begin_activity()));
                 setup_mac_login_item(app.handle());
+                install_mac_app_menu(app.handle())?;
             }
             let background_launch = std::env::args().any(|arg| arg == "--background");
             // Open the local SQLite DB under the app data dir.
@@ -279,7 +344,7 @@ pub fn run() {
             let shots_dir = data_dir.join("screenshots");
             trackers::start(db.clone(), control.clone());
             trackers::start_keyboard(db.clone(), control.clone());
-            trackers::start_screenshots(db.clone(), control.clone(), shots_dir);
+            trackers::start_screenshots(db.clone(), control.clone(), shots_dir.clone());
             trackers::start_cleanup(db.clone(), control.clone());
 
             // Start the local ingest server for the browser extension.
@@ -290,7 +355,7 @@ pub fn run() {
             // browser (UI Automation / Accessibility), so no browser extension
             // is needed. An extension, if one is installed, still takes precedence.
             #[cfg(any(target_os = "windows", target_os = "macos"))]
-            trackers::start_browser_fallback(db.clone(), control.clone());
+            trackers::start_browser_fallback(db.clone(), control.clone(), shots_dir.clone());
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             trackers::BROWSER_HEALTH
                 .reader

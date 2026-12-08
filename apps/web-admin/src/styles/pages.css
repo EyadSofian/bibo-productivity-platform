@@ -172,7 +172,14 @@ html[lang="ar"] .overview-hero-title {
 .shot-image, .shot-placeholder { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 8px; background: var(--fill-1); }
 .shot-placeholder { display: grid; place-items: center; color: var(--ink-2); font-size: var(--fs-sm); }
 .shot-image-full { max-height: 72vh; aspect-ratio: auto; }
-.shot-caption { padding: 0 4px 2px; font-size: var(--fs-sm); font-weight: 650; }
+.shot-caption { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 4px 2px; font-size: var(--fs-sm); font-weight: 650; }
+/* Page shots name the page they were taken for; interval shots show only the time. */
+.shot-page { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 8px; border-radius: var(--r-pill); background: var(--fill-1); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 550; }
+.shot-page svg { width: 12px; height: 12px; flex: none; }
+.shot-page .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-url { margin: -4px 0 10px; font-size: var(--fs-xs); color: var(--ink-3); overflow-wrap: anywhere; text-align: start; unicode-bidi: plaintext; }
+.page-shot { display: grid; gap: 10px; }
+.page-shot .shot-url { margin: -4px 0 0; }
 
 .day-glance {
   display: grid;
@@ -861,3 +868,9 @@ html[lang="ar"] .overview-hero-title {
 .timelapse-empty { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; border: 1px dashed var(--border, rgba(127,127,127,.3)); border-radius: 10px; padding: 16px; text-align: center; }
 .timelapse-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .timelapse-actions { display: flex; align-items: center; gap: 8px; }
+/* Clock of the frame on screen, from the server's time index. */
+.timelapse-stage { position: relative; }
+.timelapse-clock { position: absolute; inset-block-start: 10px; inset-inline-start: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-pill); background: rgba(15, 17, 21, .72); color: #fff; font-size: var(--fs-sm); font-weight: 650; pointer-events: none; }
+.timelapse-clock svg { width: 14px; height: 14px; }
+.timelapse-hours { display: flex; flex-wrap: wrap; gap: 4px; }
+.timelapse-hours .btn[aria-current="true"] { background: var(--fill-2); color: var(--brand); }

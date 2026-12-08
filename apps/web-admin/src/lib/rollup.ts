@@ -36,6 +36,10 @@ export interface PageRollup {
   firstTs: number;
   lastTs: number;
   browsers: string[];
+  /** The page's screenshot (client_uuid): the earliest visit that carried one. */
+  shotId: string | null;
+  /** When that screenshot's visit started, unix seconds; null without a shot. */
+  shotTs: number | null;
 }
 
 /**
@@ -116,6 +120,11 @@ export function rollupByPage(visits: BrowserVisit[], domain: string): PageRollup
       current.lastTs = Math.max(current.lastTs, visit.ts + duration);
       if (visit.page_title) current.title = visit.page_title;
       if (visit.browser && !current.browsers.includes(visit.browser)) current.browsers.push(visit.browser);
+      // Visits may arrive in any order; keep the earliest shot, not the first seen.
+      if (visit.shot_id && (current.shotTs === null || visit.ts < current.shotTs)) {
+        current.shotId = visit.shot_id;
+        current.shotTs = visit.ts;
+      }
     } else {
       byUrl.set(visit.url, {
         url: visit.url,
@@ -125,6 +134,8 @@ export function rollupByPage(visits: BrowserVisit[], domain: string): PageRollup
         firstTs: visit.ts,
         lastTs: visit.ts + duration,
         browsers: visit.browser ? [visit.browser] : [],
+        shotId: visit.shot_id || null,
+        shotTs: visit.shot_id ? visit.ts : null,
       });
     }
   }
