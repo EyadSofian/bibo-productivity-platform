@@ -1,8 +1,12 @@
-"""Reports on demand and on a schedule.
+"""Reports and profiles on demand and on a schedule, so a question is answered from stored work.
 
-- Today: built when asked, reused for 20 minutes.
+- Today: built when asked, reused for 20 minutes. Between 08:00 and 23:00 the
+  scheduler also rebuilds (with text) today's report of everyone active, every
+  AI_TODAY_REFRESH_MINUTES, skipping anyone with no new data since their last build.
 - Past days: built once and kept (`final`); the scheduler finalises yesterday
   for everyone who was active, shortly after midnight.
+- Profiles: built from the last 14 reports; kept 24 h when asked, rebuilt by the
+  scheduler after yesterday is finalised for anyone whose profile is over 20 h old.
 - Odoo directory: refreshed every hour.
 """
 
@@ -18,9 +22,35 @@ from .directory import Directory
 from .facts import current_activity, day_window
 from .graph import DayAnalysis
 from .llm import LLM
+from .profiles import PROFILE_DAYS, ProfileBuilder
 
 log = logging.getLogger(__name__)
 TODAY_TTL = timedelta(minutes=20)
+PROFILE_TTL = timedelta(hours=24)
+PROFILE_REBUILD_AFTER = "20 hours"
+DAY_START_HOUR, DAY_END_HOUR = 8, 23
+
+
+def has_text(report: dict) -> bool:
+    """Whether a stored report already carries the written analysis and the inferred work
+    (or needs none: too little data for a model call)."""
+    if "work" not in report:  # built before tasks were inferred
+        return False
+    return bool(report.get("analysis")) or (report.get("metrics") or {}).get("verdict") == "insufficient_data"
+
+
+def today_needs_rebuild(stored: dict | None, latest_received_at: str | None) -> bool:
+    """The scheduler's rule for today: rebuild unless the stored report already has its
+    text and was built from the newest data the person's agent has sent."""
+    if stored is None or not has_text(stored):
+        return True
+    return stored.get("data_received_at") != latest_received_at
+
+
+def today_refresh_due(now: datetime, last: datetime | None, every_minutes: int) -> bool:
+    if not DAY_START_HOUR <= now.hour < DAY_END_HOUR:
+        return False
+    return last is None or now - last >= timedelta(minutes=every_minutes)
 
 
 class Service:
@@ -29,6 +59,7 @@ class Service:
         self.llm = LLM(settings) if settings.llm_enabled else None
         self.directory = Directory(settings, db, self.llm)
         self.analysis = DayAnalysis(settings, db, self.directory, self.llm)
+        self.profiles = ProfileBuilder(settings, db, self.directory, self.llm)
         self._locks: dict[tuple, asyncio.Lock] = {}
         self._task: asyncio.Task | None = None
 
@@ -50,11 +81,23 @@ class Service:
                 )
                 fresh = row and (row["final"] or (not final and datetime.now(row["built_at"].tzinfo) - row["built_at"] < TODAY_TTL))
                 # A table row built without text does not answer a request for the written assessment.
-                text_ok = row and (not with_text or row["report"].get("analysis") or not self.llm
-                                   or row["report"]["metrics"]["verdict"] == "insufficient_data")
+                text_ok = row and (not with_text or not self.llm or has_text(row["report"]))
                 if fresh and text_ok:
                     return row["report"] | {"cached_at": row["built_at"].isoformat()}
             return await self.analysis.run(business_id, user_id, day, language, final, with_text)
+
+    async def profile(self, business_id: str, user_id: str, language: str | None = None, refresh: bool = False) -> dict:
+        language = language or self.s.language
+        lock = self._locks.setdefault(("profile", business_id, user_id, language), asyncio.Lock())
+        async with lock:
+            if not refresh:
+                row = await self.db.fetchrow(
+                    "SELECT profile, built_at FROM ai.employee_profiles WHERE business_id=%s AND user_id=%s AND language=%s",
+                    business_id, user_id, language,
+                )
+                if row and datetime.now(row["built_at"].tzinfo) - row["built_at"] < PROFILE_TTL:
+                    return row["profile"] | {"cached_at": row["built_at"].isoformat()}
+            return await self.profiles.build(business_id, user_id, language)
 
     async def now(self, business_id: str, user_id: str) -> dict:
         return await current_activity(self.db, business_id, user_id, self.s.timezone)
@@ -88,28 +131,95 @@ class Service:
 
     async def _loop(self) -> None:
         last_sync: datetime | None = None
+        last_today: datetime | None = None
+        biz = self.s.odoo_business_id
         while True:
-            try:
-                now = datetime.now(self.s.timezone)
-                if last_sync is None or now - last_sync > timedelta(hours=1):
-                    log.info("directory sync: %s", await self.directory.sync())
-                    last_sync = now
-                if self.s.odoo_business_id and now.hour >= 1:
-                    await self.finalise(self.s.odoo_business_id, now.date() - timedelta(days=1))
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("scheduler pass failed")
+            now = datetime.now(self.s.timezone)
+            # Each job is guarded on its own: one failing never stops the others or the loop.
+            if last_sync is None or now - last_sync > timedelta(hours=1):
+                last_sync = now
+                await self._job("directory sync", self.directory.sync())
+            if biz and now.hour >= 1:
+                await self._job("finalise", self.finalise(biz, now.date() - timedelta(days=1)))
+                await self._job("profiles", self.refresh_profiles(biz))
+            if biz and today_refresh_due(now, last_today, self.s.today_refresh_minutes):
+                last_today = now
+                await self._job("today refresh", self.refresh_today(biz))
             await asyncio.sleep(600)
 
+    async def _job(self, name: str, coro) -> None:
+        try:
+            result = await coro
+            if result:
+                log.info("%s: %s", name, result)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("scheduler job %s failed", name)
+
+    async def refresh_today(self, business_id: str) -> dict:
+        """Rebuild, with text, today's report of everyone active today whose data changed."""
+        day = self.today()
+        start, end = day_window(day, self.s.timezone)
+        latest = await self.db.fetch(
+            "SELECT user_id::text AS id, max(received_at) AS at FROM activity_samples "
+            "WHERE business_id=%s AND ts>=%s AND ts<%s GROUP BY user_id",
+            business_id, start, end,
+        )
+        stored = {
+            r["id"]: r["report"]
+            for r in await self.db.fetch(
+                "SELECT user_id::text AS id, report FROM ai.daily_reports WHERE business_id=%s AND day=%s AND language=%s",
+                business_id, day, self.s.language,
+            )
+        }
+        counts = {"built": 0, "skipped": 0, "failed": 0}
+        for r in latest:  # one at a time: bounded load on the database and the model
+            at = r["at"].isoformat() if r["at"] else None
+            if not today_needs_rebuild(stored.get(r["id"]), at):
+                counts["skipped"] += 1
+                continue
+            try:
+                await self.report(business_id, r["id"], day, refresh=True)
+                counts["built"] += 1
+            except Exception:
+                counts["failed"] += 1
+                log.exception("today refresh %s failed", r["id"])
+        return counts
+
+    async def refresh_profiles(self, business_id: str) -> dict:
+        """Rebuild the profile of everyone with a recent report whose profile is over 20 h old."""
+        since = self.today() - timedelta(days=PROFILE_DAYS - 1)
+        rows = await self.db.fetch(
+            "SELECT DISTINCT r.user_id::text AS id FROM ai.daily_reports r WHERE r.business_id=%s AND r.day>=%s "
+            "AND NOT EXISTS (SELECT 1 FROM ai.employee_profiles p WHERE p.business_id=r.business_id AND p.user_id=r.user_id "
+            "AND p.language=%s AND p.built_at > now() - %s::interval)",
+            business_id, since, self.s.language, PROFILE_REBUILD_AFTER,
+        )
+        counts = {"built": 0, "failed": 0}
+        for r in rows:
+            try:
+                await self.profile(business_id, r["id"], refresh=True)
+                counts["built"] += 1
+            except Exception as exc:
+                counts["failed"] += 1
+                if type(exc) is LookupError:  # no longer a member of the business
+                    log.warning("profile %s skipped: %s", r["id"], exc)
+                else:
+                    log.exception("profile %s failed", r["id"])
+        return counts if rows else {}
+
     async def finalise(self, business_id: str, day: date) -> int:
-        """Build the final report of `day` for everyone active that day who has none."""
+        """Build the final report of `day` for everyone active that day who has none
+        (or, with a model configured, whose final report has no text: built for a table)."""
         users = await self.active_users(business_id, day)
         done = {
             r["user_id"]
             for r in await self.db.fetch(
-                "SELECT user_id::text FROM ai.daily_reports WHERE business_id=%s AND day=%s AND final AND language=%s",
-                business_id, day, self.s.language,
+                "SELECT user_id::text FROM ai.daily_reports WHERE business_id=%s AND day=%s AND final AND language=%s "
+                "AND (NOT %s OR (report ? 'work' AND (report->'analysis' <> 'null'::jsonb "
+                "OR report->'metrics'->>'verdict' = 'insufficient_data')))",
+                business_id, day, self.s.language, self.llm is not None,
             )
         }
         built = 0

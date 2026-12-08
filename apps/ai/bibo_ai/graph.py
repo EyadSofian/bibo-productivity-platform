@@ -5,8 +5,9 @@
 
 It is a fixed pipeline, not an agent loop: every step is known in advance, so
 it is cheaper, faster and easier to test. The model is used in two places only
-(labelling new app/site names for a job, and writing the text); every number
-comes from `facts` and `scoring`.
+(labelling new app/site names for a job, and one call that writes the text and
+infers the day's tasks from the evidence items); every number comes from
+`facts`, `scoring` and `finish_work` here.
 """
 
 from __future__ import annotations
@@ -30,6 +31,9 @@ from .scoring import compute, units
 
 log = logging.getLogger(__name__)
 CLASSIFY_BATCH = 40
+MAX_TASKS = 8
+TASK_EVIDENCE = 5
+REPORT_EVIDENCE = 30
 
 
 class DayState(TypedDict, total=False):
@@ -44,6 +48,7 @@ class DayState(TypedDict, total=False):
     labels: dict
     metrics: dict
     narrative: dict | None
+    work: dict | None
     report: dict
 
 
@@ -147,9 +152,16 @@ class DayAnalysis:
             "non_work_items": [{k: r[k] for k in ("kind", "name", "category")} for r in m["top_non_work"]],
             "day_parts": _day_parts(f["hourly"]),
             "tasks": [t["title"] for t in f["tasks"]],
+            "evidence": [
+                {"id": e["id"], "kind": e["kind"], "source": e["source"], "title": e["title"], "path": e["path"],
+                 "minutes": round(e["seconds"] / 60), "first": e["first"], "last": e["last"]}
+                for e in f["evidence"]
+            ],
         }
-        narrative = await self.llm.narrate(context, st["language"])  # type: ignore[union-attr]
-        return {"narrative": narrative.model_dump()}
+        insight = (await self.llm.analyse_day(context, st["language"])).model_dump()  # type: ignore[union-attr]
+        narrative = {"summary": insight["summary"], "role_fit": insight["role_fit"],
+                     "highlights": insight["highlights"][:3], "concerns": insight["concerns"][:3]}
+        return {"narrative": narrative, "work": finish_work(insight, f["evidence"])}
 
     async def save(self, st: DayState) -> dict:
         p, f, m = st["person"], st["facts"], st["metrics"]
@@ -158,12 +170,26 @@ class DayAnalysis:
             "day": f["day"],
             "final": st["final"],
             "metrics": m,
+            "work_hours": {
+                "first_activity": f["first_activity"],
+                "last_activity": f["last_activity"],
+                "span_hours": m["span_hours"],
+                "on_hours": round(f["on_s"] / 3600, 2),
+                "active_hours": m["active_hours"],
+                "idle_hours": m["idle_hours"],
+                "idle_pct": m["idle_pct"],
+            },
             "analysis": st.get("narrative"),
+            "work": st.get("work"),
             "apps": [{"name": a["name"], "minutes": round(a["seconds"] / 60), "label": st["labels"].get(("app", a["name"]), {}).get("label", "browser" if a["browser"] else None)} for a in f["apps"][:12]],
             "sites": [{"domain": d["domain"], "minutes": round(d["seconds"] / 60), "label": st["labels"].get(("domain", d["domain"]), {}).get("label")} for d in f["domains"][:12]],
             "hourly": [{"hour": h["hour"], "active_min": round(h["active_s"] / 60), "idle_min": round(h["idle_s"] / 60), "top_app": h["top_app"], "top_site": h["top_domain"]} for h in f["hourly"]],
             "input": f["input"],
             "tasks": f["tasks"],
+            "evidence": [
+                {"source": e["source"], "title": e["title"], "minutes": round(e["seconds"] / 60), "first": e["first"], "last": e["last"]}
+                for e in f["evidence"][:REPORT_EVIDENCE]
+            ],
             "data_received_at": f["data_received_at"],
         }
         await self.db.execute(
@@ -174,6 +200,48 @@ class DayAnalysis:
             json.dumps(report, ensure_ascii=False, default=str), self.s.narrate_model if st.get("narrative") else "",
         )
         return {"report": report}
+
+
+def finish_work(insight: dict, evidence: list[dict]) -> dict:
+    """The model's reading of the day, with every number computed here.
+
+    A task keeps only the evidence ids that exist and that no earlier task has
+    claimed (an item is counted once); a task left without items is dropped.
+    Minutes, first and last come from the cited items, never from the model.
+    """
+    by_id = {e["id"]: e for e in evidence}
+    used: set[int] = set()
+    tasks = []
+    for t in insight.get("tasks", [])[:MAX_TASKS]:
+        ids = [i for i in dict.fromkeys(t.get("item_ids") or []) if i in by_id and i not in used]
+        if not ids:
+            continue
+        used.update(ids)
+        items = sorted((by_id[i] for i in ids), key=lambda e: -e["seconds"])
+        tasks.append(
+            {
+                "title": t["title"].strip(),
+                "detail": t["detail"].strip(),
+                "minutes": round(sum(e["seconds"] for e in items) / 60),
+                "first": min(e["first"] for e in items),
+                "last": max(e["last"] for e in items),
+                "relation": t["relation"],
+                "confidence": t["confidence"],
+                "evidence": [{"source": e["source"], "title": e["title"]} for e in items[:TASK_EVIDENCE]],
+            }
+        )
+    tasks.sort(key=lambda t: -t["minutes"])
+    return {
+        "tasks": tasks,
+        "ai_assistant_use": [
+            {"tool": a["tool"].strip(), "topics": [x.strip() for x in a["topics"] if x.strip()][:8]}
+            for a in insight.get("ai_assistant_use", [])
+            if a["tool"].strip()
+        ],
+        "expected_work": insight.get("expected_work", "").strip(),
+        "match": insight.get("match", "not_enough_data"),
+        "match_reason": insight.get("match_reason", "").strip(),
+    }
 
 
 def _day_parts(hourly: list[dict]) -> list[dict]:

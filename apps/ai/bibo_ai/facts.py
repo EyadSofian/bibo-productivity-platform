@@ -6,19 +6,23 @@ Sources (BiBo's Go backend owns them; this service only reads):
 - `os_states`: active / idle / suspended time, measured by the desktop agent.
 - `activity_samples`: which app was in front, for how long, with its window title.
 - `browser_visits`: which page was open in the browser, for how long.
-- `keystroke_buckets`: per-minute counts of keys, clicks and scrolls (never which keys).
+- `keystroke_buckets`: per-minute counts of keys, clicks, scrolls and mouse distance (never which keys).
 - `task_work_sessions`: time logged against BiBo tasks.
 
 Browser time appears in `activity_samples` as the browser app; it is split by
 website using `browser_visits`, and whatever is left is reported as browser time
 with no known site.
+
+`evidence` (`build_evidence`) lists the day's distinct windows and pages with
+cleaned, redacted titles; the model infers tasks from it by citing item ids.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from .db import Database
@@ -26,6 +30,23 @@ from .db import Database
 BROWSERS = ("chrome", "safari", "firefox", "msedge", "edge", "brave", "opera", "vivaldi", "arc", "yandex", "chromium")
 TOP_N = 25
 TITLE_MAX = 90
+
+# Evidence: the distinct things (a window, a page) the person spent time on.
+EVIDENCE_MIN_S = 30
+EVIDENCE_MAX = 80
+EVIDENCE_TITLE_MAX = 120
+
+_ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060\ufeff]")
+_BROWSER_SUFFIX = re.compile(
+    r"\s+[-\u2013\u2014|]\s+(?:google chrome|chromium|mozilla firefox|firefox|microsoft edge|brave|opera|safari|"
+    r"vivaldi|yandex(?: browser)?)(?:\s+[-\u2013\u2014]\s+[^-\u2013\u2014]{1,40})?\s*$",
+    re.IGNORECASE,
+)
+_UNREAD = re.compile(r"^\(\d+\+?\)\s*")
+# Edge: "Page title and 3 more pages - Profile - Microsoft Edge"
+_MORE_PAGES = re.compile(r"\s+and \d+ more pages?(?=\s+[-\u2013\u2014]|$)", re.IGNORECASE)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_LONG_NUMBER = re.compile(r"\d{7,}")
 
 
 def is_browser(app: str) -> bool:
@@ -56,6 +77,96 @@ def _short(text: str | None) -> str:
     return text if len(text) <= TITLE_MAX else text[: TITLE_MAX - 1] + "…"
 
 
+def _redact(text: str) -> str:
+    return _LONG_NUMBER.sub("[number]", _EMAIL.sub("[email]", text))
+
+
+def clean_title(text: str | None) -> str:
+    """A window or page title fit to show a model or a manager.
+
+    Drops the browser's name and an unread counter, and redacts e-mail addresses
+    and long digit runs (phone, account and order numbers).
+    """
+    text = " ".join(_ZERO_WIDTH.sub("", text or "").split())
+    text = _BROWSER_SUFFIX.sub("", text)
+    text = _MORE_PAGES.sub("", _UNREAD.sub("", text))
+    text = " ".join(_redact(text).split())
+    return text if len(text) <= EVIDENCE_TITLE_MAX else text[: EVIDENCE_TITLE_MAX - 1] + "…"
+
+
+def url_path(url: str) -> str | None:
+    """The first two path segments of a URL, without query or fragment: '/spreadsheets/d'."""
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return None
+    parts = [p for p in unquote(path).split("/") if p][:2]
+    return _redact("/" + "/".join(parts))[:80] if parts else None
+
+
+NOT_EVIDENCE = (
+    "bebo productivity", "bibotracking", "employeetrack", "ctracking",
+    "lockapp", "loginwindow", "screensaver",
+)
+
+
+def build_evidence(samples: list[dict], visits: list[dict], tz: ZoneInfo) -> list[dict]:
+    """Distinct work items of a day, biggest first.
+
+    samples: activity_samples rows {app_name, window_title, ts, duration_s}
+    visits:  browser_visits rows {url, page_title, ts, duration_s}
+
+    Web pages come from `visits`; app windows from the samples of non-browser
+    apps. Browser windows are used only when the day has no visits at all (an
+    agent without the browser extension), titled by the window.
+    """
+    items: dict[tuple[str, str, str], dict] = {}
+
+    def add(kind: str, source: str, title: str, path: str | None, ts: int, secs: int) -> None:
+        # The tracker itself and lock/login screens say nothing about the work.
+        if any(s in f"{source} {title}".lower() for s in NOT_EVIDENCE):
+            return
+        e = items.setdefault(
+            (kind, source, title),
+            {"kind": kind, "source": source, "title": title, "paths": defaultdict(int), "seconds": 0, "start": ts, "end": ts + secs},
+        )
+        e["seconds"] += secs
+        e["start"], e["end"] = min(e["start"], ts), max(e["end"], ts + secs)
+        if path:
+            e["paths"][path] += secs
+
+    use_browser_windows = not any(int(v["duration_s"] or 0) > 0 and domain_of(v["url"] or "") for v in visits)
+    for s in samples:
+        secs = int(s["duration_s"] or 0)
+        if secs <= 0:
+            continue
+        app = (s["app_name"] or "").strip() or "Unknown"
+        if is_browser(app) and not use_browser_windows:
+            continue
+        add("app", app, clean_title(s["window_title"]), None, int(s["ts"]), secs)
+    for v in visits:
+        secs = int(v["duration_s"] or 0)
+        d = domain_of(v["url"] or "")
+        if secs <= 0 or not d:
+            continue
+        add("site", d, clean_title(v["page_title"]), url_path(v["url"]), int(v["ts"]), secs)
+
+    kept = sorted((e for e in items.values() if e["seconds"] >= EVIDENCE_MIN_S), key=lambda e: (-e["seconds"], e["start"]))
+    return [
+        {
+            "id": i,
+            "kind": e["kind"],
+            "source": e["source"],
+            "title": e["title"],
+            "path": max(e["paths"].items(), key=lambda kv: kv[1])[0] if e["paths"] else None,
+            "seconds": e["seconds"],
+            "first": _clock(e["start"], tz),
+            "last": _clock(e["end"], tz),
+        }
+        for i, e in enumerate(kept[:EVIDENCE_MAX], start=1)
+    ]
+
+
 async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz: ZoneInfo) -> dict:
     start, end = day_window(day, tz)
     args = (business_id, user_id, start, end)
@@ -75,7 +186,8 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         *args,
     )
     inputs = await db.fetchrow(
-        "SELECT coalesce(sum(count),0) AS keys, coalesce(sum(clicks),0) AS clicks, coalesce(sum(scrolls),0) AS scrolls "
+        "SELECT coalesce(sum(count),0) AS keys, coalesce(sum(clicks),0) AS clicks, coalesce(sum(scrolls),0) AS scrolls, "
+        "coalesce(sum(mouse_px),0) AS mouse_px "
         "FROM keystroke_buckets WHERE business_id=%s AND user_id=%s AND ts_bucket>=%s AND ts_bucket<%s",
         *args,
     )
@@ -148,6 +260,8 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "span_s": (last_ts - first_ts) if first_ts and last_ts else 0,
         "active_s": active_s,
         "idle_s": state_s["idle"],
+        # Time the computer was on and unlocked: active plus idle.
+        "on_s": active_s + state_s["idle"],
         "suspended_s": state_s["suspended"],
         "foreground_s": app_total_s,
         "web_s": web_s,
@@ -160,7 +274,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
             {"domain": d["domain"], "seconds": d["seconds"], "titles": top_titles(d["titles"])}
             for d in sorted(domains.values(), key=lambda d: -d["seconds"])[:TOP_N]
         ],
-        "input": {k: int(inputs[k]) for k in ("keys", "clicks", "scrolls")} if inputs else {"keys": 0, "clicks": 0, "scrolls": 0},
+        "input": {k: int(inputs[k] if inputs else 0) for k in ("keys", "clicks", "scrolls", "mouse_px")},
         "hourly": [
             {
                 "hour": hour,
@@ -172,6 +286,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
             for hour, h in sorted(hourly.items())
         ],
         "tasks": [{"title": t["title"], "status": t["status"], "seconds": int(t["seconds"] or 0)} for t in tasks],
+        "evidence": build_evidence(samples, visits, tz),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }
 

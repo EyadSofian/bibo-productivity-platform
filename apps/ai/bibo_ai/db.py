@@ -91,6 +91,16 @@ CREATE TABLE IF NOT EXISTS ai.daily_reports (
     built_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (business_id, user_id, day, language)
 );
+
+-- One employee profile per language, built from the last 14 daily reports.
+CREATE TABLE IF NOT EXISTS ai.employee_profiles (
+    business_id uuid NOT NULL,
+    user_id     uuid NOT NULL,
+    language    text NOT NULL,
+    profile     jsonb NOT NULL,
+    built_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (business_id, user_id, language)
+);
 """
 
 

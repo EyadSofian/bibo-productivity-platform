@@ -229,3 +229,4 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 154. AI productivity layer: LangGraph daily analysis per employee against the Odoo job/department (labels per job, deterministic score, written assessment), MCP server with per-business keys and audit — **Deployed**
 155. macOS keep running: App Nap opt-out, LaunchAgent supervisor that relaunches the agent, DMG/translocation install warning — **Built 1.6.11 (manual Mac distribution)**
 156. Page screenshot per opened URL (click URL → its screenshot), day video timeline (clock + hour jumps, 1.5 s/shot, interval shots only), macOS Quit guarded by org lock — **Built 1.6.12**
+157. AI daily work inference (tasks from window/page titles vs job, AI-assistant use), 14-day employee profile, today/profile precompute, REST `/api/v1` beside MCP — **Implemented**

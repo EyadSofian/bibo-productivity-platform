@@ -27,6 +27,7 @@ class Settings:
     odoo_business_id: str
     target_active_hours: float
     scheduler_enabled: bool
+    today_refresh_minutes: int
 
     @property
     def odoo_enabled(self) -> bool:
@@ -56,4 +57,6 @@ def load() -> Settings:
         odoo_business_id=_env("ODOO_BUSINESS_ID"),
         target_active_hours=float(_env("AI_TARGET_ACTIVE_HOURS", "6") or 6),
         scheduler_enabled=_env("AI_SCHEDULER", "on") != "off",
+        # How often today's reports are rebuilt (with text) during the working day.
+        today_refresh_minutes=max(10, int(m) if (m := _env("AI_TODAY_REFRESH_MINUTES", "120")).isdigit() else 120),
     )

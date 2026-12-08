@@ -10,22 +10,56 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
   "Abdelrahman".
 - **Daily analysis** (`graph.py`, LangGraph): load → label → score → write → save.
   - *load*: measured facts in SQL (`facts.py`): active/idle/suspended time, apps and
-    window titles, websites, hour by hour, input counts, task time.
+    window titles, websites, hour by hour, input counts (keys, clicks, scrolls, mouse
+    distance), task time, and `evidence`: the day's distinct windows and pages (titles
+    cleaned of browser names, e-mails and long numbers redacted), numbered, biggest first.
   - *label*: each app/website is labelled for the person's job as core / supporting /
     neutral / non_work by `gpt-5.4-mini`, cached per job in `ai.activity_labels`.
     The tracker and lock screen are neutral by rule.
   - *score* (`scoring.py`, no model): focus, core share, idle %, 0–100 score with the
     formula returned as `basis`.
-  - *write*: `gpt-5.5` writes a short assessment from the numbers, in words only.
-  - Today's report is reused for 20 minutes; past days are final. Yesterday is
+  - *write*: one `gpt-5.5` call writes a short assessment in words only, and infers
+    the **tasks** worked on from the evidence titles (each task cites evidence ids;
+    code computes its minutes and first/last time from them), AI-assistant use
+    (ChatGPT/Gemini/… topics from titles), what the job is expected to do and whether
+    the day matches it. Saved under `work`; `work_hours`, `input` and `evidence` are
+    measured.
+  - Today's report is reused for 20 minutes, and rebuilt with text by the scheduler
+    every `AI_TODAY_REFRESH_MINUTES` (120) between 08:00 and 23:00 for everyone active,
+    skipping anyone whose agent sent no new data. Past days are final. Yesterday is
     finalised for everyone after 01:00 Cairo.
+- **Employee profile** (`profiles.py`, `ai.employee_profiles`): the last 14 daily
+  reports — typical start/end, average active hours, idle %, focus %, score, top apps
+  and sites, recurring work themes (one `gpt-5.4-mini` call groups the task titles;
+  code counts days and minutes) and a 7-day score trend. Kept 24 h; rebuilt nightly
+  for anyone with a recent report.
 - **MCP** at `/mcp` (Streamable HTTP, stateless, JSON): `bibo_find_employee`,
-  `bibo_employee_now`, `bibo_employee_day`, `bibo_employee_period`, `bibo_team_day`
-  (prefixed so Qodo's MCP gateway can scope them as the `bibo` dashboard).
+  `bibo_employee_now`, `bibo_employee_day`, `bibo_employee_profile`,
+  `bibo_employee_period`, `bibo_team_day` (prefixed so Qodo's MCP gateway can scope
+  them as the `bibo` dashboard).
+- **HTTP** at `/api/v1` (`rest.py`): the same answers as plain JSON, same bearer key,
+  same audit (tool `rest:<name>`). `employee` = user_id or URL-encoded name;
+  404 no match, 409 several matches, 400 bad date.
+
+  | Route | Answer |
+  |---|---|
+  | `GET /api/v1/employees?q=` | matching employees |
+  | `GET /api/v1/employees/{employee}/now` | what they are doing now |
+  | `GET /api/v1/employees/{employee}/day?date=&language=ar\|en&refresh=0\|1` | the day's report |
+  | `GET /api/v1/employees/{employee}/profile?language=&refresh=` | the 14-day profile |
+  | `GET /api/v1/team/day?date=&department=` | the team table for a day |
+
+  ```bash
+  curl -H "Authorization: Bearer $BIBO_MCP_TOKEN" \
+    "https://ai-production-293e5171.up.railway.app/api/v1/employees/%D8%B9%D8%A8%D8%AF%20%D8%A7%D9%84%D8%B1%D8%AD%D9%85%D9%86/day"
+  ```
 
 ## Security
 - Bearer key per business (`ai.mcp_keys`, SHA-256 only). No key or a revoked key → 401.
-- Every call is logged in `ai.mcp_audit` with `user_message` (Qodo's contract).
+- Every MCP call and REST request is logged in `ai.mcp_audit` with `user_message`
+  (Qodo's contract; REST takes an optional `?user_message=`).
+- Window and page titles are redacted (e-mail addresses → `[email]`, digit runs of 7+
+  → `[number]`) before they reach the model or a report.
 - Database role `bibo_ai` (`deploy/grants.sql`): SELECT on the tracking tables and
   only the needed columns of `users`/`devices`/`memberships`; no password hashes,
   screenshots or media; owns schema `ai`. Verified: reading `password_hash` or
@@ -46,7 +80,8 @@ BIBO_MCP_URL=https://ai-production-293e5171.up.railway.app/mcp BIBO_MCP_TOKEN=�
 Variables: `AI_DATABASE_URL`, `OPENAI_API_KEY`, `ODOO_URL`, `ODOO_DB`,
 `ODOO_LOGIN`, `ODOO_UID`, `ODOO_API_KEY`, `ODOO_BUSINESS_ID`, optional
 `AI_CLASSIFY_MODEL`, `AI_NARRATE_MODEL`, `AI_TIMEZONE`, `AI_LANGUAGE`,
-`AI_TARGET_ACTIVE_HOURS` (6), `AI_SCHEDULER` (`off` to disable).
+`AI_TARGET_ACTIVE_HOURS` (6), `AI_SCHEDULER` (`off` to disable),
+`AI_TODAY_REFRESH_MINUTES` (120).
 
 ## Manual links
 An employee whose BiBo email is not in Odoo stays unlinked (job "unknown").
