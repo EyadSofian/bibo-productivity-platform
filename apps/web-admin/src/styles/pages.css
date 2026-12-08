@@ -878,3 +878,28 @@ html[lang="ar"] .overview-hero-title {
 .timelapse-clock svg { width: 14px; height: 14px; }
 .timelapse-hours { display: flex; flex-wrap: wrap; gap: 4px; }
 .timelapse-hours .btn[aria-current="true"] { background: var(--fill-2); color: var(--brand); }
+
+/* AI summary card (ticket 158) */
+.ai-summary { display: grid; gap: 14px; border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent); }
+.ai-summary-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ai-summary-title { display: flex; align-items: center; gap: 12px; }
+.ai-summary-title h2 { margin: 0; font-size: 1.1rem; }
+.ai-summary-title p { margin: 2px 0 0; font-size: var(--fs-sm); }
+.ai-summary-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+.ai-summary-icon svg { width: 20px; height: 20px; }
+.ai-summary-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-summary-text { margin: 0; font-size: 1.02rem; line-height: 1.75; }
+.ai-summary-reason { margin: -6px 0 0; }
+.ai-tasks h3, .ai-more h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: .92rem; }
+.ai-more h3 svg { width: 16px; height: 16px; }
+.ai-tasks ul, .ai-more ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.ai-task { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px; border-radius: 10px; background: var(--fill-1, rgba(127,127,127,.06)); }
+.ai-task-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 320px; }
+.ai-task-main .muted { font-size: var(--fs-sm); }
+.ai-task-meta { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.ai-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.ai-more ul li { padding-inline-start: 14px; position: relative; }
+.ai-more ul li::before { content: "•"; position: absolute; inset-inline-start: 0; color: var(--brand); }
+.ai-more p { margin: 0; }
+.ai-summary-toggle { justify-self: start; }
+.ai-summary-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }

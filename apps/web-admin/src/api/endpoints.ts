@@ -43,6 +43,7 @@ import type {
   RemoteAssistSession,
   ScreenshotsResponse,
   TimelapsesResponse,
+  AiSummaryResponse,
   Tokens,
   User,
   MonitoringProfile,
@@ -347,6 +348,13 @@ export function reportScreenshots(
   });
 }
 
+export function reportAiSummary(employeeId: string, from: number, to: number, lang: string) {
+  if (isDemo()) return Promise.resolve<AiSummaryResponse>({ summaries: [DEMO_AI_SUMMARY] });
+  return request<AiSummaryResponse>(`/v1/reports/employees/${employeeId}/ai-summary`, {
+    query: { from, to, lang },
+  });
+}
+
 export function reportTimelapses(employeeId: string, from: number, to: number) {
   if (isDemo()) return Promise.resolve<TimelapsesResponse>({ timelapses: [], enabled: true, time_zone: "" });
   return request<TimelapsesResponse>(`/v1/reports/employees/${employeeId}/timelapses`, {
@@ -490,3 +498,30 @@ export function sendRemoteAssistAction(sessionId: string, action: RemoteAssistAc
     body: action,
   });
 }
+
+const DEMO_AI_SUMMARY: AiSummaryResponse["summaries"][number] = {
+  day: new Date().toISOString().slice(0, 10),
+  language: "ar",
+  final: false,
+  built_at: new Date().toISOString(),
+  report: {
+    metrics: { score: 86, verdict: "good" },
+    analysis: {
+      summary: "تركّز اليوم أساسًا على متابعة العملاء على Chatwoot وWhatsApp، مع مراجعة سجلات Odoo وملفات التقارير على OneDrive.",
+      role_fit: "الشغل مناسب لدور قائد فريق التشغيل.",
+      highlights: ["متابعة مستمرة لقنوات الدعم طول اليوم", "تحديث ملفات التقارير التشغيلية"],
+      concerns: ["فترة خمول طويلة بعد الضهر"],
+    },
+    work: {
+      tasks: [
+        { title: "متابعة المحادثات التشغيلية على Chatwoot", detail: "الرد على العملاء ومتابعة الطلبات.", minutes: 139, first: "09:37", last: "18:59", relation: "core", confidence: "high", evidence: [] },
+        { title: "متابعة سجلات العملاء في Odoo", detail: "مراجعة سجلات العملاء والكورسات.", minutes: 19, first: "10:41", last: "19:02", relation: "core", confidence: "medium", evidence: [] },
+        { title: "مراجعة SCHEDULE REPORT 2026", detail: "تحديث جدول التقارير.", minutes: 14, first: "09:39", last: "18:56", relation: "supporting", confidence: "high", evidence: [] },
+      ],
+      ai_assistant_use: [{ tool: "Gemini", topics: ["ترجمة رسالة ترحيب"] }],
+      expected_work: "متابعة طلبات العملاء والفريق، وتنسيق الفعاليات والحضور، ومتابعة التقارير التشغيلية.",
+      match: "matches",
+      match_reason: "الأدلة بتوضح شغل واضح على قنوات الدعم وOdoo والتقارير.",
+    },
+  },
+};

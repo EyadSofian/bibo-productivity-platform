@@ -461,3 +461,32 @@ export interface OsStateReport {
   last_activity: number | null;
   intervals: OsStateInterval[];
 }
+
+/* ---------- AI day summary (ticket 158) ---------- */
+
+export interface AiTask {
+  title: string;
+  detail: string;
+  minutes: number;
+  first: string | null;
+  last: string | null;
+  relation: "core" | "supporting" | "non_work" | "unclear";
+  confidence: "high" | "medium" | "low";
+  evidence: Array<{ source: string; title: string }>;
+}
+
+export interface AiDayReport {
+  metrics?: { score: number | null; verdict: string };
+  analysis: { summary: string; role_fit: string; highlights: string[]; concerns: string[] } | null;
+  work: {
+    tasks: AiTask[];
+    ai_assistant_use: Array<{ tool: string; topics: string[] }>;
+    expected_work: string;
+    match: "matches" | "partly" | "does_not_match" | "not_enough_data";
+    match_reason: string;
+  } | null;
+}
+
+export interface AiSummaryResponse {
+  summaries: Array<{ day: string; language: string; final: boolean; built_at: string; report: AiDayReport }>;
+}

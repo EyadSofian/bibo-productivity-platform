@@ -16,6 +16,7 @@ import { useBusinesses } from "../app/useBusinesses";
 import { SessionPlayer, type SeekRequest } from "../components/SessionPlayer/SessionPlayer";
 import { ScreenshotsPanel, ShotImage } from "../components/ScreenshotsPanel";
 import { TimelapsePlayer } from "../components/TimelapsePlayer";
+import { AiSummaryCard } from "../components/AiSummaryCard";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
 import { firstRecordedMoment, safeHref, uniqueVisits, workingWindow } from "../lib/dayModel";
@@ -216,6 +217,9 @@ export default function EmployeeDay() {
       </section>
 
       <ErrorNote error={data.error} onRetry={data.reload} />
+
+      {/* ---------- the AI's reading of the day, first (ticket 158) ---------- */}
+      <AiSummaryCard key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
 
       {/* ---------- headline figures ---------- */}
       <div className="grid grid-kpi">

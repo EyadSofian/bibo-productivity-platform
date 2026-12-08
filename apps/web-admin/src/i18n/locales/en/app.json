@@ -533,5 +533,33 @@
     "clock": "Time on screen",
     "hours": "Jump to an hour",
     "jumpTo": "Jump to {{time}}"
+  },
+  "ai": {
+    "title": "AI summary of the day",
+    "final": "Final analysis of the day",
+    "updated": "Updated at {{time}} · refreshes about every 2 hours",
+    "score": "Score {{score}}/100",
+    "loading": "Loading the analysis…",
+    "pendingToday": "Today's analysis is being prepared. It appears here within about two hours of activity.",
+    "none": "No AI analysis for this day.",
+    "tasks": "What they worked on",
+    "highlights": "Highlights",
+    "concerns": "Concerns",
+    "aiTools": "AI tools used",
+    "expected": "Expected for this role",
+    "more": "Show details",
+    "less": "Hide details",
+    "match": {
+      "matches": "Matches the role",
+      "partly": "Partly matches the role",
+      "does_not_match": "Doesn't match the role",
+      "not_enough_data": "Not enough data"
+    },
+    "relation": {
+      "core": "Core",
+      "supporting": "Supporting",
+      "non_work": "Not work",
+      "unclear": "Unclear"
+    }
   }
 }

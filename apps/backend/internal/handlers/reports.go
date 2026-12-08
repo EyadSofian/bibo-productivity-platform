@@ -164,6 +164,25 @@ func (h *ReportsHandler) Browser(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"visits": visits})
 }
 
+// AISummary returns the AI service's stored analysis of the employee's days in
+// range (ticket 158). Read-only: the AI service builds them on its schedule.
+func (h *ReportsHandler) AISummary(c *gin.Context) {
+	ownerID, empID, from, to, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	lang := c.DefaultQuery("lang", "ar")
+	if lang != "ar" && lang != "en" {
+		lang = "ar"
+	}
+	items, err := h.store.AISummaries(c.Request.Context(), empID, ownerID, from, to, lang)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"summaries": items})
+}
+
 // Screenshots returns paginated screenshot metadata for an employee.
 func (h *ReportsHandler) Screenshots(c *gin.Context) {
 	ownerID, empID, from, to, ok := h.scope(c)

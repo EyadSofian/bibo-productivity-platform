@@ -10,6 +10,7 @@ vi.mock("../api/endpoints", () => ({
   reportBrowser: vi.fn(),
   reportKeystrokes: vi.fn(),
   reportStates: vi.fn(),
+  reportAiSummary: vi.fn(),
 }));
 vi.mock("../api/media", () => ({ listEmployeeRecordings: vi.fn(), mintPlaybackToken: vi.fn() }));
 vi.mock("../api/client", async (importOriginal) => ({
@@ -72,6 +73,7 @@ beforeEach(() => {
     intervals: [{ state: "active", ts: T, duration_s: 5400 }, { state: "idle", ts: T + 5400, duration_s: 600 }],
   });
   vi.mocked(media.listEmployeeRecordings).mockResolvedValue({ recordings: [] });
+  vi.mocked(api.reportAiSummary).mockResolvedValue({ summaries: [] });
   vi.mocked(client.fetchImageObjectUrl).mockResolvedValue("blob:page-shot");
   // jsdom has no object URLs; the image component revokes its URL on close.
   URL.revokeObjectURL = vi.fn();
@@ -146,5 +148,29 @@ describe("EmployeeDay", () => {
     await renderPage(<EmployeeDay />, { path: "/employees/e1", route: "/employees/:id", lang: "ar" });
     expect(await screen.findByText("مدة العمل")).toBeTruthy();
     expect(document.documentElement.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("shows the AI summary of the day first, with the tasks it inferred", async () => {
+    vi.mocked(api.reportAiSummary).mockResolvedValue({
+      summaries: [{
+        day: "2026-12-08", language: "ar", final: true, built_at: "2026-12-08T20:00:00Z",
+        report: {
+          metrics: { score: 86, verdict: "good" },
+          analysis: { summary: "Followed up customers on Chatwoot all day.", role_fit: "", highlights: [], concerns: [] },
+          work: {
+            tasks: [{ title: "Chatwoot follow-up", detail: "", minutes: 139, first: "09:37", last: "18:59", relation: "core", confidence: "high", evidence: [] }],
+            ai_assistant_use: [], expected_work: "", match: "matches", match_reason: "",
+          },
+        },
+      }],
+    });
+    open();
+    expect(await screen.findByText("Followed up customers on Chatwoot all day.")).toBeTruthy();
+    expect(screen.getByText("Chatwoot follow-up")).toBeTruthy();
+    expect(screen.getByText("Score 86/100")).toBeTruthy();
+    expect(screen.getByText("Matches the role")).toBeTruthy();
+    const card = screen.getByRole("region", { name: "AI summary of the day" });
+    const kpi = screen.getAllByText(/Worked/i)[0];
+    expect(card.compareDocumentPosition(kpi) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
