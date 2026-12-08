@@ -15,11 +15,19 @@ with no known site.
 
 `evidence` (`build_evidence`) lists the day's distinct windows and pages with
 cleaned, redacted titles; the model infers tasks from it by citing item ids.
+A site item carries `url`: the full URL of its longest visit, unmodified, so the
+dashboard can match it to that page's screenshot (it is never sent to a model).
+
+`timeline` (`foreground_timeline`) is what was in front, second by second, as
+[start, end, kind, name] segments (`behavior.py` reads it): app windows from
+`activity_samples` (which only records active time), browser time split into the
+sites of `browser_visits`.
 """
 
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from urllib.parse import unquote, urlsplit
@@ -47,6 +55,10 @@ _UNREAD = re.compile(r"^\(\d+\+?\)\s*")
 _MORE_PAGES = re.compile(r"\s+and \d+ more pages?(?=\s+[-\u2013\u2014]|$)", re.IGNORECASE)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _LONG_NUMBER = re.compile(r"\d{7,}")
+# A download's Content-Disposition leaking into a PDF viewer's title:
+# "report.pdf-filename*=UTF-8''report%20final.pdf" → "report.pdf".
+_FILENAME_PARAM = re.compile(r"[\s;,\-]*\bfilename\*?=\S*", re.IGNORECASE)
+_PERCENT_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 
 
 def is_browser(app: str) -> bool:
@@ -81,6 +93,20 @@ def _redact(text: str) -> str:
     return _LONG_NUMBER.sub("[number]", _EMAIL.sub("[email]", text))
 
 
+def _decode_percent(m: re.Match) -> str:
+    """A run of URL-encoded bytes as the text it encodes, or a space when it is not text."""
+    try:
+        text = unquote(m.group(0), errors="strict")
+    except UnicodeDecodeError:
+        return " "
+    return text if text.isprintable() else " "
+
+
+def strip_url_junk(text: str) -> str:
+    """Drops `filename*=` parameters and decodes URL-encoded runs ("%20", "%D9%85…")."""
+    return _PERCENT_RUN.sub(_decode_percent, _FILENAME_PARAM.sub("", text))
+
+
 # Edge/Chrome put the browser profile name before the browser's own name.
 _PROFILE_SUFFIX = re.compile(r"\s+[-–—]\s+(Personal|Work|Profile \d+|Default|شخصي|العمل)$", re.IGNORECASE)
 
@@ -88,10 +114,11 @@ _PROFILE_SUFFIX = re.compile(r"\s+[-–—]\s+(Personal|Work|Profile \d+|Default
 def clean_title(text: str | None) -> str:
     """A window or page title fit to show a model or a manager.
 
-    Drops the browser's name and an unread counter, and redacts e-mail addresses
+    Drops the browser's name, an unread counter, `filename*=` parameters and
+    URL-encoded runs (decoded when they are text), and redacts e-mail addresses
     and long digit runs (phone, account and order numbers).
     """
-    text = " ".join(_ZERO_WIDTH.sub("", text or "").split())
+    text = " ".join(strip_url_junk(_ZERO_WIDTH.sub("", text or "")).split())
     text = _BROWSER_SUFFIX.sub("", text)
     text = _PROFILE_SUFFIX.sub("", text)
     text = _MORE_PAGES.sub("", _UNREAD.sub("", text))
@@ -109,6 +136,42 @@ def url_path(url: str) -> str | None:
     return _redact("/" + "/".join(parts))[:80] if parts else None
 
 
+_PLACEHOLDER = re.compile(r"\[(?:number|email)\]", re.IGNORECASE)
+_LONG_TOKEN = re.compile(r"[^\s\"'«»()\[\]،,]{41,}")
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{2,5}$")
+_EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|«\s*»|\"\s*\"")
+_SPACE_BEFORE_PUNCT = re.compile(r"\s+([.,;:!?،؛])")
+_REPEATED_SEPARATORS = re.compile(r"(?:\s*[-–—|]\s*){2,}")
+PROSE_NAME_MAX = 40
+
+
+def _human_name(token: str) -> str:
+    """A raw file or path name as a short readable name:
+    "ATC_EM_Revit_Architecture_5775_5776_8_.pdf" → "ATC EM Revit Architecture"."""
+    if "://" in token or token.lower().startswith("www."):
+        return domain_of(token if "://" in token else "https://" + token)
+    words = [w for w in re.split(r"[_\-.+/\\=&?]+", _EXTENSION.sub("", token)) if w and not w.isdigit()]
+    out = ""
+    for w in words:
+        if len(out) + len(w) + 1 > PROSE_NAME_MAX:
+            break
+        out = f"{out} {w}".strip()
+    return out
+
+
+def clean_prose(text: str | None) -> str:
+    """Model-written text fit to show a manager: no `filename*=` parameters, URL-encoded
+    runs, e-mail addresses or long digit runs (dropped, with any "[number]"/"[email]"
+    placeholder), and no raw file names or URLs over 40 characters (made a short name)."""
+    text = _redact(strip_url_junk(_ZERO_WIDTH.sub("", text or "")))
+    text = _PLACEHOLDER.sub("", text)
+    text = _LONG_TOKEN.sub(lambda m: _human_name(m.group(0)), text)
+    text = _EMPTY_BRACKETS.sub("", text)
+    text = _REPEATED_SEPARATORS.sub(" - ", text)
+    text = _SPACE_BEFORE_PUNCT.sub(r"\1", " ".join(text.split()))
+    return text.strip(" -–—|,;:")
+
+
 NOT_EVIDENCE = (
     "bebo productivity", "bibotracking", "employeetrack", "ctracking",
     "lockapp", "loginwindow", "screensaver",
@@ -121,24 +184,29 @@ def build_evidence(samples: list[dict], visits: list[dict], tz: ZoneInfo) -> lis
     samples: activity_samples rows {app_name, window_title, ts, duration_s}
     visits:  browser_visits rows {url, page_title, ts, duration_s}
 
+    A site item's `url` is the URL of its longest visit, as stored; None for apps.
+
     Web pages come from `visits`; app windows from the samples of non-browser
     apps. Browser windows are used only when the day has no visits at all (an
     agent without the browser extension), titled by the window.
     """
     items: dict[tuple[str, str, str], dict] = {}
 
-    def add(kind: str, source: str, title: str, path: str | None, ts: int, secs: int) -> None:
+    def add(kind: str, source: str, title: str, path: str | None, ts: int, secs: int, url: str | None = None) -> None:
         # The tracker itself and lock/login screens say nothing about the work.
         if any(s in f"{source} {title}".lower() for s in NOT_EVIDENCE):
             return
         e = items.setdefault(
             (kind, source, title),
-            {"kind": kind, "source": source, "title": title, "paths": defaultdict(int), "seconds": 0, "start": ts, "end": ts + secs},
+            {"kind": kind, "source": source, "title": title, "paths": defaultdict(int), "seconds": 0, "start": ts, "end": ts + secs,
+             "url": None, "url_s": 0},
         )
         e["seconds"] += secs
         e["start"], e["end"] = min(e["start"], ts), max(e["end"], ts + secs)
         if path:
             e["paths"][path] += secs
+        if url and secs > e["url_s"]:  # the longest single visit
+            e["url"], e["url_s"] = url, secs
 
     use_browser_windows = not any(int(v["duration_s"] or 0) > 0 and domain_of(v["url"] or "") for v in visits)
     for s in samples:
@@ -154,7 +222,7 @@ def build_evidence(samples: list[dict], visits: list[dict], tz: ZoneInfo) -> lis
         d = domain_of(v["url"] or "")
         if secs <= 0 or not d:
             continue
-        add("site", d, clean_title(v["page_title"]), url_path(v["url"]), int(v["ts"]), secs)
+        add("site", d, clean_title(v["page_title"]), url_path(v["url"]), int(v["ts"]), secs, v["url"])
 
     kept = sorted((e for e in items.values() if e["seconds"] >= EVIDENCE_MIN_S), key=lambda e: (-e["seconds"], e["start"]))
     return [
@@ -167,9 +235,78 @@ def build_evidence(samples: list[dict], visits: list[dict], tz: ZoneInfo) -> lis
             "seconds": e["seconds"],
             "first": _clock(e["start"], tz),
             "last": _clock(e["end"], tz),
+            "url": e["url"],
         }
         for i, e in enumerate(kept[:EVIDENCE_MAX], start=1)
     ]
+
+
+# Segments of the same thing this close together are one segment.
+TIMELINE_JOIN_S = 1
+# Idle intervals this close together are one idle stretch.
+IDLE_JOIN_S = 5
+
+
+def foreground_timeline(samples: list[dict], visits: list[dict]) -> list[list]:
+    """What was in front, as [start, end, kind, name] segments in time order.
+
+    kind: "app" (a non-browser app, or a browser on a day with no visits),
+    "domain" (browser time inside a visit to that site) or "browser" (browser time no
+    visit covers). The tracker and lock/login screens are left out: they are time
+    away, not work. Adjacent segments of the same thing are joined.
+    """
+    sites = sorted(
+        (int(v["ts"]), int(v["ts"]) + int(v["duration_s"]), d)
+        for v in visits
+        if int(v["duration_s"] or 0) > 0 and (d := domain_of(v["url"] or ""))
+    )
+    starts = [s[0] for s in sites]
+    longest = max((e - b for b, e, _ in sites), default=0)
+    out: list[list] = []
+
+    def put(start: int, end: int, kind: str, name: str) -> None:
+        if end <= start:
+            return
+        if out and out[-1][2] == kind and out[-1][3] == name and start - out[-1][1] <= TIMELINE_JOIN_S:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end, kind, name])
+
+    for s in sorted(samples, key=lambda s: int(s["ts"])):
+        secs = int(s["duration_s"] or 0)
+        app = (s["app_name"] or "").strip() or "Unknown"
+        if secs <= 0 or any(x in app.lower() for x in NOT_EVIDENCE):
+            continue
+        start, end = int(s["ts"]), int(s["ts"]) + secs
+        if not (sites and is_browser(app)):
+            put(start, end, "app", app)
+            continue
+        cursor = start
+        for b, e, d in sites[bisect_left(starts, start - longest) : bisect_left(starts, end)]:
+            a, z = max(b, cursor), min(e, end)
+            if z <= a:
+                continue
+            put(cursor, a, "browser", app)
+            put(a, z, "domain", d)
+            cursor = z
+        put(cursor, end, "browser", app)
+    return out
+
+
+def longest_idle_s(states: list[dict]) -> int:
+    """The longest stretch of consecutive idle intervals, in seconds."""
+    best = run = 0
+    last_end = None
+    for s in sorted(states, key=lambda s: int(s["ts"])):
+        if s["state"] != "idle":
+            last_end = None
+            run = 0
+            continue
+        ts, secs = int(s["ts"]), int(s["duration_s"])
+        run = run + secs if last_end is not None and ts - last_end <= IDLE_JOIN_S else secs
+        last_end = ts + secs
+        best = max(best, run)
+    return best
 
 
 async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz: ZoneInfo) -> dict:
@@ -292,6 +429,8 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         ],
         "tasks": [{"title": t["title"], "status": t["status"], "seconds": int(t["seconds"] or 0)} for t in tasks],
         "evidence": build_evidence(samples, visits, tz),
+        "timeline": foreground_timeline(samples, visits),
+        "longest_idle_s": longest_idle_s(states),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }
 

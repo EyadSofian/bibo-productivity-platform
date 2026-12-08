@@ -40,7 +40,7 @@ CACHED_SHARE = 0.10
 # The monthly projection: employees × analyses per employee per day × working days.
 EMPLOYEES, RUNS_PER_DAY, WORK_DAYS = 60, 7, 22
 TOP_REF_TASKS = 3
-PROSE_FIELDS = ("summary", "role_fit", "highlights", "concerns", "match_reason")
+PROSE_FIELDS = ("summary", "role_fit", "highlights", "concerns", "match_reason", "behavior_insights")
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _ARABIC_LETTER = re.compile("[ء-يٱ-ۓۺ-ۿ]")
@@ -95,7 +95,8 @@ def prose(insight: dict) -> list[str]:
     out = []
     for f in PROSE_FIELDS:
         v = insight.get(f)
-        out += v if isinstance(v, list) else [v or ""]
+        for x in v if isinstance(v, list) else [v or ""]:
+            out += [x.get("title") or "", x.get("detail") or ""] if isinstance(x, dict) else [x]
     return [x for x in out if x]
 
 

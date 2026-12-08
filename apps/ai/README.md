@@ -17,7 +17,10 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
     neutral / non_work by `gpt-5.4-mini`, cached per job in `ai.activity_labels`.
     The tracker and lock screen are neutral by rule.
   - *score* (`scoring.py`, no model): focus, core share, idle %, 0–100 score with the
-    formula returned as `basis`.
+    formula returned as `basis`. Also `behavior` (`behavior.py`, ticket 161): focus
+    blocks, switches per hour, communication / production / non-work share, longest
+    idle, peak hour and a pattern by rules that follow the job's work rhythm, against
+    same-role peer medians and the person's own 14-day medians (from stored reports).
   - *write*: one `AI_ANALYSE_MODEL` call (`gpt-5.4-mini`, effort `medium`, ticket 160)
     gets the role skill matching the job (`skills.py`) and a compact context (evidence
     rows `[id, source, title, minutes]`, short items dropped unless AI-assistant or core,

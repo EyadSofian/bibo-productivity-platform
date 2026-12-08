@@ -344,6 +344,18 @@ const SITES: [string, string][] = [
   ["news.ycombinator.com", "Hacker News"],
 ];
 
+/**
+ * Pages with a page shot, at "HH:MM" on the demo day. The demo AI summary's
+ * evidence points at these URLs, so its "page screenshot" action has a shot.
+ */
+export const DEMO_PAGE_VISITS: Array<{ at: string; url: string; title: string; minutes: number }> = [
+  { at: "09:41", url: "https://github.com/northstar/web-app/pull/482", title: "Fix checkout race condition · Pull Request #482", minutes: 38 },
+  { at: "10:22", url: "https://linear.app/northstar/issue/ENG-311", title: "ENG-311 Payment retries on timeout", minutes: 17 },
+  { at: "11:05", url: "https://github.com/northstar/web-app/pull/479", title: "Arabic invoices · Pull Request #479", minutes: 26 },
+  { at: "14:12", url: "https://www.figma.com/file/k2Lx/Checkout-v3", title: "Checkout v3 – Figma", minutes: 21 },
+  { at: "16:30", url: "https://github.com/northstar/web-app/actions/runs/9921", title: "CI · build #9921 failed", minutes: 9 },
+];
+
 export function demoBrowser(employeeId: string): { visits: BrowserVisit[] } {
   const r = seeded(employeeId + ":web");
   const browsers = ["Chrome", "Arc"];
@@ -356,6 +368,18 @@ export function demoBrowser(employeeId: string): { visits: BrowserVisit[] } {
     browser: browsers[Math.floor(r() * browsers.length)],
     duration_s: Math.round((8 + r() * 60) * 60),
   }));
+  DEMO_PAGE_VISITS.forEach((page, i) => {
+    const [h, m] = page.at.split(":").map(Number);
+    visits.push({
+      ts: dayStart() + h * HOUR + m * 60,
+      url: page.url,
+      domain: new URL(page.url).hostname,
+      page_title: page.title,
+      browser: "Chrome",
+      duration_s: page.minutes * 60,
+      shot_id: `demo-${employeeId}-page-${i}`,
+    });
+  });
   return { visits };
 }
 

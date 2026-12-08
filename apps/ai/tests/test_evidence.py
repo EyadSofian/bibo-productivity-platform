@@ -72,7 +72,7 @@ def test_items_merge_by_kind_source_and_title_and_keep_first_last():
     assert len(ev) == 1
     e = ev[0]
     assert e == {"id": 1, "kind": "app", "source": "Figma", "title": "Logo for Nile Co - Figma", "path": None,
-                 "seconds": 900, "first": "09:00", "last": "11:05"}
+                 "seconds": 900, "first": "09:00", "last": "11:05", "url": None}
 
 
 def test_sites_come_from_visits_and_browser_windows_are_skipped():

@@ -24,6 +24,7 @@ import {
   demoSetDeviceArchived,
   demoUpdateMonitoringProfile,
   isDemo,
+  DEMO_PAGE_VISITS,
 } from "./demo";
 import type {
   AccountType,
@@ -517,29 +518,117 @@ export function sendRemoteAssistAction(sessionId: string, action: RemoteAssistAc
   });
 }
 
+/** Evidence for one of the demo day's shot pages. */
+const demoPage = (i: number, source: string, last: string) => {
+  const page = DEMO_PAGE_VISITS[i];
+  return { kind: "site" as const, source, title: page.title, minutes: page.minutes, first: page.at, last, url: page.url };
+};
+
 const DEMO_AI_SUMMARY: AiSummaryResponse["summaries"][number] = {
   day: new Date().toISOString().slice(0, 10),
   language: "ar",
   final: false,
   built_at: new Date().toISOString(),
   report: {
-    metrics: { score: 86, verdict: "good" },
+    metrics: { score: 84, verdict: "good" },
     analysis: {
-      summary: "تركّز اليوم أساسًا على متابعة العملاء على Chatwoot وWhatsApp، مع مراجعة سجلات Odoo وملفات التقارير على OneDrive.",
-      role_fit: "الشغل مناسب لدور قائد فريق التشغيل.",
-      highlights: ["متابعة مستمرة لقنوات الدعم طول اليوم", "تحديث ملفات التقارير التشغيلية"],
+      summary: "يوم شغل مركّز على مراجعة الكود وحل مشكلة الدفع في صفحة الـ checkout، مع متابعة الفريق على Slack في فترات قصيرة. بعد الضهر اتنقل لمراجعة تصميم Checkout v3 على Figma، وآخر اليوم تابع فشل بناء على GitHub Actions.",
+      role_fit: "الشغل مناسب لدور قائد فريق هندسي: مراجعة كود وتوجيه الفريق مع مساهمة مباشرة في الكود.",
+      highlights: ["فترات تركيز طويلة الصبح على الكود", "مراجعة طلبَي دمج مهمين في نفس اليوم"],
       concerns: ["فترة خمول طويلة بعد الضهر"],
     },
     work: {
       tasks: [
-        { title: "متابعة المحادثات التشغيلية على Chatwoot", detail: "الرد على العملاء ومتابعة الطلبات.", minutes: 139, first: "09:37", last: "18:59", relation: "core", confidence: "high", evidence: [] },
-        { title: "متابعة سجلات العملاء في Odoo", detail: "مراجعة سجلات العملاء والكورسات.", minutes: 19, first: "10:41", last: "19:02", relation: "core", confidence: "medium", evidence: [] },
-        { title: "مراجعة SCHEDULE REPORT 2026", detail: "تحديث جدول التقارير.", minutes: 14, first: "09:39", last: "18:56", relation: "supporting", confidence: "high", evidence: [] },
+        {
+          title: "إصلاح مشكلة التزامن في صفحة الدفع",
+          detail: "مراجعة وتعديل الكود في طلب الدمج #482 وتجربته محليًا.",
+          minutes: 142, first: "09:12", last: "12:40", relation: "core", confidence: "high",
+          evidence: [
+            { kind: "app", source: "VS Code", title: "checkout/session.ts — web-app", minutes: 74, first: "09:12", last: "12:40", url: null },
+            demoPage(0, "github.com", "10:58"),
+            demoPage(1, "linear.app", "10:44"),
+            { kind: "app", source: "Terminal", title: "npm test -- checkout", minutes: 12, first: "10:05", last: "12:31", url: null },
+          ],
+        },
+        {
+          title: "مراجعة طلبات دمج الفريق",
+          detail: "مراجعة دعم الفواتير بالعربي وكتابة تعليقات.",
+          minutes: 48, first: "11:05", last: "15:20", relation: "core", confidence: "high",
+          evidence: [
+            demoPage(2, "github.com", "11:41"),
+            { kind: "site", source: "github.com", title: "Pull requests · northstar/web-app", minutes: 14, first: "15:02", last: "15:20", url: "https://github.com/northstar/web-app/pulls" },
+          ],
+        },
+        {
+          title: "متابعة الفريق على Slack",
+          detail: "رد على أسئلة الفريق وتنسيق الإصدار.",
+          minutes: 46, first: "09:30", last: "17:45", relation: "supporting", confidence: "medium",
+          evidence: [
+            { kind: "app", source: "Slack", title: "#eng-checkout", minutes: 31, first: "09:30", last: "17:45", url: null },
+            { kind: "app", source: "Zoom", title: "Daily stand-up", minutes: 15, first: "10:00", last: "10:15", url: null },
+          ],
+        },
+        {
+          title: "مراجعة تصميم Checkout v3",
+          detail: "ملاحظات على تدفق الدفع الجديد مع فريق التصميم.",
+          minutes: 21, first: "14:12", last: "14:33", relation: "supporting", confidence: "high",
+          evidence: [demoPage(3, "figma.com", "14:33")],
+        },
+        {
+          title: "متابعة فشل البناء على CI",
+          detail: "تحليل سبب فشل البناء وإعادة تشغيله.",
+          minutes: 9, first: "16:30", last: "16:39", relation: "core", confidence: "medium",
+          evidence: [demoPage(4, "github.com", "16:39")],
+        },
+        {
+          title: "تصفح YouTube",
+          detail: "فيديوهات غير مرتبطة بالشغل وقت الغدا.",
+          minutes: 12, first: "13:10", last: "13:22", relation: "non_work", confidence: "medium",
+          evidence: [{ kind: "site", source: "youtube.com", title: "YouTube", minutes: 12, first: "13:10", last: "13:22", url: "https://youtube.com" }],
+        },
       ],
-      ai_assistant_use: [{ tool: "Gemini", topics: ["ترجمة رسالة ترحيب"] }],
-      expected_work: "متابعة طلبات العملاء والفريق، وتنسيق الفعاليات والحضور، ومتابعة التقارير التشغيلية.",
+      ai_assistant_use: [{ tool: "ChatGPT", topics: ["شرح رسالة خطأ في Postgres", "صياغة وصف طلب الدمج"] }],
+      expected_work: "قيادة الفريق الهندسي: مراجعة الكود، حل المشاكل الحرجة، وتنسيق الإصدارات مع المنتج والتصميم.",
       match: "matches",
-      match_reason: "الأدلة بتوضح شغل واضح على قنوات الدعم وOdoo والتقارير.",
+      match_reason: "أغلب الوقت راح في الكود ومراجعة طلبات الدمج ومتابعة الفريق، وده المتوقع من قائد فريق هندسي.",
+    },
+    hourly: [
+      { hour: 9, active_min: 48, idle_min: 6, top_app: "VS Code", top_site: "github.com" },
+      { hour: 10, active_min: 52, idle_min: 4, top_app: "VS Code", top_site: "linear.app" },
+      { hour: 11, active_min: 55, idle_min: 3, top_app: "VS Code", top_site: "github.com" },
+      { hour: 12, active_min: 41, idle_min: 9, top_app: "Terminal", top_site: "github.com" },
+      { hour: 13, active_min: 18, idle_min: 34, top_app: "Chrome", top_site: "youtube.com" },
+      { hour: 14, active_min: 44, idle_min: 8, top_app: "Figma", top_site: "figma.com" },
+      { hour: 15, active_min: 39, idle_min: 12, top_app: "Slack", top_site: "github.com" },
+      { hour: 16, active_min: 46, idle_min: 7, top_app: "VS Code", top_site: "github.com" },
+      { hour: 17, active_min: 27, idle_min: 11, top_app: "Slack", top_site: null },
+    ],
+    work_hours: { first_activity: "09:12", last_activity: "17:48", span_hours: 8.6, on_hours: 8.1, active_hours: 6.2, idle_hours: 1.6, idle_pct: 20 },
+    input: { keys: 18420, clicks: 3110, scrolls: 940, mouse_px: 1450000 },
+    behavior: {
+      pattern: "deep_focus",
+      metrics: {
+        start: "09:12", end: "17:48", active_min: 370, idle_pct: 20, focus_blocks: 4, longest_focus_min: 74,
+        deep_work_min: 196, switches_per_hour: 11, communication_pct: 18, production_pct: 66, non_work_pct: 4,
+        longest_idle_min: 34, peak_hour: 11,
+      },
+      role_norm: {
+        skill: "Engineering Lead", peers: 6,
+        start: "09:30", end: "18:00", active_min: 340, idle_pct: 18, focus_blocks: 3, longest_focus_min: 52,
+        deep_work_min: 150, switches_per_hour: 16, communication_pct: 27, production_pct: 58, non_work_pct: 6,
+        longest_idle_min: 25, peak_hour: 11,
+      },
+      baseline: {
+        days: 14,
+        start: "09:05", end: "17:40", active_min: 360, idle_pct: 15, focus_blocks: 4, longest_focus_min: 70,
+        deep_work_min: 180, switches_per_hour: 12, communication_pct: 20, production_pct: 64, non_work_pct: 5,
+        longest_idle_min: 22, peak_hour: 10,
+      },
+      insights: [
+        { kind: "strength", title: "تركيز أطول من متوسط الوظيفة", detail: "أطول فترة تركيز كانت ساعة و14 دقيقة الصبح على صفحة الدفع، أكتر من متوسط قادة الفرق بحوالي 40%." },
+        { kind: "watch", title: "خمول أطول من المعتاد بعد الضهر", detail: "34 دقيقة خمول متواصلة حوالي الساعة 1، والمعتاد عنده حوالي 22 دقيقة." },
+        { kind: "neutral", title: "تواصل أقل من باقي قادة الفرق", detail: "18% من الوقت على Slack وZoom مقابل 27% في المتوسط؛ ممكن يكون يوم تنفيذ مش يوم تنسيق." },
+      ],
     },
   },
 };

@@ -573,8 +573,6 @@
     "concerns": "Concerns",
     "aiTools": "AI tools used",
     "expected": "Expected for this role",
-    "more": "Show details",
-    "less": "Hide details",
     "match": {
       "matches": "Matches the role",
       "partly": "Partly matches the role",
@@ -586,6 +584,83 @@
       "supporting": "Supporting",
       "non_work": "Not work",
       "unclear": "Unclear"
+    },
+    "showAnalysis": "Show analysis",
+    "hideAnalysis": "Hide analysis",
+    "back": "Back",
+    "analysis": "Analysis",
+    "showTasks": "Tasks",
+    "tasksHint": "Open a task to see the apps and pages behind it.",
+    "pattern": {
+      "label": "Work pattern",
+      "deep_focus": "Deep focus",
+      "communicator": "Heavy communication",
+      "fragmented": "Split across tasks",
+      "steady": "Steady rhythm",
+      "light_day": "Light day",
+      "mixed": "Mixed"
+    },
+    "behavior": {
+      "title": "How the day was worked",
+      "legend": "Compared with the role's average and with their usual day",
+      "focus": "Focus",
+      "longestFocus": "Longest focus",
+      "deepWork": "Deep work",
+      "switching": "Switching",
+      "perHour": "{{value}}/h",
+      "switchesPerHour": "Switches per hour",
+      "mix": "Communication vs production",
+      "communication": "Communication",
+      "production": "Production",
+      "nonWork": "Not work",
+      "idle": "Idle",
+      "idleShare": "Idle share",
+      "longestIdle": "Longest idle",
+      "hours": "Working hours",
+      "start": "Start",
+      "end": "End"
+    },
+    "cmp": {
+      "role": {
+        "higher": "Above role",
+        "lower": "Below role",
+        "similar": "Like role",
+        "later": "Later than role",
+        "earlier": "Earlier than role"
+      },
+      "usual": {
+        "higher": "Above usual",
+        "lower": "Below usual",
+        "similar": "As usual",
+        "later": "Later than usual",
+        "earlier": "Earlier than usual"
+      },
+      "roleTip": "Average for the role: {{value}}",
+      "roleBasis": "{{skill}} · peers: {{count}}",
+      "usualTip": "Their usual: {{value}}",
+      "usualBasis": "days counted: {{count}}"
+    },
+    "insights": "What stands out",
+    "insightKind": {
+      "strength": "Strength",
+      "watch": "Worth watching",
+      "neutral": "Note"
+    },
+    "hourly": {
+      "title": "Hour by hour",
+      "active": "Active",
+      "idle": "Idle",
+      "tip": "{{hour}} · active {{active}} · idle {{idle}}",
+      "top": "Top: {{name}}"
+    },
+    "evidence": {
+      "title": "What it was based on",
+      "none": "No apps or pages were recorded for this task.",
+      "app": "App",
+      "site": "Website",
+      "pageShot": "Page screenshot",
+      "inVideo": "In video",
+      "activityLog": "Activity log"
     }
   }
 }

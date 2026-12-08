@@ -96,6 +96,30 @@ describe("TimelapsePlayer time index", () => {
     expect(screen.getByText(fmtClock(at(10, 40)))).toBeTruthy();
   });
 
+  it("seeks to a requested clock time once the video is loaded, and again on a new request", async () => {
+    vi.mocked(api.reportTimelapses).mockResolvedValue({
+      enabled: true,
+      time_zone: "",
+      timelapses: [video({ timeline: [{ t_ms: 0, ts: at(9, 12) }, { t_ms: 1000, ts: at(10, 5) }, { t_ms: 2000, ts: at(10, 40) }] })],
+    });
+    const props = { employeeId: "e1", from: DAY, to: DAY + 86400, today: false };
+    const { container, rerender } = render(<TimelapsePlayer {...props} videoAt={{ ts: at(10, 30), n: 1 }} />);
+    await vi.waitFor(() => expect(container.querySelector("video")).toBeTruthy());
+    const el = container.querySelector("video")!;
+    expect(el.currentTime).toBe(0);
+    Object.defineProperty(el, "readyState", { configurable: true, get: () => 1 });
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(1); // 10:30 shows the 10:05 screenshot
+    expect(screen.getByText(fmtClock(at(10, 5)))).toBeTruthy();
+
+    el.currentTime = 0;
+    fireEvent.timeUpdate(el);
+    rerender(<TimelapsePlayer {...props} videoAt={{ ts: at(10, 30), n: 2 }} />);
+    expect(el.currentTime).toBe(1); // the same time asked again seeks again
+    rerender(<TimelapsePlayer {...props} videoAt={{ ts: at(11, 0), n: 2 }} />);
+    expect(el.currentTime).toBe(2);
+  });
+
   it("adds nothing for videos without an index", async () => {
     vi.mocked(api.reportTimelapses).mockResolvedValue({ enabled: true, time_zone: "", timelapses: [video({ timeline: null })] });
     const { container } = showVideo();

@@ -11,11 +11,15 @@ vi.mock("../api/endpoints", () => ({
   reportKeystrokes: vi.fn(),
   reportStates: vi.fn(),
   reportAiSummary: vi.fn(),
+  reportTimelapses: vi.fn(),
+  rebuildTimelapse: vi.fn(),
+  reportScreenshots: vi.fn(),
 }));
 vi.mock("../api/media", () => ({ listEmployeeRecordings: vi.fn(), mintPlaybackToken: vi.fn() }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
   fetchImageObjectUrl: vi.fn(),
+  fetchTimelapseObjectUrl: vi.fn(),
 }));
 
 import * as api from "../api/endpoints";
@@ -75,6 +79,8 @@ beforeEach(() => {
   vi.mocked(media.listEmployeeRecordings).mockResolvedValue({ recordings: [] });
   vi.mocked(api.reportAiSummary).mockResolvedValue({ summaries: [] });
   vi.mocked(client.fetchImageObjectUrl).mockResolvedValue("blob:page-shot");
+  vi.mocked(client.fetchTimelapseObjectUrl).mockResolvedValue("blob:video");
+  vi.mocked(api.reportTimelapses).mockResolvedValue({ timelapses: [], enabled: false, time_zone: "" });
   // jsdom has no object URLs; the image component revokes its URL on close.
   URL.revokeObjectURL = vi.fn();
 });
@@ -150,27 +156,70 @@ describe("EmployeeDay", () => {
     expect(document.documentElement.getAttribute("dir")).toBe("rtl");
   });
 
-  it("shows the AI summary of the day first, with the tasks it inferred", async () => {
-    vi.mocked(api.reportAiSummary).mockResolvedValue({
-      summaries: [{
-        day: "2026-12-08", language: "ar", final: true, built_at: "2026-12-08T20:00:00Z",
-        report: {
-          metrics: { score: 86, verdict: "good" },
-          analysis: { summary: "Followed up customers on Chatwoot all day.", role_fit: "", highlights: [], concerns: [] },
-          work: {
-            tasks: [{ title: "Chatwoot follow-up", detail: "", minutes: 139, first: "09:37", last: "18:59", relation: "core", confidence: "high", evidence: [] }],
-            ai_assistant_use: [], expected_work: "", match: "matches", match_reason: "",
-          },
-        },
-      }],
-    });
+  it("shows the AI summary of the day first, its tasks one layer down", async () => {
+    vi.mocked(api.reportAiSummary).mockResolvedValue(AI);
     open();
     expect(await screen.findByText("Followed up customers on Chatwoot all day.")).toBeTruthy();
-    expect(screen.getByText("Chatwoot follow-up")).toBeTruthy();
     expect(screen.getByText("Score 86/100")).toBeTruthy();
     expect(screen.getByText("Matches the role")).toBeTruthy();
+    expect(screen.queryByText("Chatwoot follow-up")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }));
+    expect(screen.getByText("Chatwoot follow-up")).toBeTruthy();
     const card = screen.getByRole("region", { name: "AI summary of the day" });
     const kpi = screen.getAllByText(/Worked/i)[0];
     expect(card.compareDocumentPosition(kpi) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("opens a task's evidence in the day video at its time, and in the activity log", async () => {
+    vi.mocked(api.reportAiSummary).mockResolvedValue(AI);
+    vi.mocked(api.reportTimelapses).mockResolvedValue({
+      enabled: true,
+      time_zone: "",
+      timelapses: [{
+        id: "tl-1", day: ISO_DAY, day_start: "", day_end: "", status: "ready", frame_count: 3,
+        first_shot_at: null, last_shot_at: null, duration_ms: 3000, byte_size: 1000, error: null,
+        built_at: new Date().toISOString(), updated_at: "",
+        timeline: [{ t_ms: 0, ts: at(9, 0) }, { t_ms: 1000, ts: at(10, 30) }, { t_ms: 2000, ts: at(10, 50) }],
+      }],
+    });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Show analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Chatwoot follow-up/ }));
+
+    // 10:41 → the last screenshot at or before it, 10:30, one second into the video.
+    fireEvent.click(screen.getByRole("button", { name: "In video: Conversations" }));
+    expect(screen.getByRole("tab", { name: "Video" }).getAttribute("aria-selected")).toBe("true");
+    await vi.waitFor(() => expect(document.querySelector("video")).toBeTruthy());
+    const video = document.querySelector("video")!;
+    expect(video.currentTime).toBe(0); // not before the video has loaded
+    Object.defineProperty(video, "readyState", { configurable: true, get: () => 1 });
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity log: Conversations" }));
+    expect(screen.getByRole("tab", { name: "Activity log" }).getAttribute("aria-selected")).toBe("true");
+  });
 });
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+const ISO_DAY = `${today.getFullYear()}-${p2(today.getMonth() + 1)}-${p2(today.getDate())}`;
+const at = (hh: number, mm = 0) => Math.floor(today.getTime() / 1000) + hh * 3600 + mm * 60;
+
+const AI = {
+  summaries: [{
+    day: ISO_DAY, language: "ar", final: true, built_at: "2026-12-08T20:00:00Z",
+    report: {
+      metrics: { score: 86, verdict: "good" },
+      analysis: { summary: "Followed up customers on Chatwoot all day.", role_fit: "", highlights: [], concerns: [] },
+      work: {
+        tasks: [{
+          title: "Chatwoot follow-up", detail: "", minutes: 139, first: "09:37", last: "18:59", relation: "core" as const, confidence: "high" as const,
+          evidence: [{ kind: "site" as const, source: "app.chatwoot.com", title: "Conversations", minutes: 90, first: "10:41", last: "18:59", url: "https://app.chatwoot.com/app/accounts/1/conversations" }],
+        }],
+        ai_assistant_use: [], expected_work: "", match: "matches" as const, match_reason: "",
+      },
+    },
+  }],
+};

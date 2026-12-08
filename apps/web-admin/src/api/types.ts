@@ -466,6 +466,22 @@ export interface OsStateReport {
 
 /* ---------- AI day summary (ticket 158) ---------- */
 
+/**
+ * One app or site the AI tied to a task. Older reports carry only source and
+ * title; the rest arrived with the layered card (up to 10, most minutes first).
+ */
+export interface AiEvidence {
+  kind?: "app" | "site";
+  source: string;
+  title: string;
+  minutes?: number;
+  /** "HH:MM", local to the business's day. */
+  first?: string | null;
+  last?: string | null;
+  /** The page's address for sites; matched to the day's page shots. */
+  url?: string | null;
+}
+
 export interface AiTask {
   title: string;
   detail: string;
@@ -474,7 +490,50 @@ export interface AiTask {
   last: string | null;
   relation: "core" | "supporting" | "non_work" | "unclear";
   confidence: "high" | "medium" | "low";
-  evidence: Array<{ source: string; title: string }>;
+  evidence: AiEvidence[];
+}
+
+export type AiBehaviorPattern = "deep_focus" | "communicator" | "fragmented" | "steady" | "light_day" | "mixed";
+
+/** How the day was worked, measured by the AI service from the raw activity. */
+export interface AiBehaviorMetrics {
+  /** "HH:MM" of the first and last activity. */
+  start: string | null;
+  end: string | null;
+  active_min: number;
+  idle_pct: number;
+  focus_blocks: number;
+  longest_focus_min: number;
+  deep_work_min: number;
+  switches_per_hour: number;
+  communication_pct: number;
+  production_pct: number;
+  non_work_pct: number;
+  longest_idle_min: number;
+  peak_hour: number | null;
+}
+
+export type AiBehaviorMetricKey = keyof AiBehaviorMetrics;
+
+/** A reference day: the same metrics as numbers (start/end may be "HH:MM"). */
+export type AiBehaviorReference = { [K in AiBehaviorMetricKey]?: number | string | null };
+
+export interface AiBehavior {
+  pattern: AiBehaviorPattern;
+  metrics: AiBehaviorMetrics;
+  /** The average of peers with the same skill/role. */
+  role_norm: (AiBehaviorReference & { skill?: string; peers?: number }) | null;
+  /** This employee's own usual day. */
+  baseline: (AiBehaviorReference & { days?: number }) | null;
+  insights: Array<{ kind: "strength" | "watch" | "neutral"; title: string; detail: string }>;
+}
+
+export interface AiHour {
+  hour: number;
+  active_min: number;
+  idle_min: number;
+  top_app?: string | null;
+  top_site?: string | null;
 }
 
 export interface AiDayReport {
@@ -487,6 +546,19 @@ export interface AiDayReport {
     match: "matches" | "partly" | "does_not_match" | "not_enough_data";
     match_reason: string;
   } | null;
+  hourly?: AiHour[] | null;
+  work_hours?: {
+    first_activity: string | null;
+    last_activity: string | null;
+    span_hours: number;
+    on_hours: number;
+    active_hours: number;
+    idle_hours: number;
+    idle_pct: number;
+  } | null;
+  input?: { keys: number; clicks: number; scrolls: number; mouse_px: number } | null;
+  /** Absent on reports built before the layered card. */
+  behavior?: AiBehavior | null;
 }
 
 export interface AiSummaryResponse {

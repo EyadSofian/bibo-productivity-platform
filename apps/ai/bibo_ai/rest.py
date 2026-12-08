@@ -10,6 +10,10 @@ cannot drift.
     GET /employees/{employee}/profile?language=ar|en&refresh=0|1
     GET /team/day?date=YYYY-MM-DD&department=
 
+The day answer carries `behavior` (how the day was worked for the role, against
+peers and the person's usual days; ticket 161) and `work.tasks[].evidence` with
+each item's kind, minutes, first/last and, for sites, the URL of its longest visit.
+
 `employee` is a user_id or a name (URL-encoded). Errors are JSON `{error}`:
 400 bad input, 401 no key, 404 no match, 409 several matches.
 An optional `user_message` query parameter is kept in the audit log.

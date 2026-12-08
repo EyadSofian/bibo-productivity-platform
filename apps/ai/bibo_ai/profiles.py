@@ -4,6 +4,7 @@ Built from `ai.daily_reports` only (final days, plus today when present), so it
 costs no tracking queries. Every number is computed here; the model is called
 once, to group the fortnight's inferred task titles into recurring themes, and
 it answers with references (day, index) that code turns into days and minutes.
+`behavior_baseline` is the medians of the fortnight's `behavior.metrics` (ticket 161).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from statistics import median
 
+from .behavior import MIN_DAYS, medians
 from .config import Settings
 from .db import Database
 from .directory import Directory
@@ -85,6 +87,7 @@ def summarise(person: dict, reports: list[tuple[date, dict]], today: date) -> di
             "focus_pct": _mean([m.get("focus_pct") for m in metrics], None),
             "score": _mean([m.get("score") for m in metrics], None),
         },
+        "behavior_baseline": behavior_baseline([r for _, r in reports]),
         "top_apps": _top([r for _, r in with_data], "apps", "name"),
         "top_sites": _top([r for _, r in with_data], "sites", "domain"),
         "trend": [
@@ -94,6 +97,13 @@ def summarise(person: dict, reports: list[tuple[date, dict]], today: date) -> di
             for m in [r["metrics"]]
         ],
     }
+
+
+def behavior_baseline(reports: list[dict]) -> dict | None:
+    """The medians of the days' behavior metrics (`behavior.METRIC_KEYS`) with the
+    number of days, or None under MIN_DAYS days with behavior."""
+    rows = [m for r in reports if isinstance(m := (r.get("behavior") or {}).get("metrics"), dict)]
+    return {"days": len(rows), **medians(rows)} if len(rows) >= MIN_DAYS else None
 
 
 def tasks_by_day(reports: list[tuple[date, dict]]) -> dict[str, list[dict]]:

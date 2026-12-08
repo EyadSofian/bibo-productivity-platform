@@ -8,9 +8,9 @@ from bibo_ai.graph import CONTEXT_EVIDENCE_MAX, build_context, context_evidence,
 from bibo_ai.llm import ANALYSE_SYSTEM, DayInsight, analyse_messages
 from bibo_ai.skills import SKILLS
 
-# The data block of a full day (80 evidence items) must stay under this many characters
-# (~1.2k tokens; it was ~14.8k characters before ticket 160).
-CONTEXT_BUDGET_CHARS = 5000
+# The data block of a full day (80 evidence items, with the behavior block) must stay under
+# this many characters (~1.5k tokens; ~14.8k before ticket 160, ~4.1k before ticket 161).
+CONTEXT_BUDGET_CHARS = 6000
 SYSTEM_BUDGET_CHARS = 4200  # ~1k tokens
 
 
@@ -19,8 +19,9 @@ def data_chars(context: dict) -> int:
 
 
 def test_a_full_day_context_stays_under_budget(day):
-    context, shown = build_context(day["person"], day["facts"], day["metrics"], day["labels"])
+    context, shown = build_context(day["person"], day["facts"], day["metrics"], day["labels"], behavior=day["behavior"])
     assert len(day["facts"]["evidence"]) == 80
+    assert {"vs_peers", "vs_usual"} <= set(context["behavior"])  # the largest behavior block
     assert data_chars(context) < CONTEXT_BUDGET_CHARS
     assert len(shown) <= CONTEXT_EVIDENCE_MAX
 
@@ -102,9 +103,10 @@ def test_the_system_prompt_is_short_and_states_the_hard_rules():
     assert steps == sorted(steps)
 
 
-def test_the_output_schema_is_unchanged():
+def test_the_output_schema_adds_only_behavior_insights():
     assert list(DayInsight.model_fields) == [
         "summary", "role_fit", "highlights", "concerns", "tasks", "ai_assistant_use", "expected_work", "match", "match_reason",
+        "behavior_insights",
     ]
 
 

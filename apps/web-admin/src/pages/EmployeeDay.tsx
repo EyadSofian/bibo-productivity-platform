@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -15,8 +15,9 @@ import { usePageHeader } from "../app/AppShell";
 import { useBusinesses } from "../app/useBusinesses";
 import { SessionPlayer, type SeekRequest } from "../components/SessionPlayer/SessionPlayer";
 import { ScreenshotsPanel, ShotImage } from "../components/ScreenshotsPanel";
-import { TimelapsePlayer } from "../components/TimelapsePlayer";
+import { TimelapsePlayer, type VideoAt } from "../components/TimelapsePlayer";
 import { AiSummaryCard } from "../components/AiSummaryCard";
+import { pageShotIndex } from "../lib/aiReport";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
 import { firstRecordedMoment, safeHref, uniqueVisits, workingWindow } from "../lib/dayModel";
@@ -75,6 +76,9 @@ export default function EmployeeDay() {
   const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "apps");
   const [seek, setSeek] = useState<SeekRequest | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  // A clock time the AI card asked the day video to show.
+  const [videoAt, setVideoAt] = useState<VideoAt | null>(null);
+  const detail = useRef<HTMLElement>(null);
 
   const setDay = (d: Date) => {
     const next = new URLSearchParams(params);
@@ -155,6 +159,12 @@ export default function EmployeeDay() {
   const gapInSpan = first && last ? Math.max(0, last - first - accounted) : 0;
 
   const loading = data.loading && !data.data;
+  const pageShots = useMemo(() => pageShotIndex(d.visits), [d.visits]);
+  // The AI card's evidence opens a tab below; bring it into view.
+  const showTab = (v: Tab) => {
+    selectTab(v);
+    detail.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div className="page">
@@ -219,7 +229,16 @@ export default function EmployeeDay() {
       <ErrorNote error={data.error} onRetry={data.reload} />
 
       {/* ---------- the AI's reading of the day, first (ticket 158) ---------- */}
-      <AiSummaryCard key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
+      <AiSummaryCard
+        key={`${id}:${range.start}`}
+        employeeId={id}
+        from={range.start}
+        to={range.end}
+        today={isToday}
+        pageShots={pageShots}
+        onWatchAt={(ts) => { setVideoAt({ ts, n: Date.now() }); showTab("video"); }}
+        onOpenLog={() => showTab("log")}
+      />
 
       {/* ---------- headline figures ---------- */}
       <div className="grid grid-kpi">
@@ -275,7 +294,7 @@ export default function EmployeeDay() {
       </Card>
 
       {/* ---------- detail ---------- */}
-      <section className="glass card">
+      <section className="glass card employee-detail" ref={detail}>
         <Tabs<Tab>
           value={tab}
           onChange={selectTab}
@@ -303,7 +322,7 @@ export default function EmployeeDay() {
           <ScreenshotsPanel key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
         ) : (
           <div className="video-panel">
-            <TimelapsePlayer key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} />
+            <TimelapsePlayer key={`${id}:${range.start}`} employeeId={id} from={range.start} to={range.end} today={isToday} videoAt={videoAt && videoAt.ts >= range.start && videoAt.ts < range.end ? videoAt : null} />
             {d.recordings.length > 0 || seek ? (
               <section className="video-sessions" aria-label={t("employee.sessionRecordings")}>
                 <h3 className="video-sessions-title">{t("employee.sessionRecordings")}</h3>

@@ -4,7 +4,7 @@ import { rebuildTimelapse, reportTimelapses } from "../api/endpoints";
 import { fetchTimelapseObjectUrl } from "../api/client";
 import type { Timelapse } from "../api/types";
 import { fmtBytes, fmtClock, fmtDuration } from "../lib/format";
-import { clockAtVideoTime, hourTicks } from "../lib/timelapseIndex";
+import { clockAtVideoTime, hourTicks, videoOffsetAt } from "../lib/timelapseIndex";
 import { useAsync } from "../lib/useAsync";
 import { ErrorNote, Segmented } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -22,12 +22,20 @@ function localDay(unix: number): string {
 const toUnix = (iso: string | null) => (iso ? Math.floor(Date.parse(iso) / 1000) : 0);
 
 /**
+ * A request to show a clock time of the day in the video. `n` makes a repeat
+ * of the same time a new request (the viewer may have moved on since).
+ */
+export type VideoAt = { ts: number; n?: number };
+
+/**
  * The day's screenshots as one video, built on the server (ADR 0006). Today's
  * video is refreshed by the server about every 30 minutes while new
  * screenshots arrive, so the panel polls while it is open.
  */
-export function TimelapsePlayer({ employeeId, from, to, today }: {
+export function TimelapsePlayer({ employeeId, from, to, today, videoAt = null }: {
   employeeId: string; from: number; to: number; today: boolean;
+  /** Seek to the screenshot taken at (or just before) this unix time once the video is loaded. */
+  videoAt?: VideoAt | null;
 }) {
   const { t } = useTranslation("app");
   const day = localDay(from);
@@ -67,7 +75,7 @@ export function TimelapsePlayer({ employeeId, from, to, today }: {
       </div>
       <ErrorNote error={list.error ?? rebuildError} onRetry={list.reload} />
       {item?.status === "ready" || (item?.built_at && item.status !== "failed") ? (
-        <ReadyVideo item={item} />
+        <ReadyVideo item={item} videoAt={videoAt} />
       ) : building ? (
         <div className="timelapse-empty"><span className="spinner" /> {t("timelapse.building")}</div>
       ) : item?.status === "failed" ? (
@@ -80,7 +88,7 @@ export function TimelapsePlayer({ employeeId, from, to, today }: {
   );
 }
 
-function ReadyVideo({ item }: { item: Timelapse }) {
+function ReadyVideo({ item, videoAt }: { item: Timelapse; videoAt: VideoAt | null }) {
   const { t } = useTranslation("app");
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -97,6 +105,31 @@ function ReadyVideo({ item }: { item: Timelapse }) {
     if (!video.current) return;
     video.current.currentTime = seconds;
     setVideoS(seconds);
+  };
+
+  // A clock time asked for from elsewhere on the page (the AI card's evidence).
+  // Held until the video has its metadata: seeking an empty element is lost.
+  const pendingSeek = useRef<number | null>(null);
+  const applyPendingSeek = () => {
+    const el = video.current;
+    if (!el || pendingSeek.current === null || el.readyState < 1) return;
+    const seconds = pendingSeek.current;
+    pendingSeek.current = null;
+    seekTo(seconds);
+  };
+  // Each request is honoured once, so the list's polling never drags the
+  // viewer back to it.
+  const handled = useRef<VideoAt | null>(null);
+  useEffect(() => {
+    if (videoAt && videoAt !== handled.current) {
+      handled.current = videoAt;
+      pendingSeek.current = videoOffsetAt(timeline, videoAt.ts);
+    }
+    applyPendingSeek();
+  }, [videoAt, url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onMetadata = () => {
+    applyPendingSeek();
+    if (timeline) onTime();
   };
 
   // Reload when the server rebuilt the day (built_at changes).
@@ -137,7 +170,7 @@ function ReadyVideo({ item }: { item: Timelapse }) {
             preload="auto"
             onTimeUpdate={timeline ? onTime : undefined}
             onSeeked={timeline ? onTime : undefined}
-            onLoadedMetadata={timeline ? onTime : undefined}
+            onLoadedMetadata={onMetadata}
           />
           {clock !== null ? (
             <span className="timelapse-clock num" title={t("timelapse.clock")}>

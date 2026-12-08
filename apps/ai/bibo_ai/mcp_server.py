@@ -122,7 +122,11 @@ def build(service: Service) -> MCPServer:
             "activity, a 0-100 score with its basis, and a written assessment. Also the TASKS the person worked on, inferred "
             "from window and page titles (each with minutes, first/last time, relation to the job, confidence and the evidence "
             "titles it rests on), which AI assistants they used and for what topics, what their job is expected to work on, "
-            "and whether the day's work matches it (`work`). `evidence` lists the main windows and pages. date: YYYY-MM-DD, empty for today."
+            "and whether the day's work matches it (`work`). `evidence` lists the main windows and pages. `behavior` analyses how "
+            "the day was worked for this role: start/end, focus blocks and deep work, app/site switching per hour, communication "
+            "vs production vs non-work share, longest idle, peak hour, a pattern (deep_focus, communicator, fragmented, steady, "
+            "light_day, mixed), the medians of peers in the same role and of the person's own last 14 days, and short "
+            "role-aware insights (behavior, not character; idle is not proof of slacking). date: YYYY-MM-DD, empty for today."
         )
     )
     @audited
@@ -133,7 +137,8 @@ def build(service: Service) -> MCPServer:
         description=(
             "An employee's profile over the last 14 days: who they are, their typical start and end time, average active "
             "hours, idle %, focus % and score, the apps and websites they use most, the recurring kinds of work they do "
-            "(themes with days and minutes), and the score of each of the last 7 days. Rebuilt daily; refresh=true rebuilds now."
+            "(themes with days and minutes), their usual work behavior (`behavior_baseline`: medians of focus, switching, "
+            "communication share and more), and the score of each of the last 7 days. Rebuilt daily; refresh=true rebuilds now."
         )
     )
     @audited

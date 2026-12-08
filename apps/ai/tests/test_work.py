@@ -21,7 +21,7 @@ def test_minutes_and_times_come_from_the_cited_items():
     t = w["tasks"][0]
     assert t["minutes"] == 70
     assert (t["first"], t["last"]) == ("08:50", "12:00")
-    assert t["evidence"] == [{"source": "Figma", "title": "Nile Co poster"}, {"source": "behance.net", "title": "Poster ideas"}]
+    assert [(e["source"], e["title"]) for e in t["evidence"]] == [("Figma", "Nile Co poster"), ("behance.net", "Poster ideas")]
 
 
 def test_invalid_ids_are_dropped_and_empty_tasks_removed():

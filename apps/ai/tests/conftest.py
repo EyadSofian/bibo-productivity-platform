@@ -7,9 +7,17 @@ is filled to the evidence cap (80) with the short items such days really have.
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import pytest
 
+from bibo_ai import behavior
 from bibo_ai.scoring import compute
+from bibo_ai.skills import skill_for
+
+TZ = ZoneInfo("Africa/Cairo")
+DAY = date(2026, 12, 8)
 
 PERSON = {
     "user_id": "u1", "name": "N", "name_ar": "", "job": "Operation Team Leader", "department": "Operation Department",
@@ -94,6 +102,49 @@ LABELS = {
 }
 
 
+# One working cycle of the operation lead: (kind, name, seconds), repeated through the day
+# with a short idle gap after each cycle and a lunch break.
+CYCLE = [
+    ("domain", "chat.engosoft.com", 420), ("domain", "web.whatsapp.com", 90), ("domain", "chat.engosoft.com", 300),
+    ("domain", "engosoft.com", 120), ("domain", "engosoft-pbx.ras.yeastar.com", 180), ("domain", "chat.engosoft.com", 240),
+    ("domain", "onedrive.live.com", 150), ("app", "Zoho Mail - Desktop", 60), ("domain", "engosoft.com", 90),
+    ("app", "Windows Explorer", 20), ("app", "Microsoft Excel", 200), ("domain", "chat.engosoft.com", 2),
+    ("domain", "gemini.google.com", 45), ("browser", "Microsoft Edge", 15),
+]
+
+
+def realistic_timeline() -> list[list]:
+    t = int(datetime(2026, 12, 8, 9, 20, tzinfo=TZ).timestamp())
+    lunch = int(datetime(2026, 12, 8, 13, 30, tzinfo=TZ).timestamp())
+    end = int(datetime(2026, 12, 8, 19, 7, tzinfo=TZ).timestamp())
+    out = []
+    while t < end:
+        for kind, name, secs in CYCLE:
+            out.append([t, t + secs, kind, name])
+            t += secs
+        t += 240  # idle: no foreground time is recorded
+        if lunch <= t < lunch + 3600:
+            t += 2700
+    return out
+
+
+def peer_history(n_peers: int = 4, days: int = 10) -> list[dict]:
+    """Stored behavior metrics of other operation staff and of the person, before DAY."""
+    rows = []
+    emp = {"job": "Operation Specialist", "department": "Operation Department", "department_path": "Board / CEO / Operation Department"}
+    for d in range(1, days + 1):
+        for p in range(n_peers):
+            m = {"start": "09:%02d" % (10 + p * 5), "end": "17:30", "active_min": 300 + 10 * p, "idle_pct": 30 + p,
+                 "focus_blocks": 0, "longest_focus_min": 8, "deep_work_min": 0, "switches_per_hour": 70.0 + p,
+                 "communication_pct": 60 + p, "production_pct": 30, "non_work_pct": 3, "longest_idle_min": 25, "peak_hour": 11}
+            rows.append({"user_id": f"peer{p}", "day": DAY - timedelta(days=d), "employee": emp, "metrics": m})
+        rows.append({"user_id": "u1", "day": DAY - timedelta(days=d), "employee": emp,
+                     "metrics": {"start": "09:30", "end": "18:30", "active_min": 280, "idle_pct": 40, "focus_blocks": 0,
+                                 "longest_focus_min": 6, "deep_work_min": 0, "switches_per_hour": 60.0, "communication_pct": 55,
+                                 "production_pct": 35, "non_work_pct": 2, "longest_idle_min": 30, "peak_hour": 12}})
+    return rows
+
+
 def realistic_facts() -> dict:
     evidence = realistic_evidence()
     domains: dict[str, int] = {}
@@ -115,6 +166,8 @@ def realistic_facts() -> dict:
         "hourly": hourly,
         "tasks": [],
         "evidence": evidence,
+        "timeline": realistic_timeline(),
+        "longest_idle_s": 2700,
     }
 
 
@@ -122,4 +175,6 @@ def realistic_facts() -> dict:
 def day():
     facts = realistic_facts()
     metrics = compute(facts, LABELS, 6, "ar")
-    return {"person": dict(PERSON), "facts": facts, "labels": dict(LABELS), "metrics": metrics}
+    skill = skill_for(PERSON["job"], PERSON["department"], PERSON["department_path"])
+    beh = behavior.build(facts, LABELS, skill, "u1", peer_history(), TZ)
+    return {"person": dict(PERSON), "facts": facts, "labels": dict(LABELS), "metrics": metrics, "behavior": beh}

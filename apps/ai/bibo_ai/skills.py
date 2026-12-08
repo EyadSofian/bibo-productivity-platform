@@ -7,7 +7,10 @@ departments actually use (top apps and sites per Odoo department) and kept
 compact: it is sent with every analysis call, so every token costs money.
 
 Only the one matching skill is sent (`skill_for` → `Skill.render`). The text is
-ours, not employee data, so it travels outside the data block.
+ours, not employee data, so it travels outside the data block. Each skill also has
+a work rhythm (reactive / maker / mixed; ticket 161) that sets the behavior
+thresholds and is stated in the role guide, and may take tools out of the
+communication list (`not_communication`).
 """
 
 from __future__ import annotations
@@ -25,6 +28,15 @@ COMPANY_SYSTEMS = (
 )
 
 
+# How a job's day is normally worked (`behavior.py` reads it; the model gets the line).
+RHYTHMS = {
+    "reactive": "Work rhythm: reactive. Frequent switching, much communication and idle during calls are normal; "
+    "long unbroken blocks are not expected.",
+    "maker": "Work rhythm: maker. Long unbroken blocks in the job's own tools matter; heavy switching or chat cuts into the work.",
+    "mixed": "Work rhythm: mixed. Some focused blocks and some communication are both normal.",
+}
+
+
 @dataclass(frozen=True)
 class Skill:
     key: str
@@ -35,6 +47,11 @@ class Skill:
     not_a_concern: str
     red_flags: str
     task_naming: str
+    # "reactive" | "maker" | "mixed": sets the behavior thresholds (`behavior.THRESHOLDS`).
+    rhythm: str = "mixed"
+    # Communication tools (`behavior.COMMUNICATION`) that are this job's production work,
+    # matched like them (lower-case substrings of the app or site name).
+    not_communication: tuple[str, ...] = ()
 
     def render(self) -> str:
         return "\n".join(
@@ -51,8 +68,8 @@ class Skill:
 
 
 def role_guide(skill: Skill) -> str:
-    """What the model gets: the company's systems and the one matching skill."""
-    return COMPANY_SYSTEMS + "\n" + skill.render()
+    """What the model gets: the company's systems, the one matching skill and its work rhythm."""
+    return COMPANY_SYSTEMS + "\n" + skill.render() + "\n" + RHYTHMS[skill.rhythm]
 
 
 _ENTERTAINMENT = "films/series streaming, games, shopping, sports, personal social feeds"
@@ -69,6 +86,7 @@ SKILLS: dict[str, Skill] = {
             "WhatsApp/Telegram Web, many short Odoo records, idle during calls",
             _ENTERTAINMENT,
             "by customer, course or channel: \"متابعة العملاء المحتملين على Odoo\", \"عروض أسعار كورس PMP\"",
+            rhythm="reactive",
         ),
         Skill(
             "operation", "Operation (training ops, customer support)",
@@ -79,6 +97,7 @@ SKILLS: dict[str, Skill] = {
             "WhatsApp Web, PBX, idle during calls and live sessions, many short Odoo records",
             _ENTERTAINMENT,
             "\"متابعة حضور الفعاليات في Odoo\", \"الرد على محادثات العملاء على Chatwoot\"",
+            rhythm="reactive",
         ),
         Skill(
             "lms", "LMS / e-learning (instructional design, course building)",
@@ -89,6 +108,7 @@ SKILLS: dict[str, Skill] = {
             "heavy AI-assistant use for content, YouTube or video players for lessons",
             _ENTERTAINMENT,
             "by course or module: \"بناء كورس PMP على المنصة\", \"إعداد عرض محاضرة Revit\"",
+            rhythm="maker",
         ),
         Skill(
             "instructor", "Instructor / trainer (engineering software, BIM, PMP, office, languages)",
@@ -99,6 +119,7 @@ SKILLS: dict[str, Skill] = {
             "long idle during live sessions or calls, subject tutorials on YouTube, evening work",
             "entertainment unrelated to the subject, games, shopping",
             "\"شرح جلسة Revit Structure على Zoom\", \"تحضير محاضرة Primavera P6\"",
+            rhythm="mixed",
         ),
         Skill(
             "social_media", "Social media (manager, moderator)",
@@ -109,6 +130,8 @@ SKILLS: dict[str, Skill] = {
             "Facebook, Instagram, TikTok, LinkedIn, YouTube (the job itself), WhatsApp",
             "films/series streaming, games, shopping, sports",
             "\"الرد على تعليقات ورسائل الصفحة\", \"جدولة منشورات كورس PMP\"",
+            rhythm="reactive",
+            not_communication=("chat.engosoft.com", "chatwoot", "messenger"),
         ),
         Skill(
             "media_buying", "Media buying (paid ads)",
@@ -118,6 +141,7 @@ SKILLS: dict[str, Skill] = {
             "Facebook/Instagram/TikTok/YouTube to preview ads, Ad Library, competitors' sites",
             _ENTERTAINMENT,
             "\"تحسين حملات Meta لكورس PMP\", \"إعداد تتبع التحويلات\", \"تقرير أداء الإعلانات\"",
+            rhythm="mixed",
         ),
         Skill(
             "marketing", "Marketing (strategy, performance, content)",
@@ -127,6 +151,7 @@ SKILLS: dict[str, Skill] = {
             "social media, competitors' sites, marketing videos",
             _ENTERTAINMENT,
             "\"خطة حملة إطلاق كورس…\", \"مراجعة أداء الحملات\"",
+            rhythm="mixed",
         ),
         Skill(
             "graphic_design", "Graphic design",
@@ -137,6 +162,7 @@ SKILLS: dict[str, Skill] = {
             "Pinterest, Behance, Freepik, design tutorials on YouTube, WhatsApp",
             "films/series streaming, games, shopping, sports",
             "by deliverable and campaign: \"تصميم بوستر كورس PMP\", \"تصميمات سوشيال لحملة…\"",
+            rhythm="maker",
         ),
         Skill(
             "video_editing", "Video editing",
@@ -146,6 +172,7 @@ SKILLS: dict[str, Skill] = {
             "YouTube, idle while rendering or exporting, stock sites",
             "films/series, games, shopping",
             "\"مونتاج إعلان كورس Revit\", \"تصدير ورفع محاضرات… على المنصة\"",
+            rhythm="maker",
         ),
         Skill(
             "hr", "HR (recruitment, HR admin)",
@@ -156,6 +183,7 @@ SKILLS: dict[str, Skill] = {
             "LinkedIn, WhatsApp, many short profile views, idle during calls or interviews",
             _ENTERTAINMENT,
             "\"فرز مرشحين لوظيفة Telesales على LinkedIn\", \"مراجعة الحضور والانصراف في Odoo\"",
+            rhythm="mixed",
         ),
         Skill(
             "finance", "Finance & accounting",
@@ -167,6 +195,7 @@ SKILLS: dict[str, Skill] = {
             "bank and payment portals, Calculator, WhatsApp",
             "entertainment, games, shopping, personal trading or crypto",
             "\"تسوية مدفوعات Kashier مع البنك\", \"قيود يومية في Odoo\", \"تقرير التحصيلات\"",
+            rhythm="mixed",
         ),
         Skill(
             "quality", "Quality (call and service quality)",
@@ -177,6 +206,7 @@ SKILLS: dict[str, Skill] = {
             "long listening to calls with little typing, WhatsApp",
             _ENTERTAINMENT,
             "\"مراجعة جودة مكالمات المبيعات\", \"تقييم محادثات Chatwoot\", \"تقرير الجودة\"",
+            rhythm="mixed",
         ),
         Skill(
             "it", "IT (help desk, system admin)",
@@ -187,6 +217,7 @@ SKILLS: dict[str, Skill] = {
             "IP-address pages, AI assistants, hardware shopping, idle during on-site support",
             "entertainment, games, personal shopping",
             "\"دعم فني للمستخدمين عن بعد\", \"إعداد جدار الحماية\", \"متابعة كاميرات المراقبة\"",
+            rhythm="reactive",
         ),
         Skill(
             "developer", "Software developer",
@@ -197,6 +228,7 @@ SKILLS: dict[str, Skill] = {
             "AI assistants, Stack Overflow, tech tutorials on YouTube, localhost",
             "entertainment, games, shopping",
             "\"تطوير صفحة … في مشروع X\", \"إصلاح خطأ في …\", \"نشر تحديث على Railway\"",
+            rhythm="maker",
         ),
         Skill(
             "administration", "Administration / management",
@@ -206,6 +238,7 @@ SKILLS: dict[str, Skill] = {
             "long idle (meetings, calls), WhatsApp, brief news reading",
             _ENTERTAINMENT,
             "\"مراجعة تقارير الأداء\", \"مراسلات ومتابعة إدارية\", \"اجتماعات تنسيق\"",
+            rhythm="reactive",
         ),
         Skill(
             "general", "General (job not recognised)",
@@ -215,6 +248,7 @@ SKILLS: dict[str, Skill] = {
             "short personal glances; idle may be calls or meetings",
             _ENTERTAINMENT,
             "the work and its object: \"إعداد تقرير…\", \"متابعة عميل…\"",
+            rhythm="mixed",
         ),
     )
 }

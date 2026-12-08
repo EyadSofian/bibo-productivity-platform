@@ -12,6 +12,12 @@ infers the day's tasks from the evidence items); every number comes from
 The analysis call gets a compact context (`build_context`, ticket 160): the
 role skill matching the person's job, and only the evidence worth reading, so a
 small model can do it well and cheaply.
+
+Behavior (ticket 161, `behavior.py`): how the day was worked (focus blocks,
+switching, communication share, pattern) is computed in `score` from the
+foreground timeline and the labels, set against peers in the same role and the
+person's own previous days (medians of stored reports, read in `load`), and given
+to the same single model call in words; the model returns `behavior_insights`.
 """
 
 from __future__ import annotations
@@ -19,16 +25,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy
 
+from . import behavior as behavior_mod
 from .config import Settings
 from .db import Database
 from .directory import Directory
-from .facts import day_facts, is_browser
+from .facts import clean_prose, day_facts, is_browser
 from .llm import LLM
 from .names import normalize
 from .scoring import compute, units
@@ -37,7 +44,8 @@ from .skills import Skill, role_guide, skill_for
 log = logging.getLogger(__name__)
 CLASSIFY_BATCH = 40
 MAX_TASKS = 8
-TASK_EVIDENCE = 5
+TASK_EVIDENCE = 10
+MAX_BEHAVIOR_INSIGHTS = 4
 REPORT_EVIDENCE = 30
 # Evidence sent to the analysis model: items shorter than this are left out unless
 # they are an AI assistant or one of the job's core tools, and at most this many.
@@ -60,6 +68,8 @@ class DayState(TypedDict, total=False):
     facts: dict
     labels: dict
     metrics: dict
+    history: list
+    behavior: dict | None
     narrative: dict | None
     work: dict | None
     report: dict
@@ -115,13 +125,26 @@ class DayAnalysis:
     # ── nodes ──────────────────────────────────────────────────────────
 
     async def load(self, st: DayState) -> dict:
-        person, facts = await asyncio.gather(
+        person, facts, history = await asyncio.gather(
             self.dir.person(st["business_id"], st["user_id"]),
             day_facts(self.db, st["business_id"], st["user_id"], st["day"], self.s.timezone),
+            self._history(st["business_id"], st["day"], st["language"]),
         )
         if person is None:
             raise LookupError("employee not found in this business")
-        return {"person": person, "facts": facts}
+        return {"person": person, "facts": facts, "history": history}
+
+    async def _history(self, biz: str, day: date, language: str) -> list[dict]:
+        """Everyone's stored behavior metrics of the NORM_DAYS final days before `day`, one
+        row per person and day (the report's language preferred), for `behavior.norms`."""
+        return await self.db.fetch(
+            "SELECT DISTINCT ON (user_id, day) user_id::text AS user_id, day, report->'employee' AS employee, "
+            "report->'behavior'->'metrics' AS metrics FROM ai.daily_reports "
+            "WHERE business_id=%s AND day>=%s AND day<%s AND final "
+            "AND jsonb_typeof(report->'behavior'->'metrics')='object' "
+            "ORDER BY user_id, day, (language=%s) DESC",
+            biz, day - timedelta(days=behavior_mod.NORM_DAYS), day, language,
+        )
 
     async def label(self, st: DayState) -> dict:
         key = role_key(st["person"])
@@ -150,18 +173,31 @@ class DayAnalysis:
         return {(r["kind"], r["name"]): {"label": r["label"], "category": r["category"]} for r in rows}
 
     async def score(self, st: DayState) -> dict:
-        return {"metrics": compute(st["facts"], st["labels"], self.s.target_active_hours, st["language"])}
+        metrics = compute(st["facts"], st["labels"], self.s.target_active_hours, st["language"])
+        return {"metrics": metrics, "behavior": self._behavior(st, st["labels"], metrics)}
+
+    def _behavior(self, st: DayState, labels: dict, metrics: dict) -> dict | None:
+        """The day's behavior, or None when the day has too little data (as the score)."""
+        if metrics["verdict"] == "insufficient_data":
+            return None
+        p = st["person"]
+        skill = skill_for(p.get("job"), p.get("department"), p.get("department_path"))
+        return behavior_mod.build(st["facts"], labels, skill, st["user_id"], st.get("history") or [], self.s.timezone)
 
     def needs_text(self, st: DayState) -> str:
         wanted = st.get("with_text", True) and self.llm is not None
         return "write" if wanted and st["metrics"]["verdict"] != "insufficient_data" else "save"
 
     async def write(self, st: DayState) -> dict:
-        context, shown = build_context(st["person"], st["facts"], st["metrics"], st["labels"])
+        context, shown = build_context(st["person"], st["facts"], st["metrics"], st["labels"], behavior=st.get("behavior"))
         insight = (await self.llm.analyse_day(context, st["language"])).model_dump()  # type: ignore[union-attr]
-        narrative = {"summary": insight["summary"], "role_fit": insight["role_fit"],
-                     "highlights": insight["highlights"][:3], "concerns": insight["concerns"][:3]}
-        return {"narrative": narrative, "work": finish_work(insight, shown)}
+        narrative = {"summary": clean_prose(insight["summary"]), "role_fit": clean_prose(insight["role_fit"]),
+                     "highlights": [clean_prose(x) for x in insight["highlights"][:3]],
+                     "concerns": [clean_prose(x) for x in insight["concerns"][:3]]}
+        out: dict = {"narrative": narrative, "work": finish_work(insight, shown)}
+        if st.get("behavior"):
+            out["behavior"] = {**st["behavior"], "insights": behavior_insights(insight)}
+        return out
 
     async def prepare(self, business_id: str, user_id: str, day: date, language: str) -> dict:
         """Read-only: the analysis context of a day as `write` would build it, from the
@@ -172,9 +208,10 @@ class DayAnalysis:
         metrics = compute(st["facts"], labels, self.s.target_active_hours, language)
         p = st["person"]
         skill = skill_for(p.get("job"), p.get("department"), p.get("department_path"))
-        context, shown = build_context(p, st["facts"], metrics, labels, skill)
+        behavior = self._behavior(st, labels, metrics)
+        context, shown = build_context(p, st["facts"], metrics, labels, skill, behavior)
         return {"person": p, "facts": st["facts"], "labels": labels, "metrics": metrics, "skill": skill.key,
-                "context": context, "shown": shown}
+                "behavior": behavior, "context": context, "shown": shown}
 
     async def save(self, st: DayState) -> dict:
         p, f, m = st["person"], st["facts"], st["metrics"]
@@ -194,13 +231,15 @@ class DayAnalysis:
             },
             "analysis": st.get("narrative"),
             "work": st.get("work"),
+            "behavior": st.get("behavior"),
             "apps": [{"name": a["name"], "minutes": round(a["seconds"] / 60), "label": st["labels"].get(("app", a["name"]), {}).get("label", "browser" if a["browser"] else None)} for a in f["apps"][:12]],
             "sites": [{"domain": d["domain"], "minutes": round(d["seconds"] / 60), "label": st["labels"].get(("domain", d["domain"]), {}).get("label")} for d in f["domains"][:12]],
             "hourly": [{"hour": h["hour"], "active_min": round(h["active_s"] / 60), "idle_min": round(h["idle_s"] / 60), "top_app": h["top_app"], "top_site": h["top_domain"]} for h in f["hourly"]],
             "input": f["input"],
             "tasks": f["tasks"],
             "evidence": [
-                {"source": e["source"], "title": e["title"], "minutes": round(e["seconds"] / 60), "first": e["first"], "last": e["last"]}
+                {"source": e["source"], "title": e["title"], "minutes": round(e["seconds"] / 60), "first": e["first"], "last": e["last"],
+                 "kind": e["kind"], "url": e.get("url") if e["kind"] == "site" else None}
                 for e in f["evidence"][:REPORT_EVIDENCE]
             ],
             "data_received_at": f["data_received_at"],
@@ -229,13 +268,39 @@ def claim_items(tasks: list[dict], by_id: dict[int, dict]) -> list[tuple[dict, l
     return out
 
 
+def evidence_item(e: dict) -> dict:
+    """One evidence item as a report shows it under a task. `url` (site items only) is
+    the URL of the item's longest visit, as stored, to match page screenshots."""
+    return {
+        "kind": e["kind"],
+        "source": e["source"],
+        "title": e["title"],
+        "minutes": round(e["seconds"] / 60),
+        "first": e.get("first") or None,
+        "last": e.get("last") or None,
+        "url": e.get("url") if e["kind"] == "site" else None,
+    }
+
+
+def behavior_insights(insight: dict) -> list[dict]:
+    """The model's behavior readings, cleaned, at most MAX_BEHAVIOR_INSIGHTS."""
+    out = []
+    for b in insight.get("behavior_insights") or []:
+        title, detail = clean_prose(b.get("title")), clean_prose(b.get("detail"))
+        if title or detail:
+            out.append({"kind": b.get("kind") if b.get("kind") in ("strength", "watch", "neutral") else "neutral",
+                        "title": title, "detail": detail})
+    return out[:MAX_BEHAVIOR_INSIGHTS]
+
+
 def finish_work(insight: dict, evidence: list[dict]) -> dict:
     """The model's reading of the day, with every number computed here.
 
     `evidence` is what the model was shown. A task keeps only the evidence ids
     that exist and that no earlier task has claimed (an item is counted once); a
     task left without items is dropped. Minutes, first and last come from the
-    cited items, never from the model.
+    cited items, never from the model. Titles and details are cleaned of raw file
+    names, URL-encoded text and redaction placeholders (`facts.clean_prose`).
     """
     by_id = {e["id"]: e for e in evidence}
     tasks = []
@@ -243,14 +308,14 @@ def finish_work(insight: dict, evidence: list[dict]) -> dict:
         items = sorted((by_id[i] for i in ids), key=lambda e: -e["seconds"])
         tasks.append(
             {
-                "title": t["title"].strip(),
-                "detail": t["detail"].strip(),
+                "title": clean_prose(t["title"]) or t["title"].strip(),
+                "detail": clean_prose(t["detail"]),
                 "minutes": round(sum(e["seconds"] for e in items) / 60),
                 "first": min(e["first"] for e in items),
                 "last": max(e["last"] for e in items),
                 "relation": t["relation"],
                 "confidence": t["confidence"],
-                "evidence": [{"source": e["source"], "title": e["title"]} for e in items[:TASK_EVIDENCE]],
+                "evidence": [evidence_item(e) for e in items[:TASK_EVIDENCE]],
             }
         )
     tasks.sort(key=lambda t: -t["minutes"])
@@ -305,11 +370,14 @@ def _department(person: dict) -> str:
     return " / ".join(path[-2:]) if path else (person.get("department") or "unknown")
 
 
-def build_context(person: dict, facts: dict, metrics: dict, labels: dict, skill: Skill | None = None) -> tuple[dict, list[dict]]:
+def build_context(
+    person: dict, facts: dict, metrics: dict, labels: dict, skill: Skill | None = None, behavior: dict | None = None
+) -> tuple[dict, list[dict]]:
     """The analysis call's input, and the evidence items it shows (for `finish_work`).
 
-    `role_guide` is our own text (the company's systems and the job's skill); the
-    rest is measured data. Evidence rows are [id, source, title, minutes].
+    `role_guide` is our own text (the company's systems, the job's skill and its work
+    rhythm); the rest is measured data. Evidence rows are [id, source, title, minutes].
+    `behavior` (the day's, from `behavior.build`) is sent in words only.
     """
     m = metrics
     skill = skill or skill_for(person.get("job"), person.get("department"), person.get("department_path"))
@@ -333,6 +401,8 @@ def build_context(person: dict, facts: dict, metrics: dict, labels: dict, skill:
         "logged_tasks": [t["title"] for t in facts["tasks"]],
         "evidence": [[e["id"], e["source"], e["title"], max(1, round(e["seconds"] / 60))] for e in shown],
     }
+    if words := behavior_mod.context(behavior, skill):
+        context["behavior"] = words
     return context, shown
 
 

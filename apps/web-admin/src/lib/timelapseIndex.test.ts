@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockAtVideoTime, hourTicks } from "./timelapseIndex";
+import { clockAtVideoTime, hourTicks, videoOffsetAt } from "./timelapseIndex";
 
 /** Unix seconds for today at hh:mm in the viewer's zone. */
 function at(hh: number, mm = 0): number {
@@ -51,5 +51,21 @@ describe("hourTicks", () => {
     expect(hourTicks(null)).toEqual([]);
     expect(hourTicks(undefined)).toEqual([]);
     expect(hourTicks([])).toEqual([]);
+  });
+});
+
+describe("videoOffsetAt", () => {
+  it("is the slide of the last screenshot taken at or before the time", () => {
+    expect(videoOffsetAt(TIMELINE, at(9, 12))).toBe(0);
+    expect(videoOffsetAt(TIMELINE, at(9, 39))).toBe(0);
+    expect(videoOffsetAt(TIMELINE, at(10, 5))).toBe(2);
+    expect(videoOffsetAt(TIMELINE, at(12, 0))).toBe(3); // the gap holds the last frame before it
+    expect(videoOffsetAt(TIMELINE, at(18, 0))).toBe(4);
+  });
+
+  it("starts at the first slide before the day's first screenshot, and is null without an index", () => {
+    expect(videoOffsetAt(TIMELINE, at(7, 0))).toBe(0);
+    expect(videoOffsetAt(null, at(10, 0))).toBeNull();
+    expect(videoOffsetAt([], at(10, 0))).toBeNull();
   });
 });

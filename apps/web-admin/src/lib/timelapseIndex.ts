@@ -64,3 +64,25 @@ export function hourTicks(timeline: readonly TimelapseIndexEntry[] | null | unde
   }
   return ticks;
 }
+
+/**
+ * Video offset, in seconds, of the screenshot on screen at clock time `ts`:
+ * the last entry taken at or before it (the first entry when `ts` is before
+ * the day's first screenshot). Null without an index.
+ */
+export function videoOffsetAt(timeline: readonly TimelapseIndexEntry[] | null | undefined, ts: number): number | null {
+  if (!timeline || timeline.length === 0 || !Number.isFinite(ts)) return null;
+  let lo = 0;
+  let hi = timeline.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (timeline[mid].ts <= ts) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return timeline[Math.max(0, found)].t_ms / 1000;
+}
