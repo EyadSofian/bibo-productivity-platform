@@ -1,6 +1,6 @@
 [package]
 name = "ctracking"
-version = "1.6.10"
+version = "1.6.11"
 description = "Transparent employee time and activity tracker"
 authors = ["BiBoTracking"]
 edition = "2021"
@@ -52,6 +52,10 @@ sysinfo = { version = "0.39.6", default-features = false, features = ["system", 
 # macOS-only: CoreFoundation bindings used by the permission/event-tap backend.
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
+# Login-item supervisor and App Nap opt-out (ticket 155).
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
 
 # Windows-only: Win32 bindings for activity tracking and the company-managed
 # agent supervisor. The supervisor is a normal Windows service installed by the

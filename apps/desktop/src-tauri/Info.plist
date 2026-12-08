@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The tracker runs hidden in the menu bar. App Nap would throttle its timers
+       while the window is hidden or the screen is locked, so presence heartbeats
+       arrive late and the dashboard shows the device as offline (ticket 155).
+       Idle system sleep is unaffected. -->
+  <key>NSAppSleepDisabled</key>
+  <true/>
+</dict>
+</plist>

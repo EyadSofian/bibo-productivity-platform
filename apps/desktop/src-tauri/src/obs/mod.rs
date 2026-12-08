@@ -136,11 +136,13 @@ mod file_log {
     static LOCK: Mutex<()> = Mutex::new(());
 
     fn path() -> Option<std::path::PathBuf> {
-        if !cfg!(target_os = "windows") {
+        let dir = if cfg!(target_os = "windows") {
+            std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("BiBoTracking")
+        } else if cfg!(target_os = "macos") {
+            std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/BiBoTracking")
+        } else {
             return None;
-        }
-        let root = std::env::var_os("LOCALAPPDATA")?;
-        let dir = std::path::PathBuf::from(root).join("BiBoTracking");
+        };
         std::fs::create_dir_all(&dir).ok()?;
         Some(dir.join("agent.log"))
     }

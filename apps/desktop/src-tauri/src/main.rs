@@ -44,5 +44,10 @@ fn main() {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    if std::env::args().any(|arg| arg == ctracking_lib::mac_keepalive::SUPERVISOR_ARG) {
+        ctracking_lib::mac_keepalive::run_supervisor();
+    }
+
     ctracking_lib::run()
 }

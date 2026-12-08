@@ -3,6 +3,8 @@
 
 mod analytics;
 mod commands;
+#[cfg(target_os = "macos")]
+pub mod mac_keepalive;
 mod media;
 mod obs;
 mod platform;
@@ -44,6 +46,48 @@ fn apply_dock_policy(app: &tauri::AppHandle, hide: bool) {
         let _ = win.set_skip_taskbar(hide);
     }
 }
+/// Keeps the App Nap opt-out alive for the life of the app.
+#[cfg(target_os = "macos")]
+struct MacActivity(
+    #[allow(dead_code)]
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+);
+// SAFETY: the token is an immutable NSObject that is only held, never used.
+#[cfg(target_os = "macos")]
+unsafe impl Send for MacActivity {}
+#[cfg(target_os = "macos")]
+unsafe impl Sync for MacActivity {}
+
+/// Register the login-item supervisor, or tell the user to move the app into
+/// Applications when it runs from the DMG or a translocated copy: a login item
+/// pointing there would silently stop working after the next restart.
+#[cfg(target_os = "macos")]
+fn setup_mac_login_item(app: &tauri::AppHandle) {
+    let version = app.package_info().version.to_string();
+    let exe = std::env::current_exe().ok();
+    if exe
+        .as_deref()
+        .and_then(mac_keepalive::unstable_location)
+        .is_some()
+    {
+        crate::log_warn!("autostart", "app is not in Applications; login item not registered");
+        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+        app.dialog()
+            .message(
+                "Bebo Productivity is running from the installer disk or from Downloads, so it will not start again after a restart.\n\nQuit it, drag Bebo Productivity into the Applications folder, then open it from Applications.\n\nالبرنامج شغال من ملف التثبيت أو من التنزيلات، فمش هيفتح تاني بعد إعادة التشغيل.\nاقفله، واسحبه لفولدر Applications، وافتحه من هناك.",
+            )
+            .title("Move Bebo Productivity to Applications")
+            .kind(MessageDialogKind::Warning)
+            .show(|_| {});
+        return;
+    }
+    match mac_keepalive::ensure_registered(&version) {
+        Ok(true) => crate::log_info!("autostart", "login-item supervisor registered"),
+        Ok(false) => {}
+        Err(e) => crate::log_warn!("autostart", "could not register login item: {e}"),
+    }
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply_dock_policy(_app: &tauri::AppHandle, _hide: bool) {}
 
@@ -71,7 +115,11 @@ pub fn run() {
     let _sentry = obs::init();
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A supervisor relaunch racing a running agent must not pop the window.
+            if cfg!(target_os = "macos") && args.iter().any(|a| a == "--background") {
+                return;
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -130,13 +178,22 @@ pub fn run() {
             commands::stop_remote_assist,
         ])
         .setup(|app| {
+            #[cfg(not(target_os = "macos"))]
             use tauri_plugin_autostart::ManagerExt;
 
             // Register once per installed user. A login launch stays in the tray;
             // a normal user launch opens the main window. This is a visible,
             // standard OS startup entry—not a hidden service or persistence hack.
+            #[cfg(not(target_os = "macos"))]
             if let Err(e) = app.autolaunch().enable() {
                 crate::log_warn!("autostart", "could not enable login startup: {e}");
+            }
+            // macOS: a LaunchAgent supervisor keeps the agent running (ticket 155),
+            // and App Nap must not throttle it while hidden or locked.
+            #[cfg(target_os = "macos")]
+            {
+                app.manage(MacActivity(mac_keepalive::begin_activity()));
+                setup_mac_login_item(app.handle());
             }
             let background_launch = std::env::args().any(|arg| arg == "--background");
             // Open the local SQLite DB under the app data dir.
