@@ -97,6 +97,7 @@ function DepartmentCard({ department: d, live }: { department: OdooDepartment; l
         ) : (
           <span className="subtle">{t("departments.noHead")}</span>
         )}
+        {d.manager.name && d.manager.inferred ? <span className="subtle" title={t("departments.headInferredHint")}>{t("departments.headInferred")}</span> : null}
       </div>
 
       <div className="dept-stats">

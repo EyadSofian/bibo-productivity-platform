@@ -18,6 +18,9 @@ import (
 type OdooDepartmentManager struct {
 	Name   string  `json:"name"`
 	UserID *string `json:"user_id"`
+	// Inferred: Odoo sets no head, so this is the direct manager most of the
+	// department's employees report to.
+	Inferred bool `json:"inferred"`
 }
 
 // OdooDepartment is one active Odoo department of a business the caller owns.
@@ -73,9 +76,11 @@ const departmentSelect = departmentLinks + `
 SELECT d.odoo_id, d.business_id::text, d.name, d.complete_name, d.parent_odoo_id,
        coalesce(nullif(d.manager_name, ''),
                 (SELECT me.name FROM ai.odoo_employees me
-                  WHERE me.business_id = d.business_id AND me.odoo_id = d.manager_odoo_id), '') AS manager_name,
+                  WHERE me.business_id = d.business_id AND me.odoo_id = h.head_id),
+                h.common_manager, '') AS manager_name,
        (SELECT min(k.user_id) FROM links k
-         WHERE k.business_id = d.business_id AND k.odoo_id = d.manager_odoo_id) AS manager_user_id,
+         WHERE k.business_id = d.business_id AND k.odoo_id = h.head_id) AS manager_user_id,
+       (d.manager_odoo_id IS NULL AND coalesce(d.manager_name, '') = '') AS manager_inferred,
        (SELECT count(*) FROM ai.odoo_employees e
          WHERE e.business_id = d.business_id AND e.department_odoo_id = d.odoo_id AND e.active)::int AS employees_total,
        coalesce((SELECT array_agg(DISTINCT k.user_id ORDER BY k.user_id)
@@ -84,6 +89,20 @@ SELECT d.odoo_id, d.business_id::text, d.name, d.complete_name, d.parent_odoo_id
                   WHERE e.business_id = d.business_id AND e.department_odoo_id = d.odoo_id AND e.active),
                 '{}'::text[]) AS tracked_user_ids
   FROM ai.odoo_departments d
+  -- Most departments in Odoo have no head set. Then the head is the person
+  -- most of the department's employees report to (their direct manager).
+  LEFT JOIN LATERAL (
+	SELECT mode() WITHIN GROUP (ORDER BY e.manager) AS common_manager
+	  FROM ai.odoo_employees e
+	 WHERE e.business_id = d.business_id AND e.department_odoo_id = d.odoo_id
+	   AND e.active AND e.manager <> ''
+  ) cm ON true
+  LEFT JOIN LATERAL (
+	SELECT coalesce(d.manager_odoo_id,
+	         (SELECT min(me.odoo_id) FROM ai.odoo_employees me
+	           WHERE me.business_id = d.business_id AND me.name = cm.common_manager)) AS head_id,
+	       cm.common_manager
+  ) h ON true
  WHERE d.business_id IN (SELECT id FROM owned) AND d.active`
 
 // isMissingAISchema reports an undefined table or schema: the AI layer is not
@@ -96,7 +115,7 @@ func isMissingAISchema(err error) bool {
 func scanDepartment(row pgx.Row) (OdooDepartment, error) {
 	var d OdooDepartment
 	err := row.Scan(&d.ID, &d.BusinessID, &d.Name, &d.Path, &d.ParentID,
-		&d.Manager.Name, &d.Manager.UserID, &d.EmployeesTotal, &d.TrackedUserIDs)
+		&d.Manager.Name, &d.Manager.UserID, &d.Manager.Inferred, &d.EmployeesTotal, &d.TrackedUserIDs)
 	if d.TrackedUserIDs == nil {
 		d.TrackedUserIDs = []string{}
 	}

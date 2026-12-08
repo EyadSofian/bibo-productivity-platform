@@ -499,6 +499,8 @@ export interface OdooDepartmentManager {
   name: string;
   /** The BiBo user the head of department is, when linked. */
   user_id: string | null;
+  /** Odoo sets no head: this is the direct manager most of the department reports to. */
+  inferred?: boolean;
 }
 
 /** An Odoo hr.department of a business the caller owns. `id` is the Odoo id. */

@@ -218,7 +218,9 @@
     "noTracked": "No one in this department is tracked yet.",
     "notFound": "This department was not found.",
     "job": "Job",
-    "idle": "Idle"
+    "idle": "Idle",
+    "headInferred": "(most reports go to them)",
+    "headInferredHint": "Odoo has no head set for this department, so this is the direct manager most of its employees report to."
   },
   "live": {
     "title": "Live",

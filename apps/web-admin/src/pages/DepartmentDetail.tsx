@@ -86,6 +86,7 @@ export default function DepartmentDetail() {
                 ) : (
                   <span className="subtle">{t("departments.noHead")}</span>
                 )}
+                {d.manager.name && d.manager.inferred ? <span className="subtle" title={t("departments.headInferredHint")}>{t("departments.headInferred")}</span> : null}
               </div>
               {(detail.data?.children.length ?? 0) > 0 ? (
                 <div className="dept-head-row">
