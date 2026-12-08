@@ -8,6 +8,10 @@ it is cheaper, faster and easier to test. The model is used in two places only
 (labelling new app/site names for a job, and one call that writes the text and
 infers the day's tasks from the evidence items); every number comes from
 `facts`, `scoring` and `finish_work` here.
+
+The analysis call gets a compact context (`build_context`, ticket 160): the
+role skill matching the person's job, and only the evidence worth reading, so a
+small model can do it well and cheaply.
 """
 
 from __future__ import annotations
@@ -24,16 +28,25 @@ from langgraph.types import RetryPolicy
 from .config import Settings
 from .db import Database
 from .directory import Directory
-from .facts import day_facts
+from .facts import day_facts, is_browser
 from .llm import LLM
 from .names import normalize
 from .scoring import compute, units
+from .skills import Skill, role_guide, skill_for
 
 log = logging.getLogger(__name__)
 CLASSIFY_BATCH = 40
 MAX_TASKS = 8
 TASK_EVIDENCE = 5
 REPORT_EVIDENCE = 30
+# Evidence sent to the analysis model: items shorter than this are left out unless
+# they are an AI assistant or one of the job's core tools, and at most this many.
+CONTEXT_MIN_S = 60
+CONTEXT_EVIDENCE_MAX = 60
+AI_ASSISTANTS = (
+    "chatgpt", "openai.com", "gemini", "claude", "copilot", "perplexity", "deepseek", "codex",
+    "aistudio.google", "notebooklm", "grok", "poe.com", "manus.im",
+)
 
 
 class DayState(TypedDict, total=False):
@@ -65,6 +78,14 @@ def is_system_surface(name: str) -> bool:
 
 def role_key(person: dict) -> str:
     return normalize(person.get("job") or person.get("department") or "unknown")[:120] or "unknown"
+
+
+def with_system_labels(known: dict, todo: list[dict]) -> dict:
+    """System surfaces and the tracker itself are neutral by rule, for every job."""
+    for u in todo:
+        if (u["kind"], u["name"]) not in known and is_system_surface(u["name"]):
+            known[(u["kind"], u["name"])] = {"label": "neutral", "category": "system"}
+    return known
 
 
 class DayAnalysis:
@@ -106,11 +127,7 @@ class DayAnalysis:
         key = role_key(st["person"])
         biz = st["business_id"]
         todo = units(st["facts"])
-        known = await self._labels(biz, key)
-        for u in todo:
-            # System surfaces and the tracker itself are neutral by rule, for every job.
-            if (u["kind"], u["name"]) not in known and is_system_surface(u["name"]):
-                known[(u["kind"], u["name"])] = {"label": "neutral", "category": "system"}
+        known = with_system_labels(await self._labels(biz, key), todo)
         missing = [u for u in todo if (u["kind"], u["name"]) not in known]
         if missing and self.llm:
             for i in range(0, len(missing), CLASSIFY_BATCH):
@@ -140,28 +157,24 @@ class DayAnalysis:
         return "write" if wanted and st["metrics"]["verdict"] != "insufficient_data" else "save"
 
     async def write(self, st: DayState) -> dict:
-        m, f, p = st["metrics"], st["facts"], st["person"]
-        context = {
-            "employee": {"job": p["job"], "department": p["department_path"] or p["department"]},
-            "verdict": m["verdict"],
-            "share_of_labelled_time": {
-                "core_and_supporting": "most" if (m["focus_pct"] or 0) >= 70 else "about half" if (m["focus_pct"] or 0) >= 40 else "a minority",
-                "idle": "high" if (m["idle_pct"] or 0) >= 40 else "moderate" if (m["idle_pct"] or 0) >= 20 else "low",
-            },
-            "work_items": [{k: r[k] for k in ("kind", "name", "label", "category")} for r in m["top_work"]],
-            "non_work_items": [{k: r[k] for k in ("kind", "name", "category")} for r in m["top_non_work"]],
-            "day_parts": _day_parts(f["hourly"]),
-            "tasks": [t["title"] for t in f["tasks"]],
-            "evidence": [
-                {"id": e["id"], "kind": e["kind"], "source": e["source"], "title": e["title"], "path": e["path"],
-                 "minutes": round(e["seconds"] / 60), "first": e["first"], "last": e["last"]}
-                for e in f["evidence"]
-            ],
-        }
+        context, shown = build_context(st["person"], st["facts"], st["metrics"], st["labels"])
         insight = (await self.llm.analyse_day(context, st["language"])).model_dump()  # type: ignore[union-attr]
         narrative = {"summary": insight["summary"], "role_fit": insight["role_fit"],
                      "highlights": insight["highlights"][:3], "concerns": insight["concerns"][:3]}
-        return {"narrative": narrative, "work": finish_work(insight, f["evidence"])}
+        return {"narrative": narrative, "work": finish_work(insight, shown)}
+
+    async def prepare(self, business_id: str, user_id: str, day: date, language: str) -> dict:
+        """Read-only: the analysis context of a day as `write` would build it, from the
+        labels already cached (nothing is classified or saved). For evaluation."""
+        st: DayState = {"business_id": business_id, "user_id": user_id, "day": day, "language": language}
+        st.update(await self.load(st))  # type: ignore[typeddict-item]
+        labels = with_system_labels(await self._labels(business_id, role_key(st["person"])), units(st["facts"]))
+        metrics = compute(st["facts"], labels, self.s.target_active_hours, language)
+        p = st["person"]
+        skill = skill_for(p.get("job"), p.get("department"), p.get("department_path"))
+        context, shown = build_context(p, st["facts"], metrics, labels, skill)
+        return {"person": p, "facts": st["facts"], "labels": labels, "metrics": metrics, "skill": skill.key,
+                "context": context, "shown": shown}
 
     async def save(self, st: DayState) -> dict:
         p, f, m = st["person"], st["facts"], st["metrics"]
@@ -197,26 +210,36 @@ class DayAnalysis:
             "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,now()) ON CONFLICT (business_id, user_id, day, language) DO UPDATE SET "
             "final=EXCLUDED.final, report=EXCLUDED.report, model=EXCLUDED.model, built_at=now()",
             st["business_id"], st["user_id"], st["day"], st["final"], st["language"],
-            json.dumps(report, ensure_ascii=False, default=str), self.s.narrate_model if st.get("narrative") else "",
+            json.dumps(report, ensure_ascii=False, default=str), self.s.analyse_model if st.get("narrative") else "",
         )
         return {"report": report}
+
+
+def claim_items(tasks: list[dict], by_id: dict[int, dict]) -> list[tuple[dict, list[int]]]:
+    """The model's tasks (at most MAX_TASKS) with the evidence ids each may keep: ids
+    that exist and that no earlier task has claimed (an item is counted once).
+    A task left without ids is dropped."""
+    used: set[int] = set()
+    out = []
+    for t in tasks[:MAX_TASKS]:
+        ids = [i for i in dict.fromkeys(t.get("item_ids") or []) if i in by_id and i not in used]
+        if ids:
+            used.update(ids)
+            out.append((t, ids))
+    return out
 
 
 def finish_work(insight: dict, evidence: list[dict]) -> dict:
     """The model's reading of the day, with every number computed here.
 
-    A task keeps only the evidence ids that exist and that no earlier task has
-    claimed (an item is counted once); a task left without items is dropped.
-    Minutes, first and last come from the cited items, never from the model.
+    `evidence` is what the model was shown. A task keeps only the evidence ids
+    that exist and that no earlier task has claimed (an item is counted once); a
+    task left without items is dropped. Minutes, first and last come from the
+    cited items, never from the model.
     """
     by_id = {e["id"]: e for e in evidence}
-    used: set[int] = set()
     tasks = []
-    for t in insight.get("tasks", [])[:MAX_TASKS]:
-        ids = [i for i in dict.fromkeys(t.get("item_ids") or []) if i in by_id and i not in used]
-        if not ids:
-            continue
-        used.update(ids)
+    for t, ids in claim_items(insight.get("tasks", []), by_id):
         items = sorted((by_id[i] for i in ids), key=lambda e: -e["seconds"])
         tasks.append(
             {
@@ -244,6 +267,75 @@ def finish_work(insight: dict, evidence: list[dict]) -> dict:
     }
 
 
+def is_ai_assistant(source: str) -> bool:
+    s = (source or "").lower()
+    return any(a in s for a in AI_ASSISTANTS)
+
+
+def _label_of(labels: dict, item: dict) -> str | None:
+    kind = "domain" if item["kind"] == "site" else "app"
+    return (labels.get((kind, item["source"])) or {}).get("label")
+
+
+def context_evidence(evidence: list[dict], labels: dict) -> list[dict]:
+    """The evidence items worth the model's attention, biggest first.
+
+    Left out: items of a neutral surface (file manager, settings, lock screen),
+    and items under a minute unless they are an AI assistant or a core tool of
+    the job. At most CONTEXT_EVIDENCE_MAX items; ids stay as built.
+    """
+    keep = []
+    for e in evidence:
+        label = _label_of(labels, e)
+        if label == "neutral":
+            continue
+        if e["seconds"] < CONTEXT_MIN_S and label != "core" and not is_ai_assistant(e["source"]):
+            continue
+        keep.append(e)
+    if len(keep) > CONTEXT_EVIDENCE_MAX:
+        # Short AI-assistant items are the smallest; keep a few so their topics survive the cap.
+        ai = [e for e in keep[CONTEXT_EVIDENCE_MAX:] if is_ai_assistant(e["source"])][: CONTEXT_EVIDENCE_MAX // 6]
+        keep = keep[: CONTEXT_EVIDENCE_MAX - len(ai)] + ai
+    return keep
+
+
+def _department(person: dict) -> str:
+    """The unit and its parent: "Board / CEO / Sales Sector / Operation" → "Sales Sector / Operation"."""
+    path = [p.strip() for p in (person.get("department_path") or "").split("/") if p.strip()]
+    return " / ".join(path[-2:]) if path else (person.get("department") or "unknown")
+
+
+def build_context(person: dict, facts: dict, metrics: dict, labels: dict, skill: Skill | None = None) -> tuple[dict, list[dict]]:
+    """The analysis call's input, and the evidence items it shows (for `finish_work`).
+
+    `role_guide` is our own text (the company's systems and the job's skill); the
+    rest is measured data. Evidence rows are [id, source, title, minutes].
+    """
+    m = metrics
+    skill = skill or skill_for(person.get("job"), person.get("department"), person.get("department_path"))
+    shown = context_evidence(facts["evidence"], labels)
+    focus, idle = m["focus_pct"] or 0, m["idle_pct"] or 0
+    context = {
+        "role_guide": role_guide(skill),
+        "job": person.get("job") or "unknown",
+        "department": _department(person),
+        "verdict": m["verdict"],
+        "share": {
+            "work_tools": "most" if focus >= 70 else "about half" if focus >= 40 else "a minority",
+            "idle": "high" if idle >= 40 else "moderate" if idle >= 20 else "low",
+        },
+        "apps_sites": {
+            label: names
+            for label in ("core", "supporting", "non_work")
+            if (names := [r["name"] for r in m["top_work"] + m["top_non_work"] if r["label"] == label])
+        },
+        "day_parts": _day_parts(facts["hourly"]),
+        "logged_tasks": [t["title"] for t in facts["tasks"]],
+        "evidence": [[e["id"], e["source"], e["title"], max(1, round(e["seconds"] / 60))] for e in shown],
+    }
+    return context, shown
+
+
 def _day_parts(hourly: list[dict]) -> list[dict]:
     """Hours grouped into morning / midday / afternoon / evening, in words only."""
     parts = {"morning": range(5, 11), "midday": range(11, 14), "afternoon": range(14, 18), "evening": range(18, 24)}
@@ -254,14 +346,13 @@ def _day_parts(hourly: list[dict]) -> list[dict]:
         idle = sum(h["idle_s"] for h in rows)
         if not active and not idle:
             continue
-        apps = [h["top_app"] for h in rows if h["top_app"]]
-        sites = [h["top_domain"] for h in rows if h["top_domain"]]
+        # The browser's own name says nothing; its site does.
+        main = [x for h in rows for x in (h["top_app"], h["top_domain"]) if x and not is_browser(x) and not is_system_surface(x)]
         out.append(
             {
                 "part": name,
                 "mostly": "active" if active >= idle * 2 else "idle" if idle >= active * 2 else "mixed",
-                "main_apps": sorted(set(apps), key=apps.count, reverse=True)[:3],
-                "main_sites": sorted(set(sites), key=sites.count, reverse=True)[:3],
+                "main": sorted(set(main), key=lambda x: (-main.count(x), main.index(x)))[:3],
             }
         )
     return out

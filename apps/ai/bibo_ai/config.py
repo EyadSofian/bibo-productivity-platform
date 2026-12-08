@@ -7,8 +7,17 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 
+EFFORTS = ("minimal", "low", "medium", "high")
+
+
 def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
+
+
+def effort(value: str, default: str = "medium") -> str:
+    """A reasoning effort the API accepts; anything else falls back to the default."""
+    value = value.strip().lower()
+    return value if value in EFFORTS else default
 
 
 @dataclass(frozen=True)
@@ -17,6 +26,8 @@ class Settings:
     openai_api_key: str
     classify_model: str
     narrate_model: str
+    analyse_model: str
+    analyse_effort: str
     timezone: ZoneInfo
     language: str
     odoo_url: str
@@ -45,7 +56,11 @@ def load() -> Settings:
         openai_api_key=_env("OPENAI_API_KEY"),
         # Classification is many small structured calls; narration is one per report.
         classify_model=_env("AI_CLASSIFY_MODEL", "gpt-5.4-mini"),
+        # Kept for older deployments; the daily analysis reads AI_ANALYSE_MODEL (ticket 160).
         narrate_model=_env("AI_NARRATE_MODEL", "gpt-5.5"),
+        # The one analysis call per report: assessment + inferred tasks.
+        analyse_model=_env("AI_ANALYSE_MODEL", "gpt-5.4-mini") or "gpt-5.4-mini",
+        analyse_effort=effort(_env("AI_ANALYSE_EFFORT", "medium")),
         timezone=ZoneInfo(_env("AI_TIMEZONE", "Africa/Cairo")),
         language=_env("AI_LANGUAGE", "ar"),
         odoo_url=_env("ODOO_URL").rstrip("/"),

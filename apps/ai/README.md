@@ -18,7 +18,10 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
     The tracker and lock screen are neutral by rule.
   - *score* (`scoring.py`, no model): focus, core share, idle %, 0–100 score with the
     formula returned as `basis`.
-  - *write*: one `gpt-5.5` call writes a short assessment in words only, and infers
+  - *write*: one `AI_ANALYSE_MODEL` call (`gpt-5.4-mini`, effort `medium`, ticket 160)
+    gets the role skill matching the job (`skills.py`) and a compact context (evidence
+    rows `[id, source, title, minutes]`, short items dropped unless AI-assistant or core,
+    at most 60), writes a short assessment in words only, and infers
     the **tasks** worked on from the evidence titles (each task cites evidence ids;
     code computes its minutes and first/last time from them), AI-assistant use
     (ChatGPT/Gemini/… topics from titles), what the job is expected to do and whether
@@ -73,13 +76,17 @@ railway up ./apps/ai --path-as-root -s ai --ci          # deploy
 railway ssh -s ai -- python -m bibo_ai.keys create <business_id> <name>
 railway ssh -s ai -- python -m bibo_ai.keys list
 railway ssh -s ai -- python -m bibo_ai.keys revoke <key_id>
+# compare a model with stored gpt-5.5 reports of a day (read only; prints a table, writes /tmp/eval-<day>.json)
+railway ssh -s ai -- sh -c 'cd /app && /app/.venv/bin/python -m bibo_ai.evaluate --day 2026-12-07 --limit 10'
 BIBO_MCP_URL=https://ai-production-293e5171.up.railway.app/mcp BIBO_MCP_TOKEN=… \
   uv run python scripts/mcp_call.py bibo_employee_day '{"employee":"…","user_message":"…"}'
 ```
 
 Variables: `AI_DATABASE_URL`, `OPENAI_API_KEY`, `ODOO_URL`, `ODOO_DB`,
 `ODOO_LOGIN`, `ODOO_UID`, `ODOO_API_KEY`, `ODOO_BUSINESS_ID`, optional
-`AI_CLASSIFY_MODEL`, `AI_NARRATE_MODEL`, `AI_TIMEZONE`, `AI_LANGUAGE`,
+`AI_CLASSIFY_MODEL`, `AI_ANALYSE_MODEL` (`gpt-5.4-mini`), `AI_ANALYSE_EFFORT`
+(`minimal|low|medium|high`, default `medium`), `AI_NARRATE_MODEL` (kept, unused by the
+daily analysis), `AI_TIMEZONE`, `AI_LANGUAGE`,
 `AI_TARGET_ACTIVE_HOURS` (6), `AI_SCHEDULER` (`off` to disable),
 `AI_TODAY_REFRESH_MINUTES` (120).
 

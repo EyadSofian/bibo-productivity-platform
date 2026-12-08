@@ -41,7 +41,7 @@ async def healthz(_request):
             "database": database,
             "llm": settings.llm_enabled,
             "odoo": settings.odoo_enabled,
-            "models": {"classify": settings.classify_model, "narrate": settings.narrate_model},
+            "models": {"classify": settings.classify_model, "narrate": settings.narrate_model, "analyse": settings.analyse_model, "analyse_effort": settings.analyse_effort},
         },
         status_code=200 if database == "ok" else 503,
     )
