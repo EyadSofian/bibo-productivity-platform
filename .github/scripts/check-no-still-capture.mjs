@@ -62,6 +62,10 @@ const LEGACY_IMAGE_PATHS = new Set([
   "apps/backend/internal/timelapse/render.go",
   "apps/backend/internal/timelapse/timelapse_test.go",
   "apps/backend/internal/timelapse/preview_test.go",
+  // Owner decision, 2026-12-09 (ticket 163): Qodo's employee brief shows the
+  // ADR 0004 screenshots behind each activity, on signed, expiring links for a
+  // BiBo AI agent key. Removed together with ADR 0004.
+  "apps/backend/internal/handlers/agent_screenshots.go",
 ]);
 
 /**
