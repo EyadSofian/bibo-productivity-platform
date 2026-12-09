@@ -21,7 +21,8 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
     job's own tools (an AI agent or build for developers, a lesson for e-learning, a live
     session, a call, a meeting; `skills.py` passive tools and limits) is attended idle and
     counts as work (`engaged_hours`); `raw_idle_*` keep the plain no-input figures. Also `behavior` (`behavior.py`, ticket 161): focus
-    blocks, switches per hour, communication / production / non-work share, longest
+    blocks, switches per hour and interruptions per hour (breaks out of work to chat or non-work;
+    moving between the job's own tools is not one, ticket 167), communication / production / non-work share, longest
     idle, peak hour and a pattern by rules that follow the job's work rhythm, against
     same-role peer medians and the person's own 14-day medians (from stored reports).
   - *write*: one `AI_ANALYSE_MODEL` call (`gpt-5.4-mini`, effort `medium`, ticket 160)
@@ -31,7 +32,8 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
     the **tasks** worked on from the evidence titles (each task cites evidence ids;
     code computes its minutes and first/last time from them), AI-assistant use
     (ChatGPT/Gemini/… topics from titles), what the job is expected to do and whether
-    the day matches it. Saved under `work`; `work_hours`, `input` and `evidence` are
+    the day matches it. AI tools are work in every job: never labelled non-work and never a
+    concern (ticket 167). Saved under `work`; `work_hours`, `input` and `evidence` are
     measured.
   - Today's report is reused for 20 minutes, and rebuilt with text by the scheduler
     every `AI_TODAY_REFRESH_MINUTES` (120) between 08:00 and 23:00 for everyone active,

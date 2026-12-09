@@ -613,6 +613,7 @@
       "switching": "Switching",
       "perHour": "{{value}}/h",
       "switchesPerHour": "Switches per hour",
+      "interruptionsPerHour": "Breaks out of work per hour",
       "mix": "Communication vs production",
       "communication": "Communication",
       "production": "Production",

@@ -50,10 +50,10 @@ function report(over: Partial<AiDayReport> = {}): AiDayReport {
       pattern: "deep_focus",
       metrics: {
         start: "09:12", end: "17:48", active_min: 370, idle_pct: 20, focus_blocks: 4, longest_focus_min: 74,
-        deep_work_min: 196, switches_per_hour: 11, communication_pct: 18, production_pct: 66, non_work_pct: 4,
+        deep_work_min: 196, switches_per_hour: 11, interruptions_per_hour: 2, communication_pct: 18, production_pct: 66, non_work_pct: 4,
         longest_idle_min: 34, peak_hour: 11,
       },
-      role_norm: { skill: "Engineering Lead", peers: 6, longest_focus_min: 52, switches_per_hour: 16, communication_pct: 27, idle_pct: 19, start: "09:30" },
+      role_norm: { skill: "Engineering Lead", peers: 6, longest_focus_min: 52, switches_per_hour: 16, interruptions_per_hour: 5, communication_pct: 27, idle_pct: 19, start: "09:30" },
       baseline: { days: 14, longest_focus_min: 70, switches_per_hour: 12, communication_pct: 20, idle_pct: 15 },
       insights: [
         { kind: "strength", title: "تركيز أطول من المتوسط", detail: "ساعة و14 دقيقة متواصلة." },
@@ -157,8 +157,11 @@ describe("AiSummaryCard layers", () => {
     expect(focusRole.textContent).toContain("Above role");
     expect(focusRole.getAttribute("title")).toContain("Engineering Lead · peers: 6");
     expect(chip(/^Their usual: 1h 10m/)[0].dataset.direction).toBe("similar");
-    // Switching 11/h vs role 16/h → lower, which is good.
-    expect(chip(/^Average for the role: 16\/h/)[0].dataset.tone).toBe("good");
+    // Breaks out of work 2/h vs role 5/h → lower, which is good.
+    expect(chip(/^Average for the role: 5\/h/)[0].dataset.tone).toBe("good");
+    // Raw switching 11/h vs role 16/h → lower, but moving between work tools is not judged (ticket 167).
+    expect(chip(/^Average for the role: 16\/h/)[0].dataset.direction).toBe("lower");
+    expect(chip(/^Average for the role: 16\/h/)[0].dataset.tone).toBe("neutral");
     // Communication is never colored.
     const comm = chip(/^Average for the role: 27%/)[0];
     expect(comm.dataset.direction).toBe("lower");

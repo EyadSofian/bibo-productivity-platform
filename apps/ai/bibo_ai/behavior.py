@@ -21,7 +21,13 @@ Definitions (all pure functions, unit-tested):
   `longest_focus_min` is the longest such stretch even when shorter than a block;
   `deep_work_min` is the production time inside blocks.
 - switches: changes of the app or site in front, ignoring segments under FLICKER_S
-  (alt-tab passing through), per active hour.
+  (alt-tab passing through), per active hour. Kept as a raw figure only: moving between
+  the job's own tools (editor → terminal → AI agent → local preview; CRM → chat for
+  support) is one workflow, not a lack of focus.
+- interruptions (ticket 167): the switches that leave the work, into a non-work item, or
+  into chat/mail/calls for a job whose rhythm is not reactive (for a reactive job talking
+  IS the work). `interruptions_per_hour` is what the pattern, the model's words and the
+  comparisons read as switching.
 - shares (communication / production / non_work) are of foreground time, which is
   active time (the agent records no foreground time while idle).
 - idle (ticket 165, `idle_split`): each idle stretch of the day (`facts.idle_stretches`)
@@ -79,7 +85,7 @@ NORM_DAYS = 14
 METRIC_KEYS = (
     "start", "end", "active_min", "idle_pct", "focus_blocks", "longest_focus_min", "deep_work_min",
     "switches_per_hour", "communication_pct", "production_pct", "non_work_pct", "longest_idle_min", "peak_hour",
-    "attended_idle_min", "raw_idle_pct",
+    "attended_idle_min", "raw_idle_pct", "interruptions_per_hour",
 )
 CLOCK_KEYS = ("start", "end")
 
@@ -87,7 +93,8 @@ CLOCK_KEYS = ("start", "end")
 #   light_day     active_min < LIGHT_DAY_MIN
 #   communicator  communication_pct >= COMMUNICATOR_PCT
 #   deep_focus    deep_work_min / active_min >= deep_share and longest_focus_min >= DEEP_LONGEST_MIN
-#   fragmented    switches_per_hour >= fragmented_switches and longest_focus_min < FRAGMENTED_LONGEST_MAX
+#   fragmented    interruptions_per_hour >= fragmented_interruptions and longest_focus_min < FRAGMENTED_LONGEST_MAX
+#                 (a day stored before ticket 167 has no interruptions: switches_per_hour >= fragmented_switches)
 #   steady        production_pct + communication_pct >= STEADY_WORK_PCT and non_work_pct < STEADY_NON_WORK_MAX
 #   mixed         anything else
 # A reactive job (sales, operation, moderation, help desk, administration) switches and
@@ -101,9 +108,10 @@ FRAGMENTED_LONGEST_MAX = 20
 STEADY_WORK_PCT = 60
 STEADY_NON_WORK_MAX = 15
 THRESHOLDS = {
-    "reactive": {"fragmented_switches": 90, "deep_share": 0.35},
-    "mixed": {"fragmented_switches": 60, "deep_share": 0.45},
-    "maker": {"fragmented_switches": 40, "deep_share": 0.50},
+    # A reactive job's interruptions are non-work only, so fewer of them already say a lot.
+    "reactive": {"fragmented_switches": 90, "fragmented_interruptions": 10, "deep_share": 0.35},
+    "mixed": {"fragmented_switches": 60, "fragmented_interruptions": 20, "deep_share": 0.45},
+    "maker": {"fragmented_switches": 40, "fragmented_interruptions": 12, "deep_share": 0.50},
 }
 # Patterns that are this rhythm's normal day (the model is told; the rest read as unusual).
 EXPECTED = {
@@ -166,6 +174,15 @@ def focus_stretches(segments: list[tuple[int, int, str, str]]) -> list[int]:
 def switches(segments: list[tuple[int, int, str, str]]) -> int:
     keys = [key for start, end, key, _ in segments if end - start >= FLICKER_S]
     return sum(1 for a, b in zip(keys, keys[1:]) if a != b)
+
+
+def interruptions(segments: list[tuple[int, int, str, str]], skill: Skill | None = None) -> int:
+    """Switches that leave the work (ticket 167): into a non-work item, or into
+    communication unless the job is reactive (chat, mail and calls are its work). A move
+    between two of the job's tools, or through a neutral surface, is not one."""
+    leaving = {"non_work"} if skill and skill.rhythm == "reactive" else {"non_work", "communication"}
+    kept = [(key, cls) for start, end, key, cls in segments if end - start >= FLICKER_S]
+    return sum(1 for (a, _), (b, cls) in zip(kept, kept[1:]) if a != b and cls in leaving)
 
 
 # ── attended vs away idle (ticket 165) ──────────────────────────────────
@@ -340,6 +357,7 @@ def compute_metrics(
         "longest_focus_min": round(max(stretches, default=0) / 60),
         "deep_work_min": round(sum(blocks) / 60),
         "switches_per_hour": round(switches(segments) / (active_s / 3600), 1) if active_s else 0.0,
+        "interruptions_per_hour": round(interruptions(segments, skill) / (active_s / 3600), 1) if active_s else 0.0,
         "communication_pct": _pct(by_class["communication"], total),
         "production_pct": _pct(by_class["production"], total),
         "non_work_pct": _pct(by_class["non_work"], total),
@@ -359,7 +377,11 @@ def pattern_of(m: dict, skill: Skill) -> str:
         return "communicator"
     if m["deep_work_min"] / active >= t["deep_share"] and m["longest_focus_min"] >= DEEP_LONGEST_MIN:
         return "deep_focus"
-    if m["switches_per_hour"] >= t["fragmented_switches"] and m["longest_focus_min"] < FRAGMENTED_LONGEST_MAX:
+    if m.get("interruptions_per_hour") is not None:
+        scattered = m["interruptions_per_hour"] >= t["fragmented_interruptions"]
+    else:  # stored before ticket 167
+        scattered = m["switches_per_hour"] >= t["fragmented_switches"]
+    if scattered and m["longest_focus_min"] < FRAGMENTED_LONGEST_MAX:
         return "fragmented"
     if m["production_pct"] + m["communication_pct"] >= STEADY_WORK_PCT and m["non_work_pct"] < STEADY_NON_WORK_MAX:
         return "steady"
@@ -386,7 +408,7 @@ def medians(rows: list[dict]) -> dict:
             out[k] = f"{m // 60:02d}:{m % 60:02d}" if m is not None else None
         elif not values:
             out[k] = None
-        elif k == "switches_per_hour":
+        elif k in ("switches_per_hour", "interruptions_per_hour"):
             out[k] = round(float(median(values)), 1)
         else:
             out[k] = round(median(values))
@@ -439,7 +461,8 @@ def build(
 COMPARED = {
     "focus": "deep_work_min",
     "longest_focus": "longest_focus_min",
-    "switching": "switches_per_hour",
+    # Breaks out of the work only; moving between the job's own tools is not counted (ticket 167).
+    "breaks_from_work": "interruptions_per_hour",
     "communication": "communication_pct",
     "production": "production_pct",
     "non_work": "non_work_pct",
@@ -449,7 +472,7 @@ COMPARED = {
 }
 PCT_NEAR, PCT_FAR = 8, 20  # percentage points
 RATIO_NEAR, RATIO_FAR = 1.15, 1.5
-ABS_NEAR = {"deep_work_min": 15, "longest_focus_min": 10, "active_min": 30, "switches_per_hour": 5}
+ABS_NEAR = {"deep_work_min": 15, "longest_focus_min": 10, "active_min": 30, "switches_per_hour": 5, "interruptions_per_hour": 3}
 CLOCK_NEAR, CLOCK_FAR = 20, 60  # minutes
 
 
@@ -495,12 +518,15 @@ def _part_of_day(hour: int | None) -> str | None:
 def today_in_words(m: dict) -> dict:
     blocks = m["focus_blocks"]
     longest = m["longest_focus_min"]
-    spm = m["switches_per_hour"]
+    breaks = m.get("interruptions_per_hour")
     return {
         "focus_blocks": "none" if not blocks else "one" if blocks == 1 else "a few" if blocks <= 3 else "many",
         "longest_focus": "none" if longest < 5 else "short" if longest < FOCUS_BLOCK_MIN else "moderate" if longest < 45
         else "long" if longest < 90 else "very long",
-        "switching": "low" if spm < 20 else "moderate" if spm < 45 else "high" if spm < 90 else "very high",
+        # Leaving the work for chat (non-reactive jobs) or non-work; a move between the job's
+        # own tools is not a break (ticket 167). Unknown for a day stored before it.
+        "breaks_from_work": None if breaks is None else "few" if breaks < 4 else "some" if breaks < 10
+        else "frequent" if breaks < 20 else "very frequent",
         "communication": _share(m["communication_pct"]),
         "production": _share(m["production_pct"]),
         "non_work": _share(m["non_work_pct"]),
@@ -541,7 +567,7 @@ def context(behavior: dict | None, skill: Skill) -> dict | None:
         "pattern": pattern,
         "fit": "neutral" if pattern in ("light_day", "mixed")
         else "usual for this job" if pattern in EXPECTED.get(skill.rhythm, set()) else "unusual for this job",
-        "today": today_in_words(m),
+        "today": {k: v for k, v in today_in_words(m).items() if v is not None},
     }
     if peers := comparisons(m, behavior.get("role_norm")):
         out["vs_peers"] = peers

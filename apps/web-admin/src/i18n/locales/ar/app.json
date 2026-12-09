@@ -605,6 +605,7 @@
       "switching": "التنقل بين البرامج",
       "perHour": "{{value}}/ساعة",
       "switchesPerHour": "مرات التنقل في الساعة",
+      "interruptionsPerHour": "مرات الخروج من الشغل في الساعة",
       "mix": "تواصل مقابل إنتاج",
       "communication": "تواصل",
       "production": "إنتاج",

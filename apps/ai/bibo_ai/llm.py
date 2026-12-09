@@ -111,6 +111,7 @@ CLASSIFY_SYSTEM = """You label how computer activity relates to an employee's jo
 Labels:
 - core: the main tools of THIS job (e.g. Photoshop/Illustrator/Figma for a designer; Premiere/After Effects/CapCut for a video editor; the CRM/Odoo, WhatsApp Business and phone apps for telesales; Meta Ads Manager for a media buyer; IDEs/terminals for developers).
 - supporting: generally useful work tools that are not the job's core (email, Odoo for non-Odoo jobs, Google Docs/Sheets/Drive, Teams/Zoom/Meet, Slack, search engines, ChatGPT and other AI assistants, company sites like engosoft.com, file managers).
+AI assistants and agents (ChatGPT, Claude, Codex, Gemini, Copilot, Cursor, Perplexity…) are never neutral or non_work: this company works through them in every job. Label them core when the job builds its work with them (developers, e-learning content), else supporting.
 - neutral: system and utility surfaces with no work signal either way (lock screen, desktop/Explorer/Finder, Settings, the tracking agent itself, login pages, new tab).
 - non_work: entertainment or personal use for this job (YouTube entertainment, Netflix, games, personal social media browsing, shopping, news/sport) — but social media IS core for social-media/marketing/moderation roles, and YouTube/TikTok can be core for video and content roles.
 
@@ -134,7 +135,7 @@ Steps, in this order:
 3. ai_assistant_use: for AI-assistant rows (ChatGPT, Gemini, Claude, Copilot, Codex…) the tool and the topics copied from their titles. A generic title ("ChatGPT") gives no topic. Empty list when none.
 4. expected_work: what this job and department normally work on. match: matches | partly | does_not_match | not_enough_data, and match_reason.
 5. summary (2-3 sentences), role_fit (1-2), highlights (up to 3) and concerns (up to 3, empty when none), each tied to a named task, app, site or part of the day.
-6. behavior_insights (up to 4; empty without behavior): read behavior for THIS job's work rhythm (switching and chat are normal for reactive jobs; unbroken blocks matter for maker jobs). kind: strength | watch | neutral.
+6. behavior_insights (up to 4; empty without behavior): read behavior for THIS job's work rhythm (chat is normal for reactive jobs; unbroken blocks matter for maker jobs). kind: strength | watch | neutral.
 
 Rules:
 R1. item_ids: only ids present in evidence; each id in at most one task; every task cites at least one.
@@ -146,6 +147,9 @@ R6. Keep names of people, courses, projects and customers as written. Never writ
 R7. Skip empty rows (new tab, blank title, start page) unless nothing else exists.
 R8. Describe behavior, never character, personality, health or private life.
 R9. attended_idle is work, never idleness: developers watching AI agents (Claude, Codex, Cursor, Copilot) or builds/tests run, e-learning reviewing lessons, instructors in live sessions, operations/sales on calls, meetings.
+R10. AI tools are work in every job here: people write prompts and work with ChatGPT, Claude, Codex, Gemini and Copilot all day. Never a concern or watch, never "outside the work tools", never listed with entertainment, even when the title is generic.
+R11. A concern needs evidence of a problem: a non_work item whose title shows personal or entertainment use, away idle, or behavior marked unusual. A missing or unclear link to work is not a concern: say the evidence is limited (R5). Judge video sites by their titles: tutorials and subject content are work.
+R12. Moving between the job's own tools (editor, terminal, AI agent, local preview, internal pages; CRM and chat in support) is one workflow, never a focus concern. behavior.breaks_from_work counts only breaks out to chat or non-work.
 
 Example (operation job, English output):
 evidence: [[1,"chat.engosoft.com","Chatwoot",120],[2,"engosoft.com","Odoo - Attendees",20],[3,"onedrive.live.com","SCHEDULE REPORT - 2026.xlsx",14],[4,"engosoft.com","Odoo - Events",9],[5,"youtube.com","Funny cats compilation",6],[6,"gemini.google.com","Welcome message translation",3]]

@@ -27,6 +27,11 @@ Screens (ticket 166): the report's `screens` says how many monitors the day used
 what the secondary ones showed (`secondary_top`, ≤5 apps by minutes); the model gets
 the same in words ("a meeting was open on the second screen for most of the
 afternoon"), and idle explained by a second screen is credited "(screen 2)".
+
+AI tools are work (ticket 167): the company's people work through ChatGPT, Claude,
+Codex, Gemini and the like in every department, so an AI assistant is never labelled
+non-work or neutral (`with_ai_tools_as_work`, applied to cached labels too), and a
+concern or "watch" reading that names one is dropped (`drop_ai_blame`).
 """
 
 from __future__ import annotations
@@ -104,6 +109,33 @@ def role_key(person: dict) -> str:
     return normalize(person.get("job") or person.get("department") or "unknown")[:120] or "unknown"
 
 
+AI_WORDS_AR = ("الذكاء الاصطناعي", "شات جي بي تي", "جي بي تي", "كلود", "كودكس", "جيميناي", "جيمناي")
+
+
+def with_ai_tools_as_work(labels: dict) -> dict:
+    """AI assistants and agents are work tools in every job here (ticket 167): a cached
+    label of non_work or neutral for one is raised to supporting; core stays core."""
+    out = dict(labels)
+    for (kind, name), meta in labels.items():
+        if is_ai_assistant(name) and meta.get("label") not in ("core", "supporting"):
+            out[(kind, name)] = {**meta, "label": "supporting", "category": "AI assistant"}
+    return out
+
+
+def names_ai_tool(text: str) -> bool:
+    t = (text or "").lower()
+    return is_ai_assistant(t) or any(w in t for w in AI_WORDS_AR)
+
+
+def drop_ai_blame(narrative: dict, insights: list[dict]) -> tuple[dict, list[dict]]:
+    """Concerns and "watch" readings that name an AI tool are dropped (ticket 167): using
+    them is how this company works, so the small model's habit of counting them as time
+    outside the work tools must not reach the manager."""
+    concerns = [c for c in narrative.get("concerns") or [] if not names_ai_tool(c)]
+    kept = [i for i in insights if not (i["kind"] == "watch" and names_ai_tool(f"{i['title']} {i['detail']}"))]
+    return {**narrative, "concerns": concerns}, kept
+
+
 def with_system_labels(known: dict, todo: list[dict]) -> dict:
     """System surfaces and the tracker itself are neutral by rule, for every job."""
     for u in todo:
@@ -178,7 +210,7 @@ class DayAnalysis:
                         biz, key, r.kind, r.name, r.label, r.category[:80], r.reason[:300], self.s.classify_model,
                     )
             known = {**{k: v for k, v in known.items() if v["category"] == "system"}, **await self._labels(biz, key)}
-        return {"labels": known}
+        return {"labels": with_ai_tools_as_work(known)}
 
     async def _labels(self, biz: str, key: str) -> dict:
         rows = await self.db.fetch(
@@ -209,9 +241,10 @@ class DayAnalysis:
         narrative = {"summary": clean_prose(insight["summary"]), "role_fit": clean_prose(insight["role_fit"]),
                      "highlights": [clean_prose(x) for x in insight["highlights"][:3]],
                      "concerns": [clean_prose(x) for x in insight["concerns"][:3]]}
+        narrative, insights = drop_ai_blame(narrative, behavior_insights(insight))
         out: dict = {"narrative": narrative, "work": finish_work(insight, shown)}
         if st.get("behavior"):
-            out["behavior"] = {**st["behavior"], "insights": behavior_insights(insight)}
+            out["behavior"] = {**st["behavior"], "insights": insights}
         return out
 
     async def prepare(self, business_id: str, user_id: str, day: date, language: str) -> dict:
@@ -219,7 +252,7 @@ class DayAnalysis:
         labels already cached (nothing is classified or saved). For evaluation."""
         st: DayState = {"business_id": business_id, "user_id": user_id, "day": day, "language": language}
         st.update(await self.load(st))  # type: ignore[typeddict-item]
-        labels = with_system_labels(await self._labels(business_id, role_key(st["person"])), units(st["facts"]))
+        labels = with_ai_tools_as_work(with_system_labels(await self._labels(business_id, role_key(st["person"])), units(st["facts"])))
         p = st["person"]
         skill = person_skill(p)
         idle = behavior_mod.idle_split(st["facts"], labels, skill)

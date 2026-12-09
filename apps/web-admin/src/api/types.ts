@@ -506,6 +506,8 @@ export interface AiBehaviorMetrics {
   longest_focus_min: number;
   deep_work_min: number;
   switches_per_hour: number;
+  /** Breaks out of the work (to chat or non-work) per active hour; absent before ticket 167. */
+  interruptions_per_hour?: number;
   communication_pct: number;
   production_pct: number;
   non_work_pct: number;

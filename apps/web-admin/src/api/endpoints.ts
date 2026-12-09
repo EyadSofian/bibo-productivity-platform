@@ -609,19 +609,19 @@ const DEMO_AI_SUMMARY: AiSummaryResponse["summaries"][number] = {
       pattern: "deep_focus",
       metrics: {
         start: "09:12", end: "17:48", active_min: 370, idle_pct: 20, focus_blocks: 4, longest_focus_min: 74,
-        deep_work_min: 196, switches_per_hour: 11, communication_pct: 18, production_pct: 66, non_work_pct: 4,
+        deep_work_min: 196, switches_per_hour: 11, interruptions_per_hour: 2, communication_pct: 18, production_pct: 66, non_work_pct: 4,
         longest_idle_min: 34, peak_hour: 11,
       },
       role_norm: {
         skill: "Engineering Lead", peers: 6,
         start: "09:30", end: "18:00", active_min: 340, idle_pct: 18, focus_blocks: 3, longest_focus_min: 52,
-        deep_work_min: 150, switches_per_hour: 16, communication_pct: 27, production_pct: 58, non_work_pct: 6,
+        deep_work_min: 150, switches_per_hour: 16, interruptions_per_hour: 5, communication_pct: 27, production_pct: 58, non_work_pct: 6,
         longest_idle_min: 25, peak_hour: 11,
       },
       baseline: {
         days: 14,
         start: "09:05", end: "17:40", active_min: 360, idle_pct: 15, focus_blocks: 4, longest_focus_min: 70,
-        deep_work_min: 180, switches_per_hour: 12, communication_pct: 20, production_pct: 64, non_work_pct: 5,
+        deep_work_min: 180, switches_per_hour: 12, interruptions_per_hour: 3, communication_pct: 20, production_pct: 64, non_work_pct: 5,
         longest_idle_min: 22, peak_hour: 10,
       },
       insights: [

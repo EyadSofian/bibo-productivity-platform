@@ -346,7 +346,12 @@ function BehaviorTiles({ behavior }: { behavior: AiBehavior }) {
     },
     {
       key: "switching", icon: "layers", title: t("ai.behavior.switching"),
-      lines: [{ key: "switches_per_hour", label: t("ai.behavior.switchesPerHour"), polarity: "lower_better", format: perHour }],
+      lines: [
+        // Breaks out of the work are what costs focus; moving between the job's own tools
+        // (editor, terminal, AI agent, preview) is one workflow, so raw switching is neutral (ticket 167).
+        { key: "interruptions_per_hour", label: t("ai.behavior.interruptionsPerHour"), polarity: "lower_better", format: perHour },
+        { key: "switches_per_hour", label: t("ai.behavior.switchesPerHour"), polarity: "neutral", format: perHour },
+      ],
     },
     {
       key: "mix", icon: "users", title: t("ai.behavior.mix"),
