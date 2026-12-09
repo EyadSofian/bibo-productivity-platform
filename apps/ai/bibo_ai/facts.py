@@ -30,6 +30,14 @@ first minutes after it, so `behavior.idle_split` can tell attended low-input wor
 (watching an AI agent, a lesson, a meeting) from time away. os_states only has
 active / idle / suspended: a locked screen is idle, and is seen only as a lock or
 login screen in front around the stretch.
+
+`display_samples` (ticket 166): what EACH monitor showed (the topmost window of
+every display, sampled every minute and when input stops, merged into stretches;
+display_index 0 is the primary). Each idle stretch carries `displays`: what the
+screens showed during it, with the overlap in seconds, so a meeting, a lesson or
+an AI agent left running on the second screen can explain the stretch. `screens`
+summarises the day's monitors and what the secondary ones showed. A database
+without the table (or a role without the grant) reads as no display data.
 """
 
 from __future__ import annotations
@@ -40,6 +48,8 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
+
+from psycopg import errors as pg_errors
 
 from .db import Database
 
@@ -386,7 +396,84 @@ def _context(seg: tuple) -> dict:
     return {"kind": kind, "name": name, "title": clean_title(title), "path": path, "display": shown}
 
 
-def idle_stretches(states: list[dict], samples: list[dict], visits: list[dict], tz: ZoneInfo) -> list[dict]:
+def display_context(row: dict) -> dict | None:
+    """One display sample as an idle context, like `_context` makes them: kind "lock"
+    (a lock or login screen), "browser" (a browser window: judged by its title, there
+    is no visit to name the site) or "app". None for the tracker itself."""
+    app = (row.get("app_name") or "").strip() or "Unknown"
+    low = app.lower()
+    if any(x in low for x in TRACKER_APPS):
+        return None
+    title = row.get("window_title") or ""
+    if any(x in low for x in LOCK_SURFACES):
+        kind = "lock"
+    elif is_browser(app):
+        kind = "browser"
+    else:
+        kind = "app"
+    return _context((0, 0, kind, app, title, ""))
+
+
+def stretch_displays(displays: list[dict], start: int, end: int) -> list[dict]:
+    """What the screens showed during [start, end): one entry per (display, context) with
+    the seconds it overlapped the stretch, biggest first."""
+    acc: dict[tuple, dict] = {}
+    for row in displays:
+        a, z = max(start, int(row["ts"])), min(end, int(row["ts"]) + int(row["duration_s"] or 0))
+        if z <= a or (ctx := display_context(row)) is None:
+            continue
+        key = (int(row["display_index"]), ctx["kind"], ctx["name"], ctx["title"])
+        e = acc.setdefault(key, {**ctx, "display_index": key[0], "is_primary": bool(row["is_primary"]), "seconds": 0})
+        e["seconds"] += z - a
+    return sorted(acc.values(), key=lambda e: (-e["seconds"], e["display_index"]))
+
+
+SCREENS_TOP = 5
+
+
+def screens_summary(displays: list[dict], tz: ZoneInfo) -> dict:
+    """The day's monitors: {count (distinct displays seen; 0 = no display data),
+    secondary: [{display_index, app, title, seconds, by_hour: {hour: seconds}}] (what the
+    non-primary displays showed, top SCREENS_TOP by time; title = its longest title)}."""
+    indexes = {int(r["display_index"]) for r in displays}
+    acc: dict[tuple, dict] = {}
+    for row in displays:
+        if row["is_primary"] or (ctx := display_context(row)) is None or ctx["kind"] == "lock":
+            continue
+        secs = int(row["duration_s"] or 0)
+        e = acc.setdefault((int(row["display_index"]), ctx["name"]), {
+            "display_index": int(row["display_index"]), "app": ctx["name"], "titles": defaultdict(int), "seconds": 0,
+            "by_hour": defaultdict(int)})
+        e["seconds"] += secs
+        e["titles"][ctx["title"]] += secs
+        e["by_hour"][datetime.fromtimestamp(int(row["ts"]), tz).hour] += secs
+    top = sorted(acc.values(), key=lambda e: (-e["seconds"], e["display_index"], e["app"]))[:SCREENS_TOP]
+    return {
+        "count": len(indexes),
+        "secondary": [
+            {"display_index": e["display_index"], "app": e["app"], "title": max(e["titles"].items(), key=lambda kv: kv[1])[0],
+             "seconds": e["seconds"], "by_hour": dict(e["by_hour"])}
+            for e in top
+        ],
+    }
+
+
+async def fetch_displays(db: Database, args: tuple) -> list[dict]:
+    """The day's display samples; none when the table does not exist yet or the AI role
+    has no grant on it (an older backend, or grants.sql not run)."""
+    try:
+        return await db.fetch(
+            "SELECT ts, duration_s, display_index, is_primary, app_name, window_title FROM display_samples "
+            "WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s AND duration_s>0 ORDER BY ts, display_index",
+            *args,
+        )
+    except (pg_errors.UndefinedTable, pg_errors.InsufficientPrivilege):
+        return []
+
+
+def idle_stretches(
+    states: list[dict], samples: list[dict], visits: list[dict], tz: ZoneInfo, displays: list[dict] | None = None
+) -> list[dict]:
     """The day's idle stretches with their context, for `behavior.idle_split`:
 
     {start, end, seconds, hours: {hour: idle seconds}, before, after, suspended_after}
@@ -394,6 +481,8 @@ def idle_stretches(states: list[dict], samples: list[dict], visits: list[dict], 
     then and ended at most IDLE_CONTEXT_S before it), or None. after: the contexts that
     came to the front in the IDLE_RETURN_S after it, in order (at most AFTER_MAX).
     suspended_after: the computer went to sleep (or the agent stopped) right after it.
+    displays: what the screens showed during it (`stretch_displays`), or None when the
+    day has no display samples at all (an agent older than ticket 166).
     Seconds per hour follow `hourly` (each interval counts in the hour it began)."""
     segments = context_segments(samples, visits)
     starts = [s[0] for s in segments]
@@ -413,6 +502,7 @@ def idle_stretches(states: list[dict], samples: list[dict], visits: list[dict], 
             "start": run["start"], "end": run["end"], "seconds": run["seconds"], "hours": dict(hours),
             "before": _context(before) if before else None, "after": after,
             "suspended_after": run["next_state"] == "suspended",
+            "displays": stretch_displays(displays, run["start"], run["end"]) if displays else None,
         })
     return out
 
@@ -448,6 +538,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "GROUP BY t.title, t.status ORDER BY seconds DESC LIMIT 10",
         *args,
     )
+    displays = await fetch_displays(db, args)
     received = await db.fetchrow(
         "SELECT max(received_at) AS at FROM activity_samples WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s",
         *args,
@@ -539,7 +630,8 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "evidence": build_evidence(samples, visits, tz),
         "timeline": foreground_timeline(samples, visits),
         "longest_idle_s": longest_idle_s(states),
-        "idle_stretches": idle_stretches(states, samples, visits, tz),
+        "idle_stretches": idle_stretches(states, samples, visits, tz, displays),
+        "screens": screens_summary(displays, tz),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }
 

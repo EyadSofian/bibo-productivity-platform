@@ -253,6 +253,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.GET("/reports/employees/:id/browser", reportsH.Browser)
 	authed.GET("/reports/employees/:id/ai-summary", reportsH.AISummary)
 	authed.GET("/reports/employees/:id/states", reportsH.States)
+	authed.GET("/reports/employees/:id/displays", reportsH.Displays)
 	authed.GET("/reports/employees/:id/screenshots", reportsH.Screenshots)
 	authed.GET("/reports/employees/:id/presence", presenceH.Employee)
 	authed.GET("/screenshots/:client_uuid", reportsH.ScreenshotImage)

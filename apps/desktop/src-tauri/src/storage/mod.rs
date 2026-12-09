@@ -16,7 +16,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 /// Latest schema version. Bump when adding a migration below.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 /// A fresh client-generated UUID (v4), the backend's natural sync key.
 fn new_uuid() -> String {
@@ -102,6 +102,19 @@ pub struct PendingOsState {
     pub ts: i64,
     pub state: String,
     pub duration_s: i64,
+    pub updated_at: i64,
+}
+
+/// One display-context row (ticket 166): what one monitor showed for a stretch.
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingDisplay {
+    pub client_uuid: String,
+    pub ts: i64,
+    pub duration_s: i64,
+    pub display_index: i64,
+    pub is_primary: bool,
+    pub app_name: String,
+    pub window_title: Option<String>,
     pub updated_at: i64,
 }
 
@@ -201,6 +214,11 @@ impl Db {
         if version < 5 {
             conn.execute_batch(MIGRATION_5)?;
             version = 5;
+        }
+
+        if version < 6 {
+            conn.execute_batch(MIGRATION_6)?;
+            version = 6;
         }
 
         conn.pragma_update(None, "user_version", version)?;
@@ -511,6 +529,147 @@ impl Db {
         Ok(rows.len())
     }
 
+    /// Record one display-context snapshot (ticket 166): one observation per
+    /// monitor at `now`. A display still showing the same window extends its
+    /// newest row (`displays::merge_decision`); anything else inserts a row, after
+    /// cutting the previous one back to `now`. A display with no observation (only
+    /// its desktop showing) has its newest row cut back to `now` too.
+    ///
+    /// An extended row goes back to `synced = 0` with a strictly larger
+    /// `updated_at`, so `mark_display_synced` never marks an extension the
+    /// backend has not seen.
+    pub fn record_display_samples(
+        &self,
+        observations: &[crate::trackers::displays::DisplayObservation],
+        now: i64,
+    ) -> Result<()> {
+        use crate::trackers::displays::{merge_decision, trim_to, LastRow, Merge, OBSERVATION_S};
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let stamp = now_secs();
+        let last_of = |tx: &rusqlite::Transaction, display: i64| -> Result<Option<LastRow>> {
+            let mut stmt = tx.prepare(
+                "SELECT id, ts, duration_s, is_primary, app_name, window_title
+                 FROM display_sample WHERE display_index = ?1 ORDER BY ts DESC, id DESC LIMIT 1",
+            )?;
+            let mut rows = stmt.query_map(params![display], |r| {
+                Ok(LastRow {
+                    id: r.get(0)?,
+                    ts: r.get(1)?,
+                    duration_s: r.get(2)?,
+                    is_primary: r.get::<_, i64>(3)? != 0,
+                    app_name: r.get(4)?,
+                    window_title: r.get(5)?,
+                })
+            })?;
+            rows.next().transpose()
+        };
+        let set_duration = |tx: &rusqlite::Transaction, id: i64, duration: i64| -> Result<()> {
+            tx.execute(
+                "UPDATE display_sample SET duration_s = ?1, synced = 0,
+                        updated_at = MAX(?2, updated_at + 1)
+                 WHERE id = ?3",
+                params![duration, stamp, id],
+            )?;
+            Ok(())
+        };
+
+        for obs in observations {
+            let last = last_of(&tx, obs.display_index)?;
+            match merge_decision(last.as_ref(), obs, now) {
+                Merge::Extend { id, duration_s } => set_duration(&tx, id, duration_s)?,
+                Merge::Insert { trim } => {
+                    if let Some((id, duration)) = trim {
+                        set_duration(&tx, id, duration)?;
+                    }
+                    tx.execute(
+                        "INSERT INTO display_sample
+                           (ts, duration_s, display_index, is_primary, app_name, window_title,
+                            client_uuid, synced, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
+                        params![
+                            now,
+                            OBSERVATION_S,
+                            obs.display_index,
+                            obs.is_primary as i64,
+                            obs.app_name,
+                            obs.window_title,
+                            new_uuid(),
+                            stamp
+                        ],
+                    )?;
+                }
+            }
+        }
+
+        // Displays that showed nothing this time: their last window is gone.
+        let shown: Vec<i64> = observations.iter().map(|o| o.display_index).collect();
+        let open: Vec<i64> = {
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT display_index FROM display_sample WHERE ts + duration_s > ?1",
+            )?;
+            let rows = stmt.query_map(params![now], |r| r.get::<_, i64>(0))?;
+            rows.collect::<Result<Vec<_>>>()?
+        };
+        for display in open.into_iter().filter(|d| !shown.contains(d)) {
+            if let Some((id, duration)) = last_of(&tx, display)?.as_ref().and_then(|l| trim_to(l, now)) {
+                set_duration(&tx, id, duration)?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Display rows in `[from_ts, to_ts)`, oldest first.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn display_samples_between(&self, from_ts: i64, to_ts: i64) -> Result<Vec<PendingDisplay>> {
+        self.display_rows("ts >= ?1 AND ts < ?2 ORDER BY ts, display_index, id", params![from_ts, to_ts])
+    }
+
+    /// Pending display rows (oldest first, capped at `limit`) for a sync batch.
+    pub fn pending_display_samples(&self, limit: i64) -> Result<Vec<PendingDisplay>> {
+        self.display_rows("synced = 0 ORDER BY id LIMIT ?1", params![limit])
+    }
+
+    fn display_rows(&self, filter: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec<PendingDisplay>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT client_uuid, ts, duration_s, display_index, is_primary, app_name,
+                    window_title, updated_at
+             FROM display_sample WHERE {filter}"
+        ))?;
+        let rows = stmt
+            .query_map(args, |r| {
+                Ok(PendingDisplay {
+                    client_uuid: r.get(0)?,
+                    ts: r.get(1)?,
+                    duration_s: r.get(2)?,
+                    display_index: r.get(3)?,
+                    is_primary: r.get::<_, i64>(4)? != 0,
+                    app_name: r.get(5)?,
+                    window_title: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Mark display rows synced, but only at the revision that was sent: a row
+    /// extended after the batch was read keeps `synced = 0` and goes again.
+    pub fn mark_display_synced(&self, sent: &[(String, i64)]) -> Result<()> {
+        if sent.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "UPDATE display_sample SET synced = 1 WHERE client_uuid = ?1 AND updated_at <= ?2",
+        )?;
+        for (uuid, updated_at) in sent {
+            stmt.execute(params![uuid, updated_at])?;
+        }
+        Ok(())
+    }
+
     pub fn pending_os_states(&self, limit: i64) -> Result<Vec<PendingOsState>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -799,12 +958,101 @@ ALTER TABLE screenshot ADD COLUMN page_url   TEXT;
 ALTER TABLE screenshot ADD COLUMN page_title TEXT;
 "#;
 
+/// Migration v6: the display-context timeline (ticket 166): what each monitor
+/// showed, merged into stretches. Created with its sync bookkeeping in place.
+const MIGRATION_6: &str = r#"
+CREATE TABLE display_sample (
+    id            INTEGER PRIMARY KEY,
+    ts            INTEGER NOT NULL,
+    duration_s    INTEGER NOT NULL,
+    display_index INTEGER NOT NULL,
+    is_primary    INTEGER NOT NULL DEFAULT 0,
+    app_name      TEXT    NOT NULL,
+    window_title  TEXT,
+    client_uuid   TEXT    NOT NULL,
+    synced        INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL
+);
+CREATE INDEX idx_display_sample_ts ON display_sample(ts);
+CREATE INDEX idx_display_sample_display ON display_sample(display_index, ts);
+CREATE UNIQUE INDEX idx_display_sample_client_uuid ON display_sample(client_uuid);
+CREATE INDEX idx_display_sample_pending ON display_sample(id) WHERE synced = 0;
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn db() -> Db {
         Db::open_in_memory().expect("open in-memory db")
+    }
+
+    // ---------- display context (ticket 166) ----------
+
+    fn shown(index: i64, app: &str, title: Option<&str>) -> crate::trackers::displays::DisplayObservation {
+        crate::trackers::displays::DisplayObservation {
+            display_index: index,
+            is_primary: index == 0,
+            app_name: app.into(),
+            window_title: title.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn display_samples_merge_identical_windows_and_split_on_change() {
+        let db = db();
+        let zoom = shown(1, "zoom.us", Some("Zoom Meeting"));
+        let code = shown(0, "Code", Some("api.rs"));
+        db.record_display_samples(&[code.clone(), zoom.clone()], 1000).unwrap();
+        db.record_display_samples(&[code.clone(), zoom.clone()], 1060).unwrap();
+        db.record_display_samples(&[code.clone(), zoom], 1120).unwrap();
+        // Screen 2 switches to Claude 30 s later (the idle-moment sample).
+        db.record_display_samples(&[code, shown(1, "Claude", None)], 1150).unwrap();
+
+        let rows = db.display_samples_between(0, 10_000).unwrap();
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| (r.display_index, r.app_name.as_str(), r.ts, r.duration_s))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                (0, "Code", 1000, 210),     // 1150 - 1000 + 60
+                (1, "zoom.us", 1000, 150),  // cut back to the change at 1150
+                (1, "Claude", 1150, 60),
+            ]
+        );
+        assert!(rows[0].is_primary && !rows[1].is_primary);
+    }
+
+    #[test]
+    fn a_display_showing_only_its_desktop_ends_its_row() {
+        let db = db();
+        db.record_display_samples(&[shown(0, "Code", None), shown(1, "VLC", Some("Lesson 3"))], 1000)
+            .unwrap();
+        db.record_display_samples(&[shown(0, "Code", None)], 1020).unwrap();
+        let rows = db.display_samples_between(0, 10_000).unwrap();
+        let vlc = rows.iter().find(|r| r.app_name == "VLC").unwrap();
+        assert_eq!(vlc.duration_s, 20);
+    }
+
+    #[test]
+    fn an_extended_display_row_resyncs_and_a_stale_ack_does_not_hide_it() {
+        let db = db();
+        db.record_display_samples(&[shown(1, "Zoom", None)], 1000).unwrap();
+        let sent = db.pending_display_samples(100).unwrap();
+        assert_eq!(sent.len(), 1);
+        // The row grows after the batch was read...
+        db.record_display_samples(&[shown(1, "Zoom", None)], 1060).unwrap();
+        // ...so the ack for the old revision leaves it pending.
+        let acks: Vec<_> = sent.iter().map(|r| (r.client_uuid.clone(), r.updated_at)).collect();
+        db.mark_display_synced(&acks).unwrap();
+        let pending = db.pending_display_samples(100).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].duration_s, 120);
+        let acks: Vec<_> = pending.iter().map(|r| (r.client_uuid.clone(), r.updated_at)).collect();
+        db.mark_display_synced(&acks).unwrap();
+        assert!(db.pending_display_samples(100).unwrap().is_empty());
     }
 
     fn visit(url: &str, duration_s: i64) -> BrowserVisit {

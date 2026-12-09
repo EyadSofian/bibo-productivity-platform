@@ -65,6 +65,22 @@ type osStateIn struct {
 	UpdatedAt  int64  `json:"updated_at"`
 }
 
+// displayIn is one display-context stretch (ticket 166): the topmost window of
+// one monitor. Absent from agents that predate it.
+type displayIn struct {
+	ClientUUID   string  `json:"client_uuid"`
+	Ts           int64   `json:"ts"`
+	DurationS    int     `json:"duration_s"`
+	DisplayIndex int     `json:"display_index"`
+	IsPrimary    bool    `json:"is_primary"`
+	AppName      string  `json:"app_name"`
+	WindowTitle  *string `json:"window_title"`
+	UpdatedAt    int64   `json:"updated_at"`
+}
+
+// maxDisplayIndex bounds display_index (a smallint column); no desk has more.
+const maxDisplayIndex = 32
+
 // validOsStates mirrors the CHECK constraint on os_states.state. Validating here
 // turns a bad agent build into a 400 naming the field, rather than a 500 from the
 // database halfway through a batch.
@@ -81,6 +97,8 @@ type syncBatchReq struct {
 	Browser      []browserIn   `json:"browser"`
 	// Absent from older agents; an empty timeline is not an error.
 	OsStates []osStateIn `json:"os_states"`
+	// Absent from older agents (ticket 166).
+	DisplaySamples []displayIn `json:"display_samples"`
 }
 
 // Batch validates and idempotently upserts a sync batch, returning the accepted
@@ -98,7 +116,8 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		return
 	}
 	if len(req.Activity) > maxBatch || len(req.Keystrokes) > maxBatch ||
-		len(req.Browser) > maxBatch || len(req.OsStates) > maxBatch {
+		len(req.Browser) > maxBatch || len(req.OsStates) > maxBatch ||
+		len(req.DisplaySamples) > maxBatch {
 		badRequest(c, fmt.Sprintf("batch too large (max %d per kind)", maxBatch))
 		return
 	}
@@ -180,6 +199,32 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		accStates = append(accStates, st.ClientUUID)
 	}
 
+	displays := make([]store.DisplayRow, 0, len(req.DisplaySamples))
+	accDisplays := make([]string, 0, len(req.DisplaySamples))
+	for i, d := range req.DisplaySamples {
+		if err := validUUID(d.ClientUUID); err != nil {
+			badRequest(c, fmt.Sprintf("display_samples[%d]: %v", i, err))
+			return
+		}
+		if d.AppName == "" {
+			badRequest(c, fmt.Sprintf("display_samples[%d]: app_name required", i))
+			return
+		}
+		if d.DurationS <= 0 {
+			badRequest(c, fmt.Sprintf("display_samples[%d]: duration_s must be positive", i))
+			return
+		}
+		if d.DisplayIndex < 0 || d.DisplayIndex > maxDisplayIndex {
+			badRequest(c, fmt.Sprintf("display_samples[%d]: display_index out of range", i))
+			return
+		}
+		displays = append(displays, store.DisplayRow{
+			ClientUUID: d.ClientUUID, Ts: d.Ts, DurationS: d.DurationS, DisplayIndex: d.DisplayIndex,
+			IsPrimary: d.IsPrimary, AppName: d.AppName, WindowTitle: d.WindowTitle, ClientUpdatedAt: d.UpdatedAt,
+		})
+		accDisplays = append(accDisplays, d.ClientUUID)
+	}
+
 	businessID, err := h.store.ResolveBusinessForUser(c.Request.Context(), userID, req.BusinessID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -208,7 +253,7 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 	}
 
 	res, err := h.store.SyncBatch(c.Request.Context(), userID, businessID, req.DeviceID,
-		req.DeviceLabel, req.DeviceOS, req.AgentVersion, act, keys, brs, states)
+		req.DeviceLabel, req.DeviceOS, req.AgentVersion, act, keys, brs, states, displays...)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -218,7 +263,7 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		obs.Info("sync batch accepted",
 			"user", userID, "device", req.DeviceID,
 			"activity", len(accAct), "keystrokes", len(accKeys), "browser", len(accBrowser),
-			"os_states", len(accStates))
+			"os_states", len(accStates), "display_samples", len(accDisplays))
 	} else {
 		// The device is registered and alive, but an owner has turned its
 		// monitoring off, so the data was discarded. We still return the
@@ -236,6 +281,8 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 			"keystrokes": accKeys,
 			"browser":    accBrowser,
 			"os_states":  accStates,
+			// Ticket 166; older agents ignore the extra key.
+			"display_samples": accDisplays,
 		},
 		"monitoring_enabled": res.MonitoringEnabled,
 	})

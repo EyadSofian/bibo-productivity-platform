@@ -231,6 +231,7 @@ pub fn apply(s: &Settings, control: &crate::trackers::TrackerControl) {
         .capture_browser_urls
         .store(s.capture_browser_urls && consent_ok, Relaxed);
     control.managed_locked.store(s.managed_locked, Relaxed);
+    control.display_context_consented.store(consent_ok, Relaxed);
 }
 
 /// Whether the org controls capture settings for the signed-in employee. Default

@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::{AuthState, Session};
 use crate::storage::{
-    PendingActivity, PendingBrowser, PendingKeystroke, PendingOsState, PendingScreenshot,
+    PendingActivity, PendingBrowser, PendingDisplay, PendingKeystroke, PendingOsState,
+    PendingScreenshot,
 };
 
 /// A backend client bound to a base URL and the shared auth state.
@@ -223,6 +224,10 @@ struct BatchReq<'a> {
     /// Device-state timeline. Older backends ignore the unknown field, so a new
     /// agent stays compatible with a backend that has not been deployed yet.
     os_states: &'a [PendingOsState],
+    /// What each monitor showed (ticket 166). The backend binds JSON without
+    /// rejecting unknown fields, so an older server ignores it and acknowledges
+    /// none of these rows, which then stay pending.
+    display_samples: &'a [PendingDisplay],
 }
 
 /// The backend echoes back exactly the `client_uuid`s it accepted, per kind.
@@ -238,6 +243,9 @@ pub struct BatchAccepted {
     /// leaves those rows pending rather than marking them wrongly synced.
     #[serde(default)]
     pub os_states: Vec<String>,
+    /// Absent from a backend that predates ticket 166.
+    #[serde(default)]
+    pub display_samples: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -716,6 +724,7 @@ impl BackendClient {
         keystrokes: &[PendingKeystroke],
         browser: &[PendingBrowser],
         os_states: &[PendingOsState],
+        display_samples: &[PendingDisplay],
     ) -> Result<BatchResult, String> {
         let label = hostname::get()
             .ok()
@@ -732,6 +741,7 @@ impl BackendClient {
             keystrokes,
             browser,
             os_states,
+            display_samples,
         };
 
         // First attempt + one retry after a refresh on 401.
@@ -765,12 +775,13 @@ impl BackendClient {
             let parsed: BatchResp = resp.json().await.map_err(|e| e.to_string())?;
             crate::log_info!(
                 "sync",
-                "POST /v1/sync/batch -> {} (act={} keys={} br={} states={})",
+                "POST /v1/sync/batch -> {} (act={} keys={} br={} states={} displays={})",
                 status.as_u16(),
                 activity.len(),
                 keystrokes.len(),
                 browser.len(),
-                os_states.len()
+                os_states.len(),
+                display_samples.len()
             );
             return Ok(BatchResult {
                 accepted: parsed.accepted,

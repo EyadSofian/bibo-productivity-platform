@@ -22,6 +22,11 @@ to the same single model call in words; the model returns `behavior_insights`.
 Idle (ticket 165): `score` splits the day's idle into attended low-input work in the
 job's own tools and away time (`behavior.idle_split`, by the person's skill); the
 score, the metrics and the model's words count only away time as idle.
+
+Screens (ticket 166): the report's `screens` says how many monitors the day used and
+what the secondary ones showed (`secondary_top`, ≤5 apps by minutes); the model gets
+the same in words ("a meeting was open on the second screen for most of the
+afternoon"), and idle explained by a second screen is credited "(screen 2)".
 """
 
 from __future__ import annotations
@@ -43,7 +48,7 @@ from .facts import clean_prose, day_facts, is_browser
 from .llm import LLM
 from .names import normalize
 from .scoring import compute, units
-from .skills import Skill, role_guide, skill_for
+from .skills import CALL_TOOLS, MEETING_TOOLS, Skill, passive_hits, role_guide, skill_for
 
 log = logging.getLogger(__name__)
 CLASSIFY_BATCH = 40
@@ -248,6 +253,7 @@ class DayAnalysis:
                 "engaged_hours": m.get("engaged_hours"),
                 "attended_idle_contexts": m.get("attended_idle_contexts") or [],
             },
+            "screens": screens_report(f),
             "analysis": st.get("narrative"),
             "work": st.get("work"),
             "behavior": st.get("behavior"),
@@ -426,12 +432,63 @@ def build_context(
     }
     if attended := attended_idle_words(split):
         context["attended_idle"] = attended
+    if screens := screen_words(facts):
+        context["screens"] = screens
     if words := behavior_mod.context(behavior, skill):
         context["behavior"] = words
     return context, shown
 
 
 ATTENDED_WORDS_MIN = 5
+SCREEN_REPORT_TOP = 5
+SCREEN_WORDS_MIN = 15  # minutes on a secondary screen before the model is told
+SCREEN_WORDS_MAX = 3
+PARTS = {"morning": range(5, 11), "midday": range(11, 14), "afternoon": range(14, 18), "evening": range(18, 24)}
+ORDINALS = {1: "second", 2: "third", 3: "fourth"}
+
+
+def screens_report(facts: dict) -> dict:
+    """The report's `screens`: {count (monitors seen; 0 = no display data, e.g. an older
+    agent), secondary_top: [{app, minutes}] (what the non-primary screens showed, ≤5)}."""
+    screens = facts.get("screens") or {}
+    per: dict[str, int] = {}
+    for e in screens.get("secondary") or []:
+        per[e["app"]] = per.get(e["app"], 0) + int(e["seconds"])
+    top = sorted(per.items(), key=lambda kv: (-kv[1], kv[0]))[:SCREEN_REPORT_TOP]
+    return {"count": int(screens.get("count") or 0),
+            "secondary_top": [{"app": a, "minutes": round(s / 60)} for a, s in top if round(s / 60) > 0]}
+
+
+def _screen_thing(entry: dict) -> str:
+    ctx = {"kind": "browser" if is_browser(entry["app"]) else "app", "name": entry["app"], "title": entry.get("title") or ""}
+    if passive_hits(MEETING_TOOLS, ctx):
+        return "a meeting"
+    if passive_hits(CALL_TOOLS, ctx):
+        return "a call"
+    return entry["app"]
+
+
+def screen_words(facts: dict) -> list[str]:
+    """What the secondary screens showed, in words for the model (no digits): one line
+    per app shown there at least SCREEN_WORDS_MIN minutes (≤3), with the part of the day
+    it was open most and how much of the time the computer was on then."""
+    screens = facts.get("screens") or {}
+    on_by_hour = {h["hour"]: h["active_s"] + h["idle_s"] for h in facts.get("hourly") or []}
+    out = []
+    for e in screens.get("secondary") or []:
+        if e["seconds"] < SCREEN_WORDS_MIN * 60 or len(out) >= SCREEN_WORDS_MAX:
+            continue
+        by_part = {p: sum(int(e["by_hour"].get(h, e["by_hour"].get(str(h), 0))) for h in hours) for p, hours in PARTS.items()}
+        part = max(by_part, key=lambda p: by_part[p])
+        if not by_part[part]:
+            continue
+        on = sum(on_by_hour.get(h, 0) for h in PARTS[part])
+        share = by_part[part] / on if on else 0
+        how = (f"for most of the {part}" if share >= 0.5 else f"for part of the {part}" if share >= 0.25
+               else f"for {behavior_mod.duration_words(by_part[part] / 60)} in the {part}")
+        screen = f"the {ORDINALS[e['display_index']]} screen" if e["display_index"] in ORDINALS else "another screen"
+        out.append(f"{_screen_thing(e)} was open on {screen} {how}")
+    return out
 
 
 def attended_idle_words(split: dict) -> dict | None:

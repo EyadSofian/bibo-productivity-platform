@@ -34,6 +34,11 @@ Definitions (all pure functions, unit-tested):
      (skipping neutral surfaces) is a core or supporting item or a passive tool of the
      job, with no lock or login screen before it (no unlock), and the computer did not
      go to sleep right after it. The day's last stretch with no return is away.
+  Second screens (ticket 166): a stretch is ALSO attended when, during it, one display
+  showed the job's passive tools for most of it (DISPLAY_MAJORITY; `display_evidence`
+  over `stretch["displays"]`, no lock screen on any display), within the limit of the
+  tool shown most and with the same return rule. When both routes hold, the display
+  evidence names the context, marked "(screen N)" when it was not the primary display.
   `idle_pct` is the away (unexplained) share of active + idle time; `raw_idle_pct` the
   plain no-input share; `attended_idle_min` the attended time; `longest_idle_min` the
   longest away stretch.
@@ -191,20 +196,76 @@ def came_back_to_work(stretch: dict, labels: dict, skill: Skill) -> tuple[bool, 
     return False, "no_return"
 
 
-def classify_idle(stretch: dict, labels: dict, skill: Skill) -> tuple[str, str]:
-    """(attended | away, reason) for one idle stretch of `facts.idle_stretches`."""
+# A display must show the job's passive tools for at least this share of a stretch.
+DISPLAY_MAJORITY = 0.5
+
+
+def screen_label(ctx: dict, display_index: int, is_primary: bool) -> str:
+    """How an attended context is named: "Zoom", or "Zoom (screen 2)" off the primary."""
+    name = ctx.get("display") or ctx["name"]
+    return name if is_primary else f"{name} (screen {display_index + 1})"
+
+
+def display_evidence(stretch: dict, skill: Skill) -> dict | None:
+    """The display that showed the job's passive tools for most of the stretch:
+    {context, limit, display_index, is_primary, seconds}, or None. Contexts of a display
+    that match a passive tool are added up (a meeting's title changes); the one shown
+    longest names it and sets the limit. A lock screen on any display means none."""
+    shown = stretch.get("displays") or []
+    if any(d["kind"] == "lock" for d in shown):
+        return None
+    per: dict[int, dict] = {}
+    for d in shown:
+        limit = skill.attended_limit_min(d)
+        if limit is None:
+            continue
+        e = per.setdefault(d["display_index"], {"display_index": d["display_index"], "is_primary": d["is_primary"],
+                                                "seconds": 0, "context": d, "limit": limit, "top": 0})
+        e["seconds"] += d["seconds"]
+        if d["seconds"] > e["top"]:
+            e["context"], e["limit"], e["top"] = d, limit, d["seconds"]
+    # Of the displays that qualify, one whose tool's limit covers the stretch wins (a
+    # meeting on screen 2 explains what the editor on screen 1 cannot), then the longest.
+    qualifying = [e for e in per.values() if e["seconds"] >= DISPLAY_MAJORITY * stretch["seconds"]]
+    best = max(qualifying, default=None, key=lambda e: (
+        stretch["seconds"] <= e["limit"] * 60, e["seconds"], e["is_primary"], -e["display_index"]))
+    if not best:
+        return None
+    return {k: best[k] for k in ("context", "limit", "display_index", "is_primary", "seconds")}
+
+
+def judge_idle(stretch: dict, labels: dict, skill: Skill) -> tuple[str, str, str | None]:
+    """(attended | away, reason, the context it is credited to) for one idle stretch of
+    `facts.idle_stretches`. The display route (ticket 166) is tried first; the context
+    in front when input stopped is the fallback."""
     before = stretch.get("before")
+    if before and before["kind"] == "lock":
+        return AWAY, "locked", None
+    evidence = display_evidence(stretch, skill)
+    display_why = None
+    if evidence:
+        if stretch["seconds"] > evidence["limit"] * 60:
+            display_why = "too_long"
+        else:
+            back, why = came_back_to_work(stretch, labels, skill)
+            if not back:
+                return AWAY, why, None  # the return rule is the same for both routes
+            return ATTENDED, "", screen_label(evidence["context"], evidence["display_index"], evidence["is_primary"])
     if not before:
-        return AWAY, "no_context"
-    if before["kind"] == "lock":
-        return AWAY, "locked"
+        return AWAY, display_why or "no_context", None
     limit = skill.attended_limit_min(before)
     if limit is None:
-        return AWAY, "not_passive"
+        return AWAY, display_why or "not_passive", None
     if stretch["seconds"] > limit * 60:
-        return AWAY, "too_long"
+        return AWAY, "too_long", None
     back, why = came_back_to_work(stretch, labels, skill)
-    return (ATTENDED, "") if back else (AWAY, why)
+    return (ATTENDED, "", before.get("display") or before["name"]) if back else (AWAY, why, None)
+
+
+def classify_idle(stretch: dict, labels: dict, skill: Skill) -> tuple[str, str]:
+    """(attended | away, reason) for one idle stretch of `facts.idle_stretches`."""
+    cls, reason, _ = judge_idle(stretch, labels, skill)
+    return cls, reason
 
 
 def idle_split(facts: dict, labels: dict, skill: Skill | None = None) -> dict:
@@ -222,10 +283,10 @@ def idle_split(facts: dict, labels: dict, skill: Skill | None = None) -> dict:
     contexts: dict[str, int] = defaultdict(int)
     by_hour: dict[int, int] = defaultdict(int)
     for st in stretches:
-        cls, _ = classify_idle(st, labels, skill)
+        cls, _, credited = judge_idle(st, labels, skill)
         if cls == ATTENDED:
             attended += st["seconds"]
-            contexts[st["before"].get("display") or st["before"]["name"]] += st["seconds"]
+            contexts[credited or "unknown"] += st["seconds"]
             for hour, secs in (st.get("hours") or {}).items():
                 by_hour[int(hour)] += secs
         else:

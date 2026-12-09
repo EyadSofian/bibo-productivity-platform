@@ -247,6 +247,21 @@ func (h *ReportsHandler) States(c *gin.Context) {
 	c.JSON(http.StatusOK, report)
 }
 
+// Displays returns what each of the employee's monitors showed (ticket 166):
+// the topmost window per monitor, merged into stretches.
+func (h *ReportsHandler) Displays(c *gin.Context) {
+	ownerID, empID, from, to, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	samples, err := h.store.DisplayReport(c.Request.Context(), empID, ownerID, from, to)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"samples": samples})
+}
+
 func (h *ReportsHandler) scope(c *gin.Context) (ownerID, empID string, from, to int64, ok bool) {
 	ownerID, _ = auth.UserID(c)
 	empID = c.Param("id")

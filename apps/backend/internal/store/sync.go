@@ -64,6 +64,19 @@ type OsStateRow struct {
 	ClientUpdatedAt int64
 }
 
+// DisplayRow is one display-context stretch (ticket 166): the topmost window of
+// one monitor. display_index 0 is the primary monitor.
+type DisplayRow struct {
+	ClientUUID      string
+	Ts              int64
+	DurationS       int
+	DisplayIndex    int
+	IsPrimary       bool
+	AppName         string
+	WindowTitle     *string
+	ClientUpdatedAt int64
+}
+
 // DomainOf extracts the hostname a visit belongs to, or nil when the URL has
 // none — which includes the reserved on/off marker values, that are not URLs.
 //
@@ -167,6 +180,18 @@ ON CONFLICT (client_uuid) DO UPDATE SET
   state = EXCLUDED.state, ts = EXCLUDED.ts, duration_s = EXCLUDED.duration_s,
   client_updated_at = EXCLUDED.client_updated_at, received_at = now()`
 
+	displayUpsert = `
+INSERT INTO display_samples
+  (client_uuid, user_id, business_id, device_id, ts, duration_s, display_index, is_primary,
+   app_name, window_title, client_updated_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+ON CONFLICT (client_uuid) DO UPDATE SET
+  ts = EXCLUDED.ts, duration_s = EXCLUDED.duration_s, display_index = EXCLUDED.display_index,
+  is_primary = EXCLUDED.is_primary, app_name = EXCLUDED.app_name,
+  window_title = EXCLUDED.window_title,
+  client_updated_at = EXCLUDED.client_updated_at, received_at = now()
+WHERE display_samples.user_id = EXCLUDED.user_id`
+
 	// business_id/os/agent_version are COALESCEd so a sparse heartbeat (which may
 	// omit os/version) never nulls out what a fuller sync already recorded.
 	// last_seen_at is bumped unconditionally — the device is alive even when its
@@ -199,7 +224,8 @@ RETURNING monitoring_enabled AND deleted_at IS NULL`
 // choke point every device's data passes through, rather than in the agent,
 // which is the untrusted side.
 func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID string, label, os, agentVersion *string,
-	act []ActivityRow, ks []KeystrokeRow, br []BrowserRow, states []OsStateRow) (SyncResult, error) {
+	act []ActivityRow, ks []KeystrokeRow, br []BrowserRow, states []OsStateRow,
+	displays ...DisplayRow) (SyncResult, error) {
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -221,7 +247,7 @@ func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID stri
 		}
 		return SyncResult{
 			MonitoringEnabled: false,
-			Dropped:           len(act) + len(ks) + len(br) + len(states),
+			Dropped:           len(act) + len(ks) + len(br) + len(states) + len(displays),
 		}, nil
 	}
 
@@ -244,6 +270,11 @@ func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID stri
 	for _, st := range states {
 		batch.Queue(osStateUpsert, st.ClientUUID, userID, businessID, deviceID,
 			st.State, st.Ts, st.DurationS, st.ClientUpdatedAt)
+	}
+
+	for _, d := range displays {
+		batch.Queue(displayUpsert, d.ClientUUID, userID, businessID, deviceID,
+			d.Ts, d.DurationS, d.DisplayIndex, d.IsPrimary, d.AppName, d.WindowTitle, d.ClientUpdatedAt)
 	}
 
 	if batch.Len() > 0 {

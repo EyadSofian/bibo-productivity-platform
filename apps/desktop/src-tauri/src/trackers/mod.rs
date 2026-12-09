@@ -19,6 +19,7 @@ use std::path::Path;
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use chrono_tz::Tz;
 
+pub mod displays;
 pub mod os_state;
 
 use crate::platform::ActiveWindowInfo;
@@ -85,6 +86,9 @@ pub struct TrackerControl {
     /// so resuming here turns the common case into a single encode instead of a
     /// full walk down the ladder (audit P0-3).
     pub remote_ladder_rung: AtomicUsize,
+    /// The display-context sampler (ticket 166) may run: first-run consent on
+    /// Windows, always on macOS (TCC gates it there), like the other captures.
+    pub display_context_consented: AtomicBool,
 }
 
 impl TrackerControl {
@@ -106,6 +110,7 @@ impl TrackerControl {
             count_keystrokes: AtomicBool::new(true),
             managed_locked: AtomicBool::new(false),
             remote_ladder_rung: AtomicUsize::new(0),
+            display_context_consented: AtomicBool::new(!cfg!(target_os = "windows")),
         }
     }
 
@@ -398,7 +403,11 @@ impl WindowTracker {
 
 /// Spawn the active-window + idle tracker on a background thread.
 pub fn start(db: Arc<Db>, control: Arc<TrackerControl>) {
-    thread::spawn(move || run(db, control));
+    // The display-context sampler (ticket 166) also samples the moment the user
+    // goes idle, which only this loop knows.
+    let (went_idle, wake) = std::sync::mpsc::channel();
+    displays::start(db.clone(), control.clone(), wake);
+    thread::spawn(move || run(db, control, went_idle));
 }
 
 // ---------- Windows browser address-bar fallback ----------
@@ -1232,8 +1241,9 @@ pub fn start_screenshots(db: Arc<Db>, control: Arc<TrackerControl>, dir: std::pa
     });
 }
 
-fn run(db: Arc<Db>, control: Arc<TrackerControl>) {
+fn run(db: Arc<Db>, control: Arc<TrackerControl>, went_idle: std::sync::mpsc::Sender<()>) {
     let mut tracker = WindowTracker::default();
+    let mut was_idle = false;
     // Runs alongside the window tracker on the same poll: one records which app
     // had focus, the other records what the machine itself was doing, so idle and
     // suspended time exist as data instead of as missing rows (audit P0-2).
@@ -1248,6 +1258,14 @@ fn run(db: Arc<Db>, control: Arc<TrackerControl>) {
         let idle = crate::platform::idle_seconds();
         let active = !paused && idle < threshold as f64;
         let now = now_ts();
+
+        // Input just stopped for the idle threshold: record what every screen
+        // shows now, before anything changes (ticket 166).
+        let is_idle = !paused && !active;
+        if is_idle && !was_idle {
+            let _ = went_idle.send(());
+        }
+        was_idle = is_idle;
 
         let win = if active {
             crate::platform::active_window()
