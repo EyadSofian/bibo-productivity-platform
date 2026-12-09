@@ -18,6 +18,10 @@ switching, communication share, pattern) is computed in `score` from the
 foreground timeline and the labels, set against peers in the same role and the
 person's own previous days (medians of stored reports, read in `load`), and given
 to the same single model call in words; the model returns `behavior_insights`.
+
+Idle (ticket 165): `score` splits the day's idle into attended low-input work in the
+job's own tools and away time (`behavior.idle_split`, by the person's skill); the
+score, the metrics and the model's words count only away time as idle.
 """
 
 from __future__ import annotations
@@ -70,6 +74,7 @@ class DayState(TypedDict, total=False):
     metrics: dict
     history: list
     behavior: dict | None
+    idle: dict
     narrative: dict | None
     work: dict | None
     report: dict
@@ -84,6 +89,10 @@ SYSTEM_SURFACES = (
 def is_system_surface(name: str) -> bool:
     n = name.lower()
     return any(s in n for s in SYSTEM_SURFACES)
+
+
+def person_skill(person: dict) -> Skill:
+    return skill_for(person.get("job"), person.get("department"), person.get("department_path"))
 
 
 def role_key(person: dict) -> str:
@@ -173,16 +182,17 @@ class DayAnalysis:
         return {(r["kind"], r["name"]): {"label": r["label"], "category": r["category"]} for r in rows}
 
     async def score(self, st: DayState) -> dict:
-        metrics = compute(st["facts"], st["labels"], self.s.target_active_hours, st["language"])
-        return {"metrics": metrics, "behavior": self._behavior(st, st["labels"], metrics)}
+        skill = person_skill(st["person"])
+        idle = behavior_mod.idle_split(st["facts"], st["labels"], skill)
+        metrics = compute(st["facts"], st["labels"], self.s.target_active_hours, st["language"], skill, idle)
+        return {"metrics": metrics, "idle": idle, "behavior": self._behavior(st, st["labels"], metrics, idle)}
 
-    def _behavior(self, st: DayState, labels: dict, metrics: dict) -> dict | None:
+    def _behavior(self, st: DayState, labels: dict, metrics: dict, idle: dict | None = None) -> dict | None:
         """The day's behavior, or None when the day has too little data (as the score)."""
         if metrics["verdict"] == "insufficient_data":
             return None
-        p = st["person"]
-        skill = skill_for(p.get("job"), p.get("department"), p.get("department_path"))
-        return behavior_mod.build(st["facts"], labels, skill, st["user_id"], st.get("history") or [], self.s.timezone)
+        skill = person_skill(st["person"])
+        return behavior_mod.build(st["facts"], labels, skill, st["user_id"], st.get("history") or [], self.s.timezone, idle)
 
     def needs_text(self, st: DayState) -> str:
         wanted = st.get("with_text", True) and self.llm is not None
@@ -205,16 +215,18 @@ class DayAnalysis:
         st: DayState = {"business_id": business_id, "user_id": user_id, "day": day, "language": language}
         st.update(await self.load(st))  # type: ignore[typeddict-item]
         labels = with_system_labels(await self._labels(business_id, role_key(st["person"])), units(st["facts"]))
-        metrics = compute(st["facts"], labels, self.s.target_active_hours, language)
         p = st["person"]
-        skill = skill_for(p.get("job"), p.get("department"), p.get("department_path"))
-        behavior = self._behavior(st, labels, metrics)
+        skill = person_skill(p)
+        idle = behavior_mod.idle_split(st["facts"], labels, skill)
+        metrics = compute(st["facts"], labels, self.s.target_active_hours, language, skill, idle)
+        behavior = self._behavior(st, labels, metrics, idle)
         context, shown = build_context(p, st["facts"], metrics, labels, skill, behavior)
         return {"person": p, "facts": st["facts"], "labels": labels, "metrics": metrics, "skill": skill.key,
                 "behavior": behavior, "context": context, "shown": shown}
 
     async def save(self, st: DayState) -> dict:
         p, f, m = st["person"], st["facts"], st["metrics"]
+        attended_by_hour = (st.get("idle") or {}).get("by_hour") or {}
         report: dict[str, Any] = {
             "employee": {k: p[k] for k in ("user_id", "name", "name_ar", "job", "department", "department_path", "manager")},
             "day": f["day"],
@@ -226,15 +238,24 @@ class DayAnalysis:
                 "span_hours": m["span_hours"],
                 "on_hours": round(f["on_s"] / 3600, 2),
                 "active_hours": m["active_hours"],
+                # idle_* = away (unexplained) idle; raw_idle_* = no input at all (ticket 165).
                 "idle_hours": m["idle_hours"],
                 "idle_pct": m["idle_pct"],
+                "raw_idle_hours": m.get("raw_idle_hours"),
+                "raw_idle_pct": m.get("raw_idle_pct"),
+                "attended_idle_hours": m.get("attended_idle_hours"),
+                "away_idle_hours": m.get("away_idle_hours"),
+                "engaged_hours": m.get("engaged_hours"),
+                "attended_idle_contexts": m.get("attended_idle_contexts") or [],
             },
             "analysis": st.get("narrative"),
             "work": st.get("work"),
             "behavior": st.get("behavior"),
             "apps": [{"name": a["name"], "minutes": round(a["seconds"] / 60), "label": st["labels"].get(("app", a["name"]), {}).get("label", "browser" if a["browser"] else None)} for a in f["apps"][:12]],
             "sites": [{"domain": d["domain"], "minutes": round(d["seconds"] / 60), "label": st["labels"].get(("domain", d["domain"]), {}).get("label")} for d in f["domains"][:12]],
-            "hourly": [{"hour": h["hour"], "active_min": round(h["active_s"] / 60), "idle_min": round(h["idle_s"] / 60), "top_app": h["top_app"], "top_site": h["top_domain"]} for h in f["hourly"]],
+            "hourly": [{"hour": h["hour"], "active_min": round(h["active_s"] / 60), "idle_min": round(h["idle_s"] / 60),
+                        "attended_idle_min": round(attended_by_hour.get(h["hour"], 0) / 60),
+                        "top_app": h["top_app"], "top_site": h["top_domain"]} for h in f["hourly"]],
             "input": f["input"],
             "tasks": f["tasks"],
             "evidence": [
@@ -380,8 +401,10 @@ def build_context(
     `behavior` (the day's, from `behavior.build`) is sent in words only.
     """
     m = metrics
-    skill = skill or skill_for(person.get("job"), person.get("department"), person.get("department_path"))
+    skill = skill or person_skill(person)
     shown = context_evidence(facts["evidence"], labels)
+    split = behavior_mod.idle_split(facts, labels, skill)
+    # idle_pct is the away (unexplained) share only (ticket 165).
     focus, idle = m["focus_pct"] or 0, m["idle_pct"] or 0
     context = {
         "role_guide": role_guide(skill),
@@ -397,23 +420,39 @@ def build_context(
             for label in ("core", "supporting", "non_work")
             if (names := [r["name"] for r in m["top_work"] + m["top_non_work"] if r["label"] == label])
         },
-        "day_parts": _day_parts(facts["hourly"]),
+        "day_parts": _day_parts(facts["hourly"], split["by_hour"]),
         "logged_tasks": [t["title"] for t in facts["tasks"]],
         "evidence": [[e["id"], e["source"], e["title"], max(1, round(e["seconds"] / 60))] for e in shown],
     }
+    if attended := attended_idle_words(split):
+        context["attended_idle"] = attended
     if words := behavior_mod.context(behavior, skill):
         context["behavior"] = words
     return context, shown
 
 
-def _day_parts(hourly: list[dict]) -> list[dict]:
-    """Hours grouped into morning / midday / afternoon / evening, in words only."""
+ATTENDED_WORDS_MIN = 5
+
+
+def attended_idle_words(split: dict) -> dict | None:
+    """Attended idle for the model, in words: how long, and in which tools (≤3)."""
+    minutes = split["attended_s"] / 60
+    if minutes < ATTENDED_WORDS_MIN:
+        return None
+    return {"time": behavior_mod.duration_words(minutes), "in": [c["context"] for c in split["contexts"]]}
+
+
+def _day_parts(hourly: list[dict], attended_by_hour: dict | None = None) -> list[dict]:
+    """Hours grouped into morning / midday / afternoon / evening, in words only.
+    Attended idle (`behavior.idle_split`) counts as engaged, not idle."""
+    attended_by_hour = attended_by_hour or {}
     parts = {"morning": range(5, 11), "midday": range(11, 14), "afternoon": range(14, 18), "evening": range(18, 24)}
     out = []
     for name, hours in parts.items():
         rows = [h for h in hourly if h["hour"] in hours]
-        active = sum(h["active_s"] for h in rows)
-        idle = sum(h["idle_s"] for h in rows)
+        attended = sum(min(h["idle_s"], attended_by_hour.get(h["hour"], 0)) for h in rows)
+        active = sum(h["active_s"] for h in rows) + attended
+        idle = sum(h["idle_s"] for h in rows) - attended
         if not active and not idle:
             continue
         # The browser's own name says nothing; its site does.

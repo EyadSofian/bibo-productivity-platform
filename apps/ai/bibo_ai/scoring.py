@@ -4,32 +4,45 @@ The formula is fixed in code and returned with every report as `basis`, so a
 manager can see exactly why a score is what it is.
 
     focus       = (core + supporting time) / labelled time
-    idle_ratio  = idle / (active + idle)
-    presence    = min(1, active hours / target active hours)
+    idle_ratio  = away idle / (active + idle)
+    presence    = min(1, engaged hours / target active hours)
     score       = 100 × (0.60 × focus + 0.25 × (1 − idle_ratio) + 0.15 × presence)
 
 Neutral time (lock screen, file manager, the agent itself) and browser time
 with no known site are left out of `focus`: they say nothing either way.
+
+Idle (ticket 165, `behavior.idle_split`): raw idle is time with no keyboard or mouse
+input. Part of it is attended work in the job's own tools (watching an AI agent or a
+build, reviewing a lesson, a meeting, a call: see `skills.Skill.passive_tools`); the
+rest is away (unexplained). `idle_pct`/`idle_hours` are the away part; `raw_idle_*`
+the plain no-input figures; engaged = active + attended idle.
 """
 
 from __future__ import annotations
+
+from .behavior import idle_split
+from .skills import Skill
 
 LABELS = ("core", "supporting", "neutral", "non_work")
 MIN_ACTIVE_S = 30 * 60
 
 BASIS = {
     "en": (
-        "score = 100 × (0.60 × focus + 0.25 × (1 − idle ratio) + 0.15 × min(1, active hours ÷ {target}h)). "
+        "score = 100 × (0.60 × focus + 0.25 × (1 − idle ratio) + 0.15 × min(1, engaged hours ÷ {target}h)). "
         "focus = time in apps and sites that are core or supporting for the job ÷ all labelled time. "
         "Labels are decided per job by the AI layer and cached; neutral time is excluded. "
-        "Idle is time with no keyboard or mouse input; calls and meetings away from the keyboard count as idle. "
+        "Idle ratio = unexplained time away from the keyboard ÷ (active + idle time). Time with little input spent "
+        "watching an AI agent or a build, a lesson, a meeting or a call in the job's own tools counts as work "
+        "(engaged hours = active + that time), within a time limit set per job. "
         "A guide for a conversation, not a basis for pay or discipline on its own."
     ),
     "ar": (
-        "الدرجة = 100 × (0.60 × التركيز + 0.25 × (1 − نسبة الخمول) + 0.15 × أقل قيمة بين 1 و(ساعات النشاط ÷ {target} ساعات)). "
+        "الدرجة = 100 × (0.60 × التركيز + 0.25 × (1 − نسبة الخمول) + 0.15 × أقل قيمة بين 1 و(ساعات الانشغال ÷ {target} ساعات)). "
         "التركيز = وقت البرامج والمواقع الأساسية أو المساعدة لوظيفته ÷ كل الوقت المصنَّف. "
         "التصنيف يتحدد لكل وظيفة بواسطة الذكاء الاصطناعي ويتخزن، والوقت المحايد مش بيتحسب. "
-        "الخمول = وقت من غير كيبورد أو ماوس، والمكالمات والاجتماعات بعيد عن الجهاز بتتحسب خمول. "
+        "نسبة الخمول = الوقت غير المبرَّر بعيد عن الكيبورد والماوس ÷ (وقت النشاط + الخمول). "
+        "الوقت اللي من غير إدخال وهو بيتابع وكيل ذكاء اصطناعي أو build أو درس أو اجتماع أو مكالمة في أدوات شغله "
+        "بيتحسب شغل (ساعات الانشغال = النشاط + الوقت ده)، في حدود مدة محددة لكل وظيفة. "
         "دي مؤشر يفتح نقاش، مش أساس لوحده لمرتب أو جزاء."
     ),
 }
@@ -42,7 +55,12 @@ def units(facts: dict) -> list[dict]:
     return out
 
 
-def compute(facts: dict, labels: dict[tuple[str, str], dict], target_active_hours: float, language: str = "ar") -> dict:
+def compute(
+    facts: dict, labels: dict[tuple[str, str], dict], target_active_hours: float, language: str = "ar",
+    skill: Skill | None = None, idle: dict | None = None,
+) -> dict:
+    """The day's metrics. `idle` is the day's `behavior.idle_split` for the person's
+    skill (computed here when not given)."""
     by_label = {label: 0 for label in LABELS}
     unlabelled = 0
     breakdown = []
@@ -56,10 +74,14 @@ def compute(facts: dict, labels: dict[tuple[str, str], dict], target_active_hour
 
     breakdown.sort(key=lambda b: -b["seconds"])
     labelled = by_label["core"] + by_label["supporting"] + by_label["non_work"]
-    active, idle = facts["active_s"], facts["idle_s"]
+    split = idle or idle_split(facts, labels, skill)
+    active, raw_idle = facts["active_s"], split["raw_s"]
+    attended, away = split["attended_s"], split["away_s"]
+    engaged = active + attended
     focus = (by_label["core"] + by_label["supporting"]) / labelled if labelled else None
-    idle_ratio = idle / (active + idle) if (active + idle) else None
-    presence = min(1.0, active / (target_active_hours * 3600)) if target_active_hours > 0 else 1.0
+    idle_ratio = away / (active + raw_idle) if (active + raw_idle) else None
+    raw_ratio = raw_idle / (active + raw_idle) if (active + raw_idle) else None
+    presence = min(1.0, engaged / (target_active_hours * 3600)) if target_active_hours > 0 else 1.0
 
     enough = active >= MIN_ACTIVE_S and focus is not None
     score = round(100 * (0.60 * focus + 0.25 * (1 - (idle_ratio or 0)) + 0.15 * presence)) if enough else None
@@ -79,11 +101,18 @@ def compute(facts: dict, labels: dict[tuple[str, str], dict], target_active_hour
         "score": score,
         "verdict": verdict,
         "active_hours": hours(active),
-        "idle_hours": hours(idle),
+        # Away (unexplained) idle; the plain no-input figures are raw_idle_* (ticket 165).
+        "idle_hours": hours(away),
         "span_hours": hours(facts["span_s"]),
         "first_activity": facts["first_activity"],
         "last_activity": facts["last_activity"],
         "idle_pct": round(100 * idle_ratio) if idle_ratio is not None else None,
+        "raw_idle_pct": round(100 * raw_ratio) if raw_ratio is not None else None,
+        "raw_idle_hours": hours(raw_idle),
+        "attended_idle_hours": hours(attended),
+        "away_idle_hours": hours(away),
+        "engaged_hours": hours(engaged),
+        "attended_idle_contexts": split["contexts"],
         "focus_pct": round(100 * focus) if focus is not None else None,
         # Share of labelled time in the job's own main tools, a stricter view than focus.
         "core_pct": round(100 * by_label["core"] / labelled) if labelled else None,

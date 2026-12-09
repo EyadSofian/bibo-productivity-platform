@@ -145,6 +145,20 @@ def peer_history(n_peers: int = 4, days: int = 10) -> list[dict]:
     return rows
 
 
+def realistic_idle_stretches() -> list[dict]:
+    """Idle stretches of the operation lead (ticket 165): calls on the PBX and waits on
+    Chatwoot (attended), a lunch break and the end of the day (away)."""
+    def ctx(kind, name):
+        return {"kind": kind, "name": name, "title": "", "path": "", "display": name}
+
+    pbx, chat, wa = ctx("domain", "engosoft-pbx.ras.yeastar.com"), ctx("domain", "chat.engosoft.com"), ctx("domain", "web.whatsapp.com")
+    t = int(datetime(2026, 12, 8, 10, 0, tzinfo=TZ).timestamp())
+    rows = [(0, 15, pbx, [chat]), (60, 8, chat, [chat]), (120, 18, pbx, [ctx("domain", "engosoft.com")]), (180, 9, wa, [chat]),
+            (240, 45, chat, [chat]), (300, 12, ctx("domain", "outlook.live.com"), [chat]), (500, 30, chat, [])]
+    return [{"start": t + a * 60, "end": t + (a + m) * 60, "seconds": m * 60, "hours": {10 + a // 60: m * 60},
+             "before": before, "after": after, "suspended_after": False} for a, m, before, after in rows]
+
+
 def realistic_facts() -> dict:
     evidence = realistic_evidence()
     domains: dict[str, int] = {}
@@ -168,13 +182,14 @@ def realistic_facts() -> dict:
         "evidence": evidence,
         "timeline": realistic_timeline(),
         "longest_idle_s": 2700,
+        "idle_stretches": realistic_idle_stretches(),
     }
 
 
 @pytest.fixture
 def day():
     facts = realistic_facts()
-    metrics = compute(facts, LABELS, 6, "ar")
     skill = skill_for(PERSON["job"], PERSON["department"], PERSON["department_path"])
+    metrics = compute(facts, LABELS, 6, "ar", skill)
     beh = behavior.build(facts, LABELS, skill, "u1", peer_history(), TZ)
     return {"person": dict(PERSON), "facts": facts, "labels": dict(LABELS), "metrics": metrics, "behavior": beh}

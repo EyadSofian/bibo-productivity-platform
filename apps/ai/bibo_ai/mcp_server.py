@@ -28,7 +28,8 @@ INSTRUCTIONS = """BiBo productivity data for the employees of one company: who s
 How to use it:
 - Names can be Arabic or English ("عبد الرحمن" or "Abdelrahman"). Call bibo_find_employee first when a name could match several people, then pass the returned user_id.
 - Every number comes from measured data. Quote the numbers as returned; do not estimate or recompute them.
-- When you mention a score, also say what it is based on (the `basis` field), and that idle time includes calls and meetings away from the keyboard.
+- When you mention a score, also say what it is based on (the `basis` field).
+- `idle_pct` / `idle_hours` are UNEXPLAINED idle: time away from the job's work tools, not raw no-input time. Low-input time spent in the job's own tools (watching an AI agent or a build, reviewing a lesson, a meeting, a call) is `attended_idle_hours` and counts as work (`engaged_hours` = active + attended idle). The plain no-input figures are `raw_idle_hours` / `raw_idle_pct`. Never call attended idle "idle".
 - Inferred tasks are readings of window and page titles, not logged facts: mention their `confidence`, and quote the `evidence` titles when asked how a task was inferred.
 - Dates are YYYY-MM-DD in the company's time zone. Leave the date out for today.
 - Pass `user_message`: the person's message that led to this call, word for word. It is kept in the audit log. (Qodo's gateway logs it on its side and does not forward it.)
@@ -117,14 +118,16 @@ def build(service: Service) -> MCPServer:
 
     @mcp.tool(
         description=(
-            "One employee's day: work hours (first and last activity, time on the computer, active and idle), keystrokes, "
+            "One employee's day: work hours (first and last activity, time on the computer, active time, engaged_hours = active + "
+            "attended idle, idle_pct/idle_hours = unexplained idle away from the work tools, raw_idle_* = all no-input time, "
+            "attended_idle_hours with its top tools in attended_idle_contexts), keystrokes, "
             "mouse clicks, scrolls and mouse distance, the apps and websites used with their job relevance, hour by hour "
             "activity, a 0-100 score with its basis, and a written assessment. Also the TASKS the person worked on, inferred "
             "from window and page titles (each with minutes, first/last time, relation to the job, confidence and the evidence "
             "titles it rests on), which AI assistants they used and for what topics, what their job is expected to work on, "
             "and whether the day's work matches it (`work`). `evidence` lists the main windows and pages. `behavior` analyses how "
             "the day was worked for this role: start/end, focus blocks and deep work, app/site switching per hour, communication "
-            "vs production vs non-work share, longest idle, peak hour, a pattern (deep_focus, communicator, fragmented, steady, "
+            "vs production vs non-work share, longest unexplained idle, attended idle minutes, peak hour, a pattern (deep_focus, communicator, fragmented, steady, "
             "light_day, mixed), the medians of peers in the same role and of the person's own last 14 days, and short "
             "role-aware insights (behavior, not character; idle is not proof of slacking). date: YYYY-MM-DD, empty for today."
         )
@@ -136,7 +139,7 @@ def build(service: Service) -> MCPServer:
     @mcp.tool(
         description=(
             "An employee's profile over the last 14 days: who they are, their typical start and end time, average active "
-            "hours, idle %, focus % and score, the apps and websites they use most, the recurring kinds of work they do "
+            "and engaged hours, unexplained idle % (time away from work tools), focus % and score, the apps and websites they use most, the recurring kinds of work they do "
             "(themes with days and minutes), their usual work behavior (`behavior_baseline`: medians of focus, switching, "
             "communication share and more), and the score of each of the last 7 days. Rebuilt daily; refresh=true rebuilds now."
         )
@@ -145,12 +148,20 @@ def build(service: Service) -> MCPServer:
     async def bibo_employee_profile(employee: str, ctx: Context, key: dict, user_message: str = "", language: str | None = None, refresh: bool = False) -> dict:
         return await shared.employee_profile(service, key["business_id"], employee, language, refresh)
 
-    @mcp.tool(description=f"One employee's trend over a period of up to {MAX_PERIOD_DAYS} days: the daily metrics for each day and the averages. Dates YYYY-MM-DD.")
+    @mcp.tool(description=(
+            f"One employee's trend over a period of up to {MAX_PERIOD_DAYS} days: the daily metrics for each day (score, verdict, "
+            "active, engaged and attended-idle hours, idle_pct = unexplained idle away from the work tools, focus, core) and "
+            "the averages. Dates YYYY-MM-DD."
+        ))
     @audited
     async def bibo_employee_period(employee: str, start_date: str, end_date: str, ctx: Context, key: dict, user_message: str = "") -> dict:
         return await shared.employee_period(service, key["business_id"], employee, start_date, end_date)
 
-    @mcp.tool(description="The whole team (or one department) on one day: each employee's hours, idle %, focus %, score and verdict, best first. date: YYYY-MM-DD, empty for today.")
+    @mcp.tool(description=(
+            "The whole team (or one department) on one day: each employee's active, engaged (active + attended idle) and "
+            "attended-idle hours, idle % (unexplained idle: time away from the work tools, not raw no-input time), focus %, "
+            "score and verdict, best first. date: YYYY-MM-DD, empty for today."
+        ))
     @audited
     async def bibo_team_day(ctx: Context, key: dict, user_message: str = "", date: str | None = None, department: str | None = None) -> dict:
         return await shared.team_day(service, key["business_id"], date, department)

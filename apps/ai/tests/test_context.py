@@ -11,7 +11,7 @@ from bibo_ai.skills import SKILLS
 # The data block of a full day (80 evidence items, with the behavior block) must stay under
 # this many characters (~1.5k tokens; ~14.8k before ticket 160, ~4.1k before ticket 161).
 CONTEXT_BUDGET_CHARS = 6000
-SYSTEM_BUDGET_CHARS = 4200  # ~1k tokens
+SYSTEM_BUDGET_CHARS = 4400  # ~1.1k tokens (4200 before ticket 165 added R9 and attended_idle)
 
 
 def data_chars(context: dict) -> int:
@@ -22,6 +22,7 @@ def test_a_full_day_context_stays_under_budget(day):
     context, shown = build_context(day["person"], day["facts"], day["metrics"], day["labels"], behavior=day["behavior"])
     assert len(day["facts"]["evidence"]) == 80
     assert {"vs_peers", "vs_usual"} <= set(context["behavior"])  # the largest behavior block
+    assert context["attended_idle"]["in"]  # calls and chat waits (ticket 165)
     assert data_chars(context) < CONTEXT_BUDGET_CHARS
     assert len(shown) <= CONTEXT_EVIDENCE_MAX
 

@@ -11,6 +11,16 @@ ours, not employee data, so it travels outside the data block. Each skill also h
 a work rhythm (reactive / maker / mixed; ticket 161) that sets the behavior
 thresholds and is stated in the role guide, and may take tools out of the
 communication list (`not_communication`).
+
+Passive work (ticket 165): idle means no keyboard or mouse input, yet a developer
+watching an AI agent or a build, an e-learning specialist reviewing a lesson, an
+instructor in a live session or an agent on a call all work without input. Each skill
+says which tools make low input normal for the job (`passive_tools`, matched by
+`passive_hits` on the app name, window title or site) and the longest idle stretch
+that can still be attended work there (`attended_idle_max_min`); meeting tools
+(`MEETING_TOOLS`) allow `meeting_max_min`, and `passive_extra` adds groups with their
+own limit (shorter for waiting on a chat, reading a document). `behavior.idle_split`
+applies it to each idle stretch of the day.
 """
 
 from __future__ import annotations
@@ -37,6 +47,87 @@ RHYTHMS = {
 }
 
 
+# ── passive work (ticket 165) ───────────────────────────────────────────
+# Keywords are matched by `passive_hits`: one with a dot ("claude.ai", "docs.",
+# "docs.google.com/presentation") is a substring of the site (with its path) or of the
+# app name and window title; any other is a whole word or phrase of them ("code"
+# matches "Code" and "Visual Studio Code", not "barcode").
+
+MEETING_TOOLS = (
+    # Not plain "teams": an Excel title such as "Sales teams.xlsx" is not a meeting.
+    "zoom", "zoom.us", "zoom meeting", "microsoft teams", "ms-teams", "teams.microsoft.com", "teams.live.com",
+    "meet.google.com", "google meet", "webex", "bigbluebutton", "gotomeeting", "jitsi", "skype",
+)
+CALL_TOOLS = (
+    "yeastar", "pbx", "linkus", "3cx", "zoiper", "microsip", "softphone", "voice call", "video call",
+)
+CHAT_WAIT_TOOLS = ("chatwoot", "chat.engosoft.com", "whatsapp", "telegram")
+DOCUMENT_TOOLS = (
+    "pdf", "acrobat", "foxit", "sumatrapdf", "preview", "word", "winword", "excel", "powerpoint", "keynote",
+    "libreoffice", "google docs", "google sheets", "google slides", "docs.google.com", "drive.google.com",
+    "onedrive", "sharepoint",
+)
+LMS_TOOLS = ("masar.engosoft.com", "masar", "moodle", "lms")
+AI_CODING_TOOLS = (
+    "claude", "claude.ai", "chatgpt", "chatgpt.com", "openai", "codex", "copilot", "gemini", "gemini.google.com",
+    "aistudio.google", "cursor.com", "perplexity", "windsurf", "deepseek",
+)
+DEV_TOOLS = (
+    # IDEs
+    "code", "visual studio code", "vscode", "visual studio", "cursor", "jetbrains", "intellij", "pycharm", "webstorm",
+    "rider", "goland", "phpstorm", "android studio", "xcode", "sublime text",
+    # terminals
+    "terminal", "iterm", "iterm2", "warp", "windows terminal", "windowsterminal", "powershell", "pwsh", "cmd",
+    "command prompt", "windows command processor", "conhost", "console window host", "alacritty", "wezterm",
+    "ghostty", "kitty", "git bash", "mintty", "ssh",
+    # repositories, local and hosted apps, docs
+    "github", "github.com", "gitlab", "bitbucket", "localhost", "127.0.0.1", "railway", "railway.app", "railway.com",
+    "vercel", "netlify", "docker", "postman", "stackoverflow", "stackoverflow.com", "developer.mozilla.org", "docs.",
+    "readthedocs", "learn.microsoft.com",
+) + AI_CODING_TOOLS
+VIDEO_TOOLS = (
+    "youtube", "youtube.com", "vimeo", "udemy", "coursera", "vlc", "media player", "quicktime", "potplayer",
+    "movies & tv",
+)
+AUTHORING_TOOLS = (
+    "articulate", "storyline", "rise", "rise.com", "captivate", "camtasia", "ispring", "h5p",
+    "docs.google.com/presentation",
+)
+MEDIA_TOOLS = (
+    "premiere", "premiere pro", "after effects", "afterfx", "media encoder", "davinci", "resolve", "capcut",
+    "photoshop", "illustrator", "audition", "handbrake", "blender",
+    "magnific", "magnific.com", "midjourney", "leonardo", "leonardo.ai", "firefly", "runway", "runwayml",
+)
+ADS_TOOLS = (
+    "adsmanager", "ads manager", "business.facebook.com", "ads.google.com", "ads.tiktok.com", "analytics.google.com",
+    "lookerstudio.google.com",
+)
+REMOTE_TOOLS = ("anydesk", "teamviewer", "veyon", "remote desktop", "mstsc", "vnc", "ivms", "hik-connect")
+
+_TOKEN = re.compile(r"[^\w]+")
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(_TOKEN.sub(" ", (text or "").lower()).replace("_", " ").split()) + " "
+
+
+def passive_hits(keywords: tuple[str, ...], ctx: dict) -> bool:
+    """Whether any keyword names this foreground context: {kind: "app"|"domain"|"browser",
+    name, title, path}. A site is judged by its domain and path only (a video's title
+    says nothing about the work); an app, or a browser with no known site, by its name
+    and window title."""
+    if ctx.get("kind") == "domain":
+        raw = f"{ctx.get('name') or ''}{ctx.get('path') or ''}".lower()
+    else:
+        raw = f"{ctx.get('name') or ''} {ctx.get('title') or ''}".lower()
+    words = _words(raw)
+    for k in keywords:
+        k = k.lower()
+        if ("." in k and k in raw) or ("." not in k and _words(k) in words):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class Skill:
     key: str
@@ -52,6 +143,24 @@ class Skill:
     # Communication tools (`behavior.COMMUNICATION`) that are this job's production work,
     # matched like them (lower-case substrings of the app or site name).
     not_communication: tuple[str, ...] = ()
+    # Passive work (ticket 165): where low input is normal for this job, and for how long.
+    passive_tools: tuple[str, ...] = DOCUMENT_TOOLS
+    attended_idle_max_min: int = 10
+    meeting_max_min: int = 60
+    # Further (keywords, max minutes) groups.
+    passive_extra: tuple[tuple[tuple[str, ...], int], ...] = ()
+    # What low-input work looks like in this job, for the model.
+    passive_note: str = "meetings and calls, reading a document"
+
+    def attended_limit_min(self, ctx: dict | None) -> int | None:
+        """The longest idle stretch (minutes) after this context that can be attended work,
+        or None when the context is not a passive tool of the job. The largest limit of
+        every group the context matches wins."""
+        if not ctx:
+            return None
+        groups = ((MEETING_TOOLS, self.meeting_max_min), (self.passive_tools, self.attended_idle_max_min), *self.passive_extra)
+        limits = [limit for keywords, limit in groups if keywords and passive_hits(keywords, ctx)]
+        return max(limits) if limits else None
 
     def render(self) -> str:
         return "\n".join(
@@ -68,8 +177,10 @@ class Skill:
 
 
 def role_guide(skill: Skill) -> str:
-    """What the model gets: the company's systems, the one matching skill and its work rhythm."""
-    return COMPANY_SYSTEMS + "\n" + skill.render() + "\n" + RHYTHMS[skill.rhythm]
+    """What the model gets: the company's systems, the one matching skill, what low-input
+    work looks like in it, and its work rhythm."""
+    passive = f"Low input that is work here (attended idle): {skill.passive_note}."
+    return COMPANY_SYSTEMS + "\n" + skill.render() + "\n" + passive + "\n" + RHYTHMS[skill.rhythm]
 
 
 _ENTERTAINMENT = "films/series streaming, games, shopping, sports, personal social feeds"
@@ -87,6 +198,9 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "by customer, course or channel: \"متابعة العملاء المحتملين على Odoo\", \"عروض أسعار كورس PMP\"",
             rhythm="reactive",
+            passive_tools=CALL_TOOLS, attended_idle_max_min=20,
+            passive_extra=((CHAT_WAIT_TOOLS, 10), (DOCUMENT_TOOLS, 10)),
+            passive_note="phone calls (PBX, softphone, WhatsApp calls), meetings, waiting for a prospect's reply",
         ),
         Skill(
             "operation", "Operation (training ops, customer support)",
@@ -98,6 +212,9 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "\"متابعة حضور الفعاليات في Odoo\", \"الرد على محادثات العملاء على Chatwoot\"",
             rhythm="reactive",
+            passive_tools=CALL_TOOLS + REMOTE_TOOLS, attended_idle_max_min=20,
+            passive_extra=((CHAT_WAIT_TOOLS, 10), (DOCUMENT_TOOLS, 10)),
+            passive_note="phone calls, remote sessions with trainees, live sessions and meetings, waiting for a customer's reply",
         ),
         Skill(
             "lms", "LMS / e-learning (instructional design, course building)",
@@ -109,6 +226,8 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "by course or module: \"بناء كورس PMP على المنصة\", \"إعداد عرض محاضرة Revit\"",
             rhythm="maker",
+            passive_tools=LMS_TOOLS + VIDEO_TOOLS + AUTHORING_TOOLS + DOCUMENT_TOOLS, attended_idle_max_min=25,
+            passive_note="watching a lesson or course video to review it, previewing a course, reading slides or a PDF, meetings",
         ),
         Skill(
             "instructor", "Instructor / trainer (engineering software, BIM, PMP, office, languages)",
@@ -120,6 +239,9 @@ SKILLS: dict[str, Skill] = {
             "entertainment unrelated to the subject, games, shopping",
             "\"شرح جلسة Revit Structure على Zoom\", \"تحضير محاضرة Primavera P6\"",
             rhythm="mixed",
+            passive_tools=LMS_TOOLS, attended_idle_max_min=120, meeting_max_min=120,
+            passive_extra=((DOCUMENT_TOOLS + ("revit", "autocad", "primavera", "etabs"), 20),),
+            passive_note="live sessions on Zoom/Teams/Meet and the LMS, talking over slides or the taught software",
         ),
         Skill(
             "social_media", "Social media (manager, moderator)",
@@ -132,6 +254,7 @@ SKILLS: dict[str, Skill] = {
             "\"الرد على تعليقات ورسائل الصفحة\", \"جدولة منشورات كورس PMP\"",
             rhythm="reactive",
             not_communication=("chat.engosoft.com", "chatwoot", "messenger"),
+            passive_note="meetings, reading a document or a content plan",
         ),
         Skill(
             "media_buying", "Media buying (paid ads)",
@@ -142,6 +265,8 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "\"تحسين حملات Meta لكورس PMP\", \"إعداد تتبع التحويلات\", \"تقرير أداء الإعلانات\"",
             rhythm="mixed",
+            passive_tools=DOCUMENT_TOOLS + ADS_TOOLS,
+            passive_note="meetings, waiting for ads-manager reports to load, reading a report",
         ),
         Skill(
             "marketing", "Marketing (strategy, performance, content)",
@@ -163,6 +288,8 @@ SKILLS: dict[str, Skill] = {
             "films/series streaming, games, shopping, sports",
             "by deliverable and campaign: \"تصميم بوستر كورس PMP\", \"تصميمات سوشيال لحملة…\"",
             rhythm="maker",
+            passive_tools=MEDIA_TOOLS, attended_idle_max_min=20, passive_extra=((DOCUMENT_TOOLS, 10),),
+            passive_note="waiting for an export, upscale or AI generation (Magnific, Midjourney, Firefly), meetings",
         ),
         Skill(
             "video_editing", "Video editing",
@@ -173,6 +300,9 @@ SKILLS: dict[str, Skill] = {
             "films/series, games, shopping",
             "\"مونتاج إعلان كورس Revit\", \"تصدير ورفع محاضرات… على المنصة\"",
             rhythm="maker",
+            passive_tools=MEDIA_TOOLS + ("vlc", "media player", "quicktime", "potplayer"), attended_idle_max_min=20,
+            passive_extra=((DOCUMENT_TOOLS, 10),),
+            passive_note="waiting for a render or export, playing back the cut to review it, meetings",
         ),
         Skill(
             "hr", "HR (recruitment, HR admin)",
@@ -184,6 +314,8 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "\"فرز مرشحين لوظيفة Telesales على LinkedIn\", \"مراجعة الحضور والانصراف في Odoo\"",
             rhythm="mixed",
+            passive_tools=DOCUMENT_TOOLS + ("linkedin", "linkedin.com", "wuzzuf", "bayt"),
+            passive_note="interviews and meetings on Zoom/Teams/Meet, reading CVs and candidate profiles",
         ),
         Skill(
             "finance", "Finance & accounting",
@@ -207,6 +339,8 @@ SKILLS: dict[str, Skill] = {
             _ENTERTAINMENT,
             "\"مراجعة جودة مكالمات المبيعات\", \"تقييم محادثات Chatwoot\", \"تقرير الجودة\"",
             rhythm="mixed",
+            passive_extra=((CALL_TOOLS + ("recording", "recordings"), 20),),
+            passive_note="listening to call recordings in the PBX, meetings, reading a scorecard",
         ),
         Skill(
             "it", "IT (help desk, system admin)",
@@ -218,6 +352,8 @@ SKILLS: dict[str, Skill] = {
             "entertainment, games, personal shopping",
             "\"دعم فني للمستخدمين عن بعد\", \"إعداد جدار الحماية\", \"متابعة كاميرات المراقبة\"",
             rhythm="reactive",
+            passive_tools=DEV_TOOLS + REMOTE_TOOLS, attended_idle_max_min=30, passive_extra=((DOCUMENT_TOOLS, 10),),
+            passive_note="watching a remote session, an install, a script or CCTV, an AI assistant working, meetings",
         ),
         Skill(
             "developer", "Software developer",
@@ -229,6 +365,8 @@ SKILLS: dict[str, Skill] = {
             "entertainment, games, shopping",
             "\"تطوير صفحة … في مشروع X\", \"إصلاح خطأ في …\", \"نشر تحديث على Railway\"",
             rhythm="maker",
+            passive_tools=DEV_TOOLS, attended_idle_max_min=30, passive_extra=((DOCUMENT_TOOLS, 10),),
+            passive_note="watching an AI coding agent work (Claude Code, Codex, Cursor, Copilot), a build, tests or a deploy run, meetings",
         ),
         Skill(
             "administration", "Administration / management",

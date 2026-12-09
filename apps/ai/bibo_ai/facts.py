@@ -22,12 +22,20 @@ dashboard can match it to that page's screenshot (it is never sent to a model).
 [start, end, kind, name] segments (`behavior.py` reads it): app windows from
 `activity_samples` (which only records active time), browser time split into the
 sites of `browser_visits`.
+
+`idle_stretches` (ticket 165) joins the day's `os_states` idle intervals into
+stretches and gives each the foreground context just before it (what was in front
+when input stopped: the agent records nothing while idle) and the contexts of the
+first minutes after it, so `behavior.idle_split` can tell attended low-input work
+(watching an AI agent, a lesson, a meeting) from time away. os_states only has
+active / idle / suspended: a locked screen is idle, and is seen only as a lock or
+login screen in front around the stretch.
 """
 
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from urllib.parse import unquote, urlsplit
@@ -293,20 +301,120 @@ def foreground_timeline(samples: list[dict], visits: list[dict]) -> list[list]:
     return out
 
 
+def idle_runs(states: list[dict]) -> list[dict]:
+    """Consecutive idle intervals (gaps up to IDLE_JOIN_S) as stretches, in time order:
+    {start, end, seconds, parts: [(ts, seconds)], next_state}. Any other state ends a
+    stretch; `next_state` is the state that followed it (None at the end of the data)."""
+    runs: list[dict] = []
+    current: dict | None = None
+    for s in sorted(states, key=lambda s: int(s["ts"])):
+        ts, secs = int(s["ts"]), int(s["duration_s"])
+        if s["state"] != "idle":
+            if current is not None:
+                current["next_state"] = s["state"] if ts - current["end"] <= IDLE_JOIN_S else None
+                current = None
+            continue
+        if current is not None and ts - current["end"] <= IDLE_JOIN_S:
+            current["end"] = max(current["end"], ts + secs)
+            current["seconds"] += secs
+            current["parts"].append((ts, secs))
+        else:
+            current = {"start": ts, "end": ts + secs, "seconds": secs, "parts": [(ts, secs)], "next_state": None}
+            runs.append(current)
+    return runs
+
+
 def longest_idle_s(states: list[dict]) -> int:
     """The longest stretch of consecutive idle intervals, in seconds."""
-    best = run = 0
-    last_end = None
-    for s in sorted(states, key=lambda s: int(s["ts"])):
-        if s["state"] != "idle":
-            last_end = None
-            run = 0
+    return max((r["seconds"] for r in idle_runs(states)), default=0)
+
+
+# Lock and login screens: in front around an idle stretch, they mean the screen was locked.
+LOCK_SURFACES = ("lockapp", "loginwindow", "logonui", "screensaver")
+TRACKER_APPS = ("bebo productivity", "bibotracking", "employeetrack", "ctracking")
+# The context of an idle stretch: what was in front at most this long before it.
+IDLE_CONTEXT_S = 120
+# Where the person came back to: what was in front this long after it.
+IDLE_RETURN_S = 300
+IDLE_SLACK_S = 5
+AFTER_MAX = 6
+
+
+def context_segments(samples: list[dict], visits: list[dict]) -> list[tuple]:
+    """What was in front, with titles, as (start, end, kind, name, title, path) in time
+    order. kind: "app", "domain" (browser time inside a visit; title = page title, path
+    = the URL's first two segments), "browser" (browser time no visit covers; title =
+    window title) or "lock" (a lock or login screen). The tracker is left out."""
+    sites = sorted(
+        (int(v["ts"]), int(v["ts"]) + int(v["duration_s"]), d, v.get("page_title") or "", url_path(v["url"] or "") or "")
+        for v in visits
+        if int(v["duration_s"] or 0) > 0 and (d := domain_of(v["url"] or ""))
+    )
+    starts = [s[0] for s in sites]
+    longest = max((e - b for b, e, *_ in sites), default=0)
+    out: list[tuple] = []
+    for s in sorted(samples, key=lambda s: int(s["ts"])):
+        secs = int(s["duration_s"] or 0)
+        app = (s["app_name"] or "").strip() or "Unknown"
+        low = app.lower()
+        if secs <= 0 or any(x in low for x in TRACKER_APPS):
             continue
-        ts, secs = int(s["ts"]), int(s["duration_s"])
-        run = run + secs if last_end is not None and ts - last_end <= IDLE_JOIN_S else secs
-        last_end = ts + secs
-        best = max(best, run)
-    return best
+        start, end, title = int(s["ts"]), int(s["ts"]) + secs, s.get("window_title") or ""
+        if any(x in low for x in LOCK_SURFACES):
+            out.append((start, end, "lock", app, "", ""))
+            continue
+        if not (sites and is_browser(app)):
+            out.append((start, end, "app", app, title, ""))
+            continue
+        cursor = start
+        for b, e, d, page, path in sites[bisect_left(starts, start - longest) : bisect_left(starts, end)]:
+            a, z = max(b, cursor), min(e, end)
+            if z <= a:
+                continue
+            if a > cursor:
+                out.append((cursor, a, "browser", app, title, ""))
+            out.append((a, z, "domain", d, page, path))
+            cursor = z
+        if end > cursor:
+            out.append((cursor, end, "browser", app, title, ""))
+    return out
+
+
+def _context(seg: tuple) -> dict:
+    start, end, kind, name, title, path = seg
+    shown = name if kind in ("app", "domain", "lock") else (clean_title(title)[:40] or name)
+    return {"kind": kind, "name": name, "title": clean_title(title), "path": path, "display": shown}
+
+
+def idle_stretches(states: list[dict], samples: list[dict], visits: list[dict], tz: ZoneInfo) -> list[dict]:
+    """The day's idle stretches with their context, for `behavior.idle_split`:
+
+    {start, end, seconds, hours: {hour: idle seconds}, before, after, suspended_after}
+    before: the context in front when the stretch began (the last one that began by
+    then and ended at most IDLE_CONTEXT_S before it), or None. after: the contexts that
+    came to the front in the IDLE_RETURN_S after it, in order (at most AFTER_MAX).
+    suspended_after: the computer went to sleep (or the agent stopped) right after it.
+    Seconds per hour follow `hourly` (each interval counts in the hour it began)."""
+    segments = context_segments(samples, visits)
+    starts = [s[0] for s in segments]
+    out = []
+    for run in idle_runs(states):
+        i = bisect_right(starts, run["start"] + IDLE_SLACK_S) - 1
+        before = segments[i] if i >= 0 and segments[i][1] >= run["start"] - IDLE_CONTEXT_S else None
+        j = bisect_left(starts, run["end"] - IDLE_SLACK_S)
+        after = []
+        while j < len(segments) and segments[j][0] <= run["end"] + IDLE_RETURN_S and len(after) < AFTER_MAX:
+            after.append(_context(segments[j]))
+            j += 1
+        hours: dict[int, int] = defaultdict(int)
+        for ts, secs in run["parts"]:
+            hours[datetime.fromtimestamp(ts, tz).hour] += secs
+        out.append({
+            "start": run["start"], "end": run["end"], "seconds": run["seconds"], "hours": dict(hours),
+            "before": _context(before) if before else None, "after": after,
+            "suspended_after": run["next_state"] == "suspended",
+        })
+    return out
 
 
 async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz: ZoneInfo) -> dict:
@@ -431,6 +539,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "evidence": build_evidence(samples, visits, tz),
         "timeline": foreground_timeline(samples, visits),
         "longest_idle_s": longest_idle_s(states),
+        "idle_stretches": idle_stretches(states, samples, visits, tz),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }
 

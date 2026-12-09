@@ -17,7 +17,10 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
     neutral / non_work by `gpt-5.4-mini`, cached per job in `ai.activity_labels`.
     The tracker and lock screen are neutral by rule.
   - *score* (`scoring.py`, no model): focus, core share, idle %, 0–100 score with the
-    formula returned as `basis`. Also `behavior` (`behavior.py`, ticket 161): focus
+    formula returned as `basis`. Idle % is unexplained idle (ticket 165): low input in the
+    job's own tools (an AI agent or build for developers, a lesson for e-learning, a live
+    session, a call, a meeting; `skills.py` passive tools and limits) is attended idle and
+    counts as work (`engaged_hours`); `raw_idle_*` keep the plain no-input figures. Also `behavior` (`behavior.py`, ticket 161): focus
     blocks, switches per hour, communication / production / non-work share, longest
     idle, peak hour and a pattern by rules that follow the job's work rhythm, against
     same-role peer medians and the person's own 14-day medians (from stored reports).

@@ -24,6 +24,19 @@ Definitions (all pure functions, unit-tested):
   (alt-tab passing through), per active hour.
 - shares (communication / production / non_work) are of foreground time, which is
   active time (the agent records no foreground time while idle).
+- idle (ticket 165, `idle_split`): each idle stretch of the day (`facts.idle_stretches`)
+  is `attended` when all of these hold, else `away`:
+  1. the context in front when input stopped is one of the job's passive tools
+     (`Skill.attended_limit_min`: an AI agent or terminal for a developer, a lesson for
+     e-learning, a meeting, a call…), and not a lock or login screen;
+  2. the stretch is no longer than that tool's limit for the job;
+  3. the person came back to work: the first thing in front within RETURN_S after it
+     (skipping neutral surfaces) is a core or supporting item or a passive tool of the
+     job, with no lock or login screen before it (no unlock), and the computer did not
+     go to sleep right after it. The day's last stretch with no return is away.
+  `idle_pct` is the away (unexplained) share of active + idle time; `raw_idle_pct` the
+  plain no-input share; `attended_idle_min` the attended time; `longest_idle_min` the
+  longest away stretch.
 
 `pattern_of` names the day by fixed rules whose thresholds follow the job's work
 rhythm (`skills.Skill.rhythm`): see `THRESHOLDS`.
@@ -40,7 +53,7 @@ from datetime import datetime
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from .skills import Skill, skill_for
+from .skills import SKILLS, Skill, skill_for
 
 # ── definitions ─────────────────────────────────────────────────────────
 
@@ -61,6 +74,7 @@ NORM_DAYS = 14
 METRIC_KEYS = (
     "start", "end", "active_min", "idle_pct", "focus_blocks", "longest_focus_min", "deep_work_min",
     "switches_per_hour", "communication_pct", "production_pct", "non_work_pct", "longest_idle_min", "peak_hour",
+    "attended_idle_min", "raw_idle_pct",
 )
 CLOCK_KEYS = ("start", "end")
 
@@ -149,6 +163,82 @@ def switches(segments: list[tuple[int, int, str, str]]) -> int:
     return sum(1 for a, b in zip(keys, keys[1:]) if a != b)
 
 
+# ── attended vs away idle (ticket 165) ──────────────────────────────────
+
+ATTENDED, AWAY = "attended", "away"
+TOP_CONTEXTS = 3
+
+
+def _item_label(labels: dict, ctx: dict) -> str | None:
+    if ctx["kind"] not in ("app", "domain"):
+        return None
+    return (labels.get((ctx["kind"], ctx["name"])) or {}).get("label")
+
+
+def came_back_to_work(stretch: dict, labels: dict, skill: Skill) -> tuple[bool, str]:
+    """Whether the person returned to work right after the stretch, and why not."""
+    if stretch.get("suspended_after"):
+        return False, "suspended"
+    for ctx in stretch.get("after") or []:
+        if ctx["kind"] == "lock":
+            return False, "locked"  # they had to unlock the screen
+        label = _item_label(labels, ctx)
+        if label == "neutral":
+            continue  # the desktop or file manager on the way back
+        if label in ("core", "supporting") or skill.attended_limit_min(ctx) is not None:
+            return True, ""
+        return False, "not_work_after"
+    return False, "no_return"
+
+
+def classify_idle(stretch: dict, labels: dict, skill: Skill) -> tuple[str, str]:
+    """(attended | away, reason) for one idle stretch of `facts.idle_stretches`."""
+    before = stretch.get("before")
+    if not before:
+        return AWAY, "no_context"
+    if before["kind"] == "lock":
+        return AWAY, "locked"
+    limit = skill.attended_limit_min(before)
+    if limit is None:
+        return AWAY, "not_passive"
+    if stretch["seconds"] > limit * 60:
+        return AWAY, "too_long"
+    back, why = came_back_to_work(stretch, labels, skill)
+    return (ATTENDED, "") if back else (AWAY, why)
+
+
+def idle_split(facts: dict, labels: dict, skill: Skill | None = None) -> dict:
+    """The day's idle time split into attended and away:
+    {raw_s, attended_s, away_s, longest_away_s, contexts: [{context, minutes}] (the top
+    TOP_CONTEXTS of attended time), by_hour: {hour: attended seconds}}.
+    Facts without `idle_stretches` (stored before ticket 165) count all idle as away."""
+    skill = skill or SKILLS["general"]
+    raw = int(facts.get("idle_s") or 0)
+    stretches = facts.get("idle_stretches")
+    if stretches is None:
+        longest = int(facts.get("longest_idle_s") or 0)
+        return {"raw_s": raw, "attended_s": 0, "away_s": raw, "longest_away_s": longest, "contexts": [], "by_hour": {}}
+    attended = longest_away = 0
+    contexts: dict[str, int] = defaultdict(int)
+    by_hour: dict[int, int] = defaultdict(int)
+    for st in stretches:
+        cls, _ = classify_idle(st, labels, skill)
+        if cls == ATTENDED:
+            attended += st["seconds"]
+            contexts[st["before"].get("display") or st["before"]["name"]] += st["seconds"]
+            for hour, secs in (st.get("hours") or {}).items():
+                by_hour[int(hour)] += secs
+        else:
+            longest_away = max(longest_away, st["seconds"])
+    attended = min(attended, raw)
+    top = sorted(contexts.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_CONTEXTS]
+    return {
+        "raw_s": raw, "attended_s": attended, "away_s": raw - attended, "longest_away_s": longest_away,
+        "contexts": [{"context": c, "minutes": round(secs / 60)} for c, secs in top if round(secs / 60) > 0],
+        "by_hour": dict(by_hour),
+    }
+
+
 def _pct(part: float, whole: float) -> int:
     return round(100 * part / whole) if whole else 0
 
@@ -163,8 +253,11 @@ def peak_hour(facts: dict, timeline: list, tz: ZoneInfo | None) -> int | None:
     return max(sorted(hourly), key=lambda h: hourly[h]) if hourly else None
 
 
-def compute_metrics(facts: dict, labels: dict, skill: Skill | None = None, tz: ZoneInfo | None = None) -> dict:
-    """The day's behavior metrics (the contract's `behavior.metrics`)."""
+def compute_metrics(
+    facts: dict, labels: dict, skill: Skill | None = None, tz: ZoneInfo | None = None, idle: dict | None = None
+) -> dict:
+    """The day's behavior metrics (the contract's `behavior.metrics`). `idle` is the
+    day's `idle_split` (computed here when not given)."""
     timeline = facts.get("timeline") or []
     segments = classify(timeline, labels, skill)
     total = sum(end - start for start, end, _, _ in segments)
@@ -174,12 +267,14 @@ def compute_metrics(facts: dict, labels: dict, skill: Skill | None = None, tz: Z
     stretches = focus_stretches(segments)
     blocks = [s for s in stretches if s >= FOCUS_BLOCK_MIN * 60]
     active_s = int(facts.get("active_s") or 0)
-    idle_s = int(facts.get("idle_s") or 0)
+    idle = idle or idle_split(facts, labels, skill)
+    idle_s = idle["raw_s"]
     return {
         "start": facts.get("first_activity"),
         "end": facts.get("last_activity"),
         "active_min": round(active_s / 60),
-        "idle_pct": _pct(idle_s, active_s + idle_s),
+        # Unexplained idle: time away from the job's tools (ticket 165).
+        "idle_pct": _pct(idle["away_s"], active_s + idle_s),
         "focus_blocks": len(blocks),
         "longest_focus_min": round(max(stretches, default=0) / 60),
         "deep_work_min": round(sum(blocks) / 60),
@@ -187,8 +282,10 @@ def compute_metrics(facts: dict, labels: dict, skill: Skill | None = None, tz: Z
         "communication_pct": _pct(by_class["communication"], total),
         "production_pct": _pct(by_class["production"], total),
         "non_work_pct": _pct(by_class["non_work"], total),
-        "longest_idle_min": round(int(facts.get("longest_idle_s") or 0) / 60),
+        "longest_idle_min": round(idle["longest_away_s"] / 60),
         "peak_hour": peak_hour(facts, timeline, tz),
+        "attended_idle_min": round(idle["attended_s"] / 60),
+        "raw_idle_pct": _pct(idle_s, active_s + idle_s),
     }
 
 
@@ -265,9 +362,12 @@ def norms(history: list[dict], user_id: str, skill: Skill) -> tuple[dict | None,
     return role_norm, baseline
 
 
-def build(facts: dict, labels: dict, skill: Skill, user_id: str, history: list[dict], tz: ZoneInfo | None = None) -> dict:
+def build(
+    facts: dict, labels: dict, skill: Skill, user_id: str, history: list[dict], tz: ZoneInfo | None = None,
+    idle: dict | None = None,
+) -> dict:
     """The report's `behavior`, without the model's insights (empty until written)."""
-    m = compute_metrics(facts, labels, skill, tz)
+    m = compute_metrics(facts, labels, skill, tz, idle)
     role_norm, baseline = norms(history, user_id, skill)
     return {"pattern": pattern_of(m, skill), "metrics": m, "role_norm": role_norm, "baseline": baseline, "insights": []}
 
@@ -343,10 +443,24 @@ def today_in_words(m: dict) -> dict:
         "communication": _share(m["communication_pct"]),
         "production": _share(m["production_pct"]),
         "non_work": _share(m["non_work_pct"]),
+        # Away (unexplained) idle only; attended idle is work (ticket 165).
         "idle": "high" if m["idle_pct"] >= 40 else "moderate" if m["idle_pct"] >= 20 else "low",
         "longest_idle": "short" if m["longest_idle_min"] < 15 else "moderate" if m["longest_idle_min"] < 45 else "long",
         "peak": _part_of_day(m["peak_hour"]),
     }
+
+
+def duration_words(minutes: int | float) -> str:
+    """A span of time in words, no digits: "a few minutes" … "several hours"."""
+    if minutes < 15:
+        return "a few minutes"
+    if minutes < 40:
+        return "about half an hour"
+    if minutes < 75:
+        return "about an hour"
+    if minutes < 150:
+        return "about two hours"
+    return "several hours"
 
 
 def comparisons(m: dict, ref: dict | None) -> dict | None:

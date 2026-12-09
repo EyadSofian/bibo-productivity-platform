@@ -14,8 +14,16 @@ if TYPE_CHECKING:  # the service imports the graph and the model client; keep th
     from .service import Service
 
 MAX_PERIOD_DAYS = 31
-DAY_COLUMNS = ("score", "verdict", "active_hours", "idle_hours", "idle_pct", "focus_pct", "core_pct", "first_activity", "last_activity", "core_hours", "non_work_hours")
-AVERAGE_COLUMNS = ("score", "active_hours", "idle_hours", "idle_pct", "focus_pct", "core_pct", "core_hours", "non_work_hours")
+# idle_hours / idle_pct are unexplained (away) idle; engaged_hours = active + attended idle (ticket 165).
+# A report stored before ticket 165 lacks the new columns: they come back null.
+DAY_COLUMNS = (
+    "score", "verdict", "active_hours", "engaged_hours", "attended_idle_hours", "idle_hours", "idle_pct", "focus_pct",
+    "core_pct", "first_activity", "last_activity", "core_hours", "non_work_hours",
+)
+AVERAGE_COLUMNS = (
+    "score", "active_hours", "engaged_hours", "attended_idle_hours", "idle_hours", "idle_pct", "focus_pct", "core_pct",
+    "core_hours", "non_work_hours",
+)
 PUBLIC_KEYS = ("user_id", "name", "name_ar", "job", "department", "department_path", "manager", "email", "last_seen", "match")
 
 
@@ -55,6 +63,11 @@ def language(service: Service, value: str | None) -> str:
 
 def public(p: dict) -> dict:
     return {k: p[k] for k in PUBLIC_KEYS if k in p}
+
+
+def day_row(metrics: dict) -> dict:
+    """A report's metrics as a table row (DAY_COLUMNS; a column the report lacks is null)."""
+    return {k: metrics.get(k) for k in DAY_COLUMNS}
 
 
 def average(rows: list[dict]) -> dict:
@@ -99,7 +112,7 @@ async def employee_period(service: Service, business_id: str, employee: str, sta
         if day not in active:
             continue
         r = await service.report(business_id, person["user_id"], day, with_text=False)
-        days.append({"day": day.isoformat(), **{k: r["metrics"][k] for k in DAY_COLUMNS}})
+        days.append({"day": day.isoformat(), **day_row(r["metrics"])})
     return {"employee": public(person), "days": days, "average": average(days), "days_without_activity": (end - start).days + 1 - len(days)}
 
 
@@ -113,7 +126,7 @@ async def team_day(service: Service, business_id: str, day_value: str | None, de
         if department and department.lower() not in (person["department_path"] + " " + person["department"]).lower():
             continue
         r = await service.report(business_id, user_id, day, with_text=False)
-        rows.append({"name": person["name"], "user_id": user_id, "job": person["job"], "department": person["department"], **{k: r["metrics"][k] for k in DAY_COLUMNS}})
+        rows.append({"name": person["name"], "user_id": user_id, "job": person["job"], "department": person["department"], **day_row(r["metrics"])})
     rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
     return {"day": day.isoformat(), "employees": rows, "average": average(rows)}
 

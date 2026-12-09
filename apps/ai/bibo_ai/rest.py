@@ -13,6 +13,9 @@ cannot drift.
 The day answer carries `behavior` (how the day was worked for the role, against
 peers and the person's usual days; ticket 161) and `work.tasks[].evidence` with
 each item's kind, minutes, first/last and, for sites, the URL of its longest visit.
+`idle_pct`/`idle_hours` (day and team) are unexplained idle, time away from the work
+tools; `attended_idle_hours` is low-input work in the job's own tools and
+`engaged_hours` = active + attended idle (ticket 165).
 
 `employee` is a user_id or a name (URL-encoded). Errors are JSON `{error}`:
 400 bad input, 401 no key, 404 no match, 409 several matches.

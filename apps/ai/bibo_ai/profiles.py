@@ -5,6 +5,9 @@ costs no tracking queries. Every number is computed here; the model is called
 once, to group the fortnight's inferred task titles into recurring themes, and
 it answers with references (day, index) that code turns into days and minutes.
 `behavior_baseline` is the medians of the fortnight's `behavior.metrics` (ticket 161).
+`averages.idle_pct` is unexplained (away) idle and `engaged_hours` active plus attended
+idle (ticket 165); a day stored before that has the plain no-input idle and no
+engaged hours (its active hours stand in).
 """
 
 from __future__ import annotations
@@ -83,6 +86,7 @@ def summarise(person: dict, reports: list[tuple[date, dict]], today: date) -> di
         },
         "averages": {
             "active_hours": _mean([m.get("active_hours") for m in metrics], 2),
+            "engaged_hours": _mean([m.get("engaged_hours", m.get("active_hours")) for m in metrics], 2),
             "idle_pct": _mean([m.get("idle_pct") for m in metrics], None),
             "focus_pct": _mean([m.get("focus_pct") for m in metrics], None),
             "score": _mean([m.get("score") for m in metrics], None),
