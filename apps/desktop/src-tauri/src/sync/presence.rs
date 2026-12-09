@@ -5,7 +5,8 @@
 //! what is open now. When monitoring is paused or disallowed, the heartbeat
 //! continues as `online` without foreground metadata.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,8 +16,77 @@ use sysinfo::{Disks, Networks, System};
 
 const STARTUP_DELAY: Duration = Duration::from_secs(3);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+/// Local work in one heartbeat (foreground window, CPU/memory/disk/network)
+/// must finish within this, or the heartbeat goes out without it (ticket 164).
+const LOCAL_SAMPLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// If the heartbeat loop makes no progress for this long while signed in, the
+/// agent exits so its supervisor starts a fresh one: a stuck call must never
+/// leave a working device shown as offline.
+const WATCHDOG_STALL_S: i64 = 240;
+const WATCHDOG_TICK: Duration = Duration::from_secs(30);
+
+/// Unix time the heartbeat loop last made progress, and the step it is in.
+static LOOP_BEAT: AtomicI64 = AtomicI64::new(0);
+static LOOP_STAGE: AtomicU8 = AtomicU8::new(0);
+/// A local sample still running from an earlier heartbeat (stuck OS call).
+static SAMPLE_IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const STAGE_SIGNAL: u8 = 1;
+const STAGE_RESOURCES: u8 = 2;
+const STAGE_SEND: u8 = 3;
+const STAGE_WAIT: u8 = 4;
+
+fn beat(stage: u8) {
+    LOOP_BEAT.store(crate::now_unix(), Ordering::Relaxed);
+    LOOP_STAGE.store(stage, Ordering::Relaxed);
+}
+
+fn stage_name(stage: u8) -> &'static str {
+    match stage {
+        STAGE_SIGNAL => "foreground window",
+        STAGE_RESOURCES => "device resources",
+        STAGE_SEND => "sending",
+        STAGE_WAIT => "waiting",
+        _ => "starting",
+    }
+}
+
+/// Should the watchdog restart the agent? `tick_gap` is how long the watchdog
+/// itself was away: after sleep/resume every clock jumps together, so a long
+/// gap there means the machine slept, not that the loop is stuck.
+fn watchdog_should_restart(now: i64, last_beat: i64, tick_gap: i64, signed_in: bool) -> bool {
+    signed_in && last_beat > 0 && tick_gap < 90 && now.saturating_sub(last_beat) > WATCHDOG_STALL_S
+}
+
+fn start_watchdog(ctx: SyncContext) {
+    thread::spawn(move || {
+        let mut last_tick = crate::now_unix();
+        loop {
+            thread::sleep(WATCHDOG_TICK);
+            let now = crate::now_unix();
+            let gap = now.saturating_sub(last_tick);
+            last_tick = now;
+            if gap >= 90 {
+                // Woke from sleep: give the loop a fresh start before judging it.
+                LOOP_BEAT.store(now, Ordering::Relaxed);
+                continue;
+            }
+            let last = LOOP_BEAT.load(Ordering::Relaxed);
+            if watchdog_should_restart(now, last, gap, ctx.auth.is_logged_in()) {
+                let stage = stage_name(LOOP_STAGE.load(Ordering::Relaxed));
+                crate::log_err!(
+                    "presence",
+                    "heartbeat stalled for {}s at '{stage}'; restarting the agent",
+                    now - last
+                );
+                std::process::exit(75);
+            }
+        }
+    });
+}
 
 pub fn start(ctx: SyncContext) {
+    beat(0);
+    start_watchdog(ctx.clone());
     thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -33,18 +103,64 @@ pub fn start(ctx: SyncContext) {
 }
 
 async fn run(ctx: SyncContext) {
-    let mut resources = ResourceSampler::new();
+    // Built off the loop: listing disks can block on a dead network volume.
+    let resources: Arc<Mutex<Option<ResourceSampler>>> = Arc::new(Mutex::new(None));
     tokio::time::sleep(STARTUP_DELAY).await;
     let mut previous: Option<(String, Option<String>, Option<String>)> = None;
     let mut since = crate::now_unix();
 
     loop {
+        beat(STAGE_SIGNAL);
         if let Some(session) = ctx.auth.session() {
             let device_id = ctx.settings.current.lock().unwrap().device_id.clone();
             let base_url = crate::settings::backend_base_url();
             if !device_id.is_empty() && !base_url.is_empty() {
-                let (state, app, window_title) = current_signal(&ctx);
                 let collection_allowed = ctx.control.category_allowed("applications");
+                // Foreground window and device resources are synchronous OS calls.
+                // Run them off the loop with a deadline so one stuck call cannot
+                // stop the heartbeat (ticket 164).
+                let sample_ctx = ctx.clone();
+                let sampler = resources.clone();
+                // Never pile up blocking threads behind one that is stuck.
+                let local = if SAMPLE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+                    Err(())
+                } else {
+                    tokio::time::timeout(
+                    LOCAL_SAMPLE_TIMEOUT,
+                    tokio::task::spawn_blocking(move || {
+                        struct Done;
+                        impl Drop for Done {
+                            fn drop(&mut self) {
+                                SAMPLE_IN_FLIGHT.store(false, Ordering::Release);
+                            }
+                        }
+                        let _done = Done;
+                        LOOP_STAGE.store(STAGE_SIGNAL, Ordering::Relaxed);
+                        let signal = current_signal(&sample_ctx);
+                        LOOP_STAGE.store(STAGE_RESOURCES, Ordering::Relaxed);
+                        // A previous sample still stuck holds the lock: skip.
+                        let snapshot = sampler.try_lock().ok().map(|mut guard| {
+                            let sampler = guard.get_or_insert_with(ResourceSampler::new);
+                            if collection_allowed {
+                                Some(sampler.sample())
+                            } else {
+                                sampler.reset_baseline();
+                                None
+                            }
+                        });
+                        (signal, snapshot.flatten())
+                    }),
+                    )
+                    .await
+                    .map_err(|_| ())
+                };
+                let ((state, app, window_title), resource_snapshot) = match local {
+                    Ok(Ok(sampled)) => sampled,
+                    _ => {
+                        crate::log_warn!("presence", "local sample timed out; sending a bare heartbeat");
+                        (("online".to_string(), None, None), None)
+                    }
+                };
                 let identity = (state.clone(), app.clone(), window_title.clone());
                 if previous.as_ref() != Some(&identity) {
                     since = crate::now_unix();
@@ -52,12 +168,7 @@ async fn run(ctx: SyncContext) {
                 }
 
                 let client = BackendClient::new(base_url, ctx.auth.clone());
-                let resource_snapshot = if collection_allowed {
-                    Some(resources.sample())
-                } else {
-                    resources.reset_baseline();
-                    None
-                };
+                beat(STAGE_SEND);
                 let signal = PresenceSignal {
                     state,
                     app,
@@ -92,6 +203,7 @@ async fn run(ctx: SyncContext) {
         // owner just asked for a frame. The heartbeat is still what carries and
         // atomically consumes the request, so an agent with no push channel
         // behaves exactly as before -- it just waits the full interval.
+        beat(STAGE_WAIT);
         tokio::select! {
             _ = tokio::time::sleep(HEARTBEAT_INTERVAL) => {}
             _ = ctx.push.capture_now.notified() => {}
@@ -186,7 +298,7 @@ impl ResourceSampler {
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
         self.networks.refresh(true);
-        self.disks.refresh(true);
+        refresh_local_disks(&mut self.disks);
 
         let elapsed = self.last_sample.elapsed().as_secs_f64().max(1.0);
         self.last_sample = Instant::now();
@@ -197,7 +309,7 @@ impl ResourceSampler {
                     sum.1.saturating_add(data.transmitted()),
                 )
             });
-        let (disk_total, disk_available) = self.disks.iter().fold((0_u64, 0_u64), |sum, disk| {
+        let (disk_total, disk_available) = self.disks.iter().filter(|d| !is_network_fs(d.file_system())).fold((0_u64, 0_u64), |sum, disk| {
             (
                 sum.0.saturating_add(disk.total_space()),
                 sum.1.saturating_add(disk.available_space()),
@@ -219,8 +331,25 @@ impl ResourceSampler {
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
         self.networks.refresh(true);
-        self.disks.refresh(true);
+        refresh_local_disks(&mut self.disks);
         self.last_sample = Instant::now();
+    }
+}
+
+/// Network and FUSE volumes: a dead server makes `statfs` on them block, so
+/// they are neither refreshed nor counted.
+fn is_network_fs(fs: &std::ffi::OsStr) -> bool {
+    let fs = fs.to_string_lossy().to_ascii_lowercase();
+    ["smbfs", "nfs", "afpfs", "webdav", "cifs", "smb", "9p", "fuse", "sshfs", "autofs", "ftp"]
+        .iter()
+        .any(|kind| fs.contains(kind))
+}
+
+fn refresh_local_disks(disks: &mut Disks) {
+    for disk in disks.list_mut() {
+        if !is_network_fs(disk.file_system()) {
+            disk.refresh();
+        }
     }
 }
 
@@ -252,6 +381,28 @@ fn current_signal(ctx: &SyncContext) -> (String, Option<String>, Option<String>)
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn watchdog_restarts_only_a_stalled_signed_in_loop() {
+        let now = 10_000;
+        assert!(watchdog_should_restart(now, now - 300, 30, true));
+        assert!(!watchdog_should_restart(now, now - 100, 30, true), "still within budget");
+        assert!(!watchdog_should_restart(now, now - 300, 30, false), "signed out: nothing to heartbeat");
+        assert!(!watchdog_should_restart(now, now - 3600, 3600, true), "machine slept");
+        assert!(!watchdog_should_restart(now, 0, 30, true), "loop not started yet");
+    }
+
+    #[test]
+    fn network_volumes_are_skipped() {
+        use std::ffi::OsStr;
+        for fs in ["smbfs", "nfs", "afpfs", "webdav", "macfuse", "osxfuse", "CIFS"] {
+            assert!(is_network_fs(OsStr::new(fs)), "{fs}");
+        }
+        for fs in ["apfs", "hfs", "NTFS", "exfat", "msdos", "ReFS"] {
+            assert!(!is_network_fs(OsStr::new(fs)), "{fs}");
+        }
+    }
+
     use super::*;
 
     #[test]
