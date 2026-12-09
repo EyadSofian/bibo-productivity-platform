@@ -365,7 +365,7 @@ impl BrowserReadMiss {
 pub struct BrowserUrlReader {
     /// Chromium builds its accessibility tree only once a client asks for it.
     /// Remember which browser processes were already asked.
-    enabled_pids: std::collections::HashSet<i64>,
+    enabled_pids: std::collections::HashMap<i64, std::time::Instant>,
     cached: Option<ax::CachedArea>,
 }
 
@@ -376,7 +376,7 @@ impl BrowserUrlReader {
             return None;
         }
         Some(Self {
-            enabled_pids: std::collections::HashSet::new(),
+            enabled_pids: std::collections::HashMap::new(),
             cached: None,
         })
     }
@@ -389,10 +389,11 @@ impl BrowserUrlReader {
             browser_name(&active.app_name).ok_or(BrowserReadMiss::NotBrowser)?;
         let pid = i32::try_from(active.pid).map_err(|_| BrowserReadMiss::NoWindow)?;
         let app = ax::Element::application(pid).ok_or(BrowserReadMiss::AxError)?;
-        if chromium && self.enabled_pids.insert(active.pid) {
+        if chromium && !self.enabled_pids.contains_key(&active.pid) {
             // Chromium's documented switch for assistive clients. It turns on the
             // browser's own accessibility tree; nothing is changed on the page.
             app.set_bool("AXManualAccessibility", true);
+            self.enabled_pids.insert(active.pid, std::time::Instant::now());
         }
         // A browser with every window closed still answers, with itself.
         let window = app
@@ -420,7 +421,24 @@ impl BrowserUrlReader {
             self.cached = None;
         }
 
-        let area = ax::largest_web_area(&window).ok_or(BrowserReadMiss::NoAddressBar)?;
+        let Some(area) = ax::largest_web_area(&window) else {
+            // Some Chrome installs never expose the page itself (ticket 162).
+            // Ask again now and then, and meanwhile read the address bar.
+            if chromium {
+                let stale = self
+                    .enabled_pids
+                    .get(&active.pid)
+                    .is_none_or(|at| at.elapsed() >= REASSERT_ACCESSIBILITY);
+                if stale {
+                    app.set_bool("AXManualAccessibility", true);
+                    self.enabled_pids.insert(active.pid, std::time::Instant::now());
+                }
+            }
+            let typed = ax::address_bar_value(&window).ok_or(BrowserReadMiss::NoAddressBar)?;
+            return address_bar_url(&typed)
+                .map(address)
+                .ok_or(BrowserReadMiss::NotWebAddress);
+        };
         let url = area.url().ok_or(BrowserReadMiss::NotWebAddress)?;
         self.cached = Some(ax::CachedArea { pid, window, area });
         normalize_page_url(&url)
@@ -457,6 +475,31 @@ fn browser_name(app_name: &str) -> Option<(&'static str, bool)> {
 
 /// Only web pages count as visits. `AXURL` is always a full URL, so there is no
 /// scheme guessing here (unlike the Windows address-bar text).
+/// How often to ask a Chromium browser again to expose its page tree.
+const REASSERT_ACCESSIBILITY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The address-bar text as a page URL. Chrome hides `https://`, so a bare
+/// host or host/path gets it back; text with spaces is a search being typed,
+/// and browser-internal pages (chrome://, about:) are not web addresses.
+fn address_bar_url(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    if text.is_empty() || text.len() > 4096 || text.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if text.starts_with("http://") || text.starts_with("https://") {
+        return normalize_page_url(text);
+    }
+    if text.contains("://") || text.starts_with("about:") || text.starts_with("chrome:") || text.starts_with("edge:") {
+        return None;
+    }
+    let host = text.split(['/', '?', '#']).next().unwrap_or("");
+    let plausible_host = host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':') || !c.is_ascii());
+    plausible_host.then(|| format!("https://{text}"))
+}
+
 fn normalize_page_url(raw: &str) -> Option<String> {
     let url = raw.trim();
     let web = url.starts_with("https://") || url.starts_with("http://");
@@ -496,7 +539,7 @@ mod ax {
     /// Bounds on the one-off search for the page area. Browser chrome is
     /// shallow; the page itself is never descended into.
     const MAX_DEPTH: usize = 24;
-    const MAX_NODES: usize = 800;
+    const MAX_NODES: usize = 1500;
 
     /// An `AXUIElementRef`, retained for as long as this value lives.
     #[derive(Clone)]
@@ -598,6 +641,12 @@ mod ax {
             size[0].max(0.0) * size[1].max(0.0)
         }
 
+        fn string(&self, attribute: &str) -> Option<String> {
+            self.copy(attribute)?
+                .downcast::<CFString>()
+                .map(|s| s.to_string())
+        }
+
         /// The page address of a web-area element.
         pub fn url(&self) -> Option<String> {
             let value = self.copy("AXURL")?;
@@ -606,6 +655,55 @@ mod ax {
             }
             value.downcast::<CFString>().map(|s| s.to_string())
         }
+    }
+
+    /// Controls whose children never hold a page: tabs, buttons and menus.
+    /// Skipping them keeps a window with many tabs inside the node budget.
+    fn is_leafy(role: Option<&str>) -> bool {
+        matches!(
+            role,
+            Some("AXRadioButton" | "AXButton" | "AXPopUpButton" | "AXMenuButton" | "AXMenuBar" | "AXImage" | "AXStaticText")
+        )
+    }
+
+    /// The browser's address bar text: the first text field outside any page
+    /// whose description names the address bar, else the first text field
+    /// whose value looks like an address.
+    pub fn address_bar_value(window: &Element) -> Option<String> {
+        let mut queue = std::collections::VecDeque::from([(window.clone(), 0usize)]);
+        let mut visited = 0usize;
+        let mut fallback: Option<String> = None;
+        while let Some((element, depth)) = queue.pop_front() {
+            visited += 1;
+            if visited > MAX_NODES {
+                break;
+            }
+            let role = element.role();
+            match role.as_deref() {
+                Some("AXWebArea") => continue,
+                Some("AXTextField" | "AXComboBox") => {
+                    let value = element.string("AXValue").unwrap_or_default();
+                    let label = format!(
+                        "{} {}",
+                        element.string("AXDescription").unwrap_or_default(),
+                        element.string("AXTitle").unwrap_or_default()
+                    )
+                    .to_lowercase();
+                    if !value.is_empty() && (label.contains("address") || label.contains("عنوان") || label.contains("url")) {
+                        return Some(value);
+                    }
+                    if fallback.is_none() && super::address_bar_url(&value).is_some() {
+                        fallback = Some(value);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            if depth < MAX_DEPTH && !is_leafy(role.as_deref()) {
+                queue.extend(element.children().into_iter().map(|child| (child, depth + 1)));
+            }
+        }
+        fallback
     }
 
     /// The main page of a browser window: the largest `AXWebArea`, so a side
@@ -627,7 +725,7 @@ mod ax {
                 // Never walk into the page itself.
                 continue;
             }
-            if depth < MAX_DEPTH {
+            if depth < MAX_DEPTH && !is_leafy(element.role().as_deref()) {
                 queue.extend(
                     element
                         .children()
@@ -643,6 +741,18 @@ mod ax {
 #[cfg(test)]
 mod browser_url_tests {
     use super::*;
+
+    #[test]
+    fn address_bar_text_becomes_a_page_url() {
+        assert_eq!(address_bar_url("engosoft.com/web#id=5").as_deref(), Some("https://engosoft.com/web#id=5"));
+        assert_eq!(address_bar_url("https://chat.engosoft.com/app").as_deref(), Some("https://chat.engosoft.com/app"));
+        assert_eq!(address_bar_url("localhost:3000/x"), None);
+        assert_eq!(address_bar_url("how to use odoo"), None);
+        assert_eq!(address_bar_url("chrome://settings"), None);
+        assert_eq!(address_bar_url("about:blank"), None);
+        assert_eq!(address_bar_url(""), None);
+        assert_eq!(address_bar_url("موقع.مصر/صفحة").as_deref(), Some("https://موقع.مصر/صفحة"));
+    }
 
     #[test]
     fn browsers_are_recognised_by_their_macos_app_names() {
@@ -677,6 +787,18 @@ mod browser_url_tests {
         let second = reader.read(&active);
         println!("second read: {second:?}");
         assert!(second.is_ok());
+    }
+
+    /// Manual: BROWSER_PID=<pid> cargo test reads_the_address_bar -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn reads_the_address_bar() {
+        let pid: i32 = std::env::var("BROWSER_PID").unwrap().parse().unwrap();
+        let app = ax::Element::application(pid).expect("app");
+        let window = app.element("AXFocusedWindow").or_else(|| app.element("AXMainWindow")).expect("window");
+        let text = ax::address_bar_value(&window);
+        println!("address bar: {text:?} -> {:?}", text.as_deref().and_then(address_bar_url));
+        assert!(text.as_deref().and_then(address_bar_url).is_some());
     }
 
     #[test]
