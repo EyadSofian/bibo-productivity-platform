@@ -156,3 +156,21 @@ def test_the_prompts_say_ai_tools_and_the_work_loop_are_work():
     for rule in ("R10. AI tools are work in every job", "R11. A concern needs evidence", "R12. Moving between the job's own tools"):
         assert rule in ANALYSE_SYSTEM
     assert "never neutral or non_work" in CLASSIFY_SYSTEM
+
+
+def test_switching_blame_is_dropped_unless_the_day_was_broken_up():
+    from bibo_ai.graph import drop_switch_blame
+
+    narrative = {"concerns": ["التنقل بين Zoho Mail وOdoo كان موجودًا لكنه لم يتحول إلى كتلة عمل واضحة",
+                              "البيانات تُظهر اعتمادًا كبيرًا على التبديل السريع بين الأدوات",
+                              "فترة مشاهدة فيديوهات ترفيهية على YouTube"]}
+    insights = [{"kind": "watch", "title": "Frequent switching", "detail": "d"},
+                {"kind": "strength", "title": "تنقل سريع بين العملاء", "detail": "d"}]
+    calm = {"pattern": "steady", "metrics": {"interruptions_per_hour": 0.0}}
+    out, kept = drop_switch_blame(narrative, insights, calm)
+    assert out["concerns"] == ["فترة مشاهدة فيديوهات ترفيهية على YouTube"]
+    assert [i["kind"] for i in kept] == ["strength"]
+    for broken in ({"pattern": "fragmented", "metrics": {"interruptions_per_hour": 4.0}},
+                   {"pattern": "mixed", "metrics": {"interruptions_per_hour": 16.3}},
+                   {"pattern": "steady", "metrics": {"switches_per_hour": 90.0}}):  # stored before ticket 167
+        assert drop_switch_blame(narrative, insights, broken) == (narrative, insights)

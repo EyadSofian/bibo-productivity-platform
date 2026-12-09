@@ -39,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import date, timedelta
 from typing import Any, TypedDict
 
@@ -133,6 +134,25 @@ def drop_ai_blame(narrative: dict, insights: list[dict]) -> tuple[dict, list[dic
     outside the work tools must not reach the manager."""
     concerns = [c for c in narrative.get("concerns") or [] if not names_ai_tool(c)]
     kept = [i for i in insights if not (i["kind"] == "watch" and names_ai_tool(f"{i['title']} {i['detail']}"))]
+    return {**narrative, "concerns": concerns}, kept
+
+
+SWITCH_TALK = re.compile(
+    r"التبديل|التنقل|تنقل|تبديل|تبدل|كتل(?:ة)? عمل|دفعات عمل|switch|jumping between|fragment|long(?:er)? blocks", re.I)
+# Breaks out of work per hour from which a word on switching may stand ("frequent" in the model's words).
+SWITCH_BLAME_MIN = 10
+
+
+def drop_switch_blame(narrative: dict, insights: list[dict], behavior: dict | None) -> tuple[dict, list[dict]]:
+    """Concerns and "watch" readings about switching or missing long blocks are dropped
+    unless the day really was broken up (ticket 167): the fragmented pattern, or frequent
+    breaks out of the work. Moving between the job's own tools is the work."""
+    m = (behavior or {}).get("metrics") or {}
+    breaks = m.get("interruptions_per_hour")
+    if breaks is None or (behavior or {}).get("pattern") == "fragmented" or breaks >= SWITCH_BLAME_MIN:
+        return narrative, insights
+    concerns = [c for c in narrative.get("concerns") or [] if not SWITCH_TALK.search(c)]
+    kept = [i for i in insights if not (i["kind"] == "watch" and SWITCH_TALK.search(f"{i['title']} {i['detail']}"))]
     return {**narrative, "concerns": concerns}, kept
 
 
@@ -242,6 +262,7 @@ class DayAnalysis:
                      "highlights": [clean_prose(x) for x in insight["highlights"][:3]],
                      "concerns": [clean_prose(x) for x in insight["concerns"][:3]]}
         narrative, insights = drop_ai_blame(narrative, behavior_insights(insight))
+        narrative, insights = drop_switch_blame(narrative, insights, st.get("behavior"))
         out: dict = {"narrative": narrative, "work": finish_work(insight, shown)}
         if st.get("behavior"):
             out["behavior"] = {**st["behavior"], "insights": insights}

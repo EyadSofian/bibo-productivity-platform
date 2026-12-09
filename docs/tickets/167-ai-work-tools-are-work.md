@@ -39,6 +39,10 @@ are wrong, for every department.
 - **Guard** (`graph.drop_ai_blame`): a concern or a `watch` insight that names an AI tool (English
   names or Arabic «الذكاء الاصطناعي», «شات جي بي تي», «كلود»…) is dropped before saving, in case the
   small model ignores R10. Highlights and strengths are kept.
+- **Switching guard** (`graph.drop_switch_blame`): after the first rebuild, 3 of 4 switching warnings
+  were on days with 0–6 breaks an hour (Zoho↔Odoo, CRM loops). A concern or `watch` reading about
+  switching or missing long blocks is now dropped unless the day is `fragmented` or has ≥ 10 breaks out
+  of work an hour (`SWITCH_BLAME_MIN`). Days stored before this ticket are left as they are.
 - **Dashboard tile**: "Switching" shows *Breaks out of work per hour* (lower is better) first and raw
   switches as neutral (no good/bad colour). Old reports without the metric show raw switches only.
 - MCP `bibo_employee_day` description mentions the new metric.
