@@ -1,6 +1,6 @@
 """Reports and profiles on demand and on a schedule, so a question is answered from stored work.
 
-- Today: built when asked, reused for 20 minutes. Between 08:00 and 23:00 the
+- Today: refreshed by the scheduler about every 2 hours; reused until then. Between 08:00 and 23:00 the
   scheduler also rebuilds (with text) today's report of everyone active, every
   AI_TODAY_REFRESH_MINUTES, skipping anyone with no new data since their last build.
 - Past days: built once and kept (`final`); the scheduler finalises yesterday
@@ -26,7 +26,9 @@ from .usage import UsageLog
 from .profiles import PROFILE_DAYS, ProfileBuilder
 
 log = logging.getLogger(__name__)
-TODAY_TTL = timedelta(minutes=20)
+# Today's stored report is reused until the scheduler's next refresh is due, so
+# frequent callers (agents polling the API) never trigger extra model calls.
+# `refresh=True` still rebuilds on demand.
 PROFILE_TTL = timedelta(hours=24)
 PROFILE_REBUILD_AFTER = "20 hours"
 DAY_START_HOUR, DAY_END_HOUR = 8, 23
@@ -82,7 +84,7 @@ class Service:
                     "SELECT report, final, built_at FROM ai.daily_reports WHERE business_id=%s AND user_id=%s AND day=%s AND language=%s",
                     business_id, user_id, day, language,
                 )
-                fresh = row and (row["final"] or (not final and datetime.now(row["built_at"].tzinfo) - row["built_at"] < TODAY_TTL))
+                fresh = row and (row["final"] or (not final and datetime.now(row["built_at"].tzinfo) - row["built_at"] < timedelta(minutes=self.s.today_refresh_minutes)))
                 # A table row built without text does not answer a request for the written assessment.
                 text_ok = row and (not with_text or not self.llm or has_text(row["report"]))
                 if fresh and text_ok:
