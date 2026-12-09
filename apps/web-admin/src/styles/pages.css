@@ -1086,3 +1086,8 @@ html[lang="ar"] .overview-hero-title {
 .ai-ev-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -8px; }
 .ai-ev-actions:empty { display: none; }
 .employee-detail { scroll-margin-block-start: 96px; }
+
+.timelapse-explain { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--brand) 8%, transparent); border: 1px solid color-mix(in srgb, var(--brand) 22%, transparent); }
+.timelapse-explain svg { width: 18px; height: 18px; flex: none; color: var(--brand); margin-top: 2px; }
+.timelapse-explain strong { display: block; margin-bottom: 4px; }
+.timelapse-explain p { margin: 0 0 4px; font-size: var(--fs-sm); line-height: 1.7; }

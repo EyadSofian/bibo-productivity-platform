@@ -86,3 +86,29 @@ export function videoOffsetAt(timeline: readonly TimelapseIndexEntry[] | null | 
   }
   return timeline[Math.max(0, found)].t_ms / 1000;
 }
+
+/**
+ * How a day video was made, read from its time index: minutes between
+ * screenshots, seconds each one stays on screen, and video seconds per hour of
+ * work. Medians, so a lunch gap or a missed shot doesn't skew it. Null without
+ * enough entries.
+ */
+export function videoCadence(timeline: TimelapseIndexEntry[] | null | undefined): { intervalMin: number; secPerShot: number; secPerHour: number } | null {
+  if (!timeline || timeline.length < 3) return null;
+  const median = (xs: number[]) => {
+    const v = [...xs].sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)];
+  };
+  const gaps: number[] = [];
+  const steps: number[] = [];
+  for (let i = 1; i < timeline.length; i++) {
+    const g = timeline[i].ts - timeline[i - 1].ts;
+    if (g > 0) gaps.push(g);
+    const s = timeline[i].t_ms - timeline[i - 1].t_ms;
+    if (s > 0) steps.push(s);
+  }
+  if (!gaps.length || !steps.length) return null;
+  const intervalMin = Math.max(1, Math.round(median(gaps) / 60));
+  const secPerShot = Math.round(median(steps) / 100) / 10;
+  return { intervalMin, secPerShot, secPerHour: Math.round((60 / intervalMin) * secPerShot) };
+}

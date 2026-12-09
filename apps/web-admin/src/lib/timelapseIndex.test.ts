@@ -69,3 +69,16 @@ describe("videoOffsetAt", () => {
     expect(videoOffsetAt([], at(10, 0))).toBeNull();
   });
 });
+
+
+describe("videoCadence", () => {
+  it("reads the capture interval and seconds per shot from the index", async () => {
+    const { videoCadence } = await import("./timelapseIndex");
+    const base = 1_800_000_000;
+    const timeline = Array.from({ length: 10 }, (_, i) => ({ t_ms: 1800 + i * 1500, ts: base + i * 180 }));
+    timeline.splice(5, 0, { t_ms: 9000, ts: base + 4 * 180 + 3600 }); // a lunch gap does not skew it
+    expect(videoCadence(timeline.sort((a, b) => a.t_ms - b.t_ms))).toEqual({ intervalMin: 3, secPerShot: 1.5, secPerHour: 30 });
+    expect(videoCadence(null)).toBeNull();
+    expect(videoCadence(timeline.slice(0, 2))).toBeNull();
+  });
+});

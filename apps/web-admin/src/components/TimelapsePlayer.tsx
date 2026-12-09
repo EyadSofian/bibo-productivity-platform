@@ -4,7 +4,7 @@ import { rebuildTimelapse, reportTimelapses } from "../api/endpoints";
 import { fetchTimelapseObjectUrl } from "../api/client";
 import type { Timelapse } from "../api/types";
 import { fmtBytes, fmtClock, fmtDuration } from "../lib/format";
-import { clockAtVideoTime, hourTicks, videoOffsetAt } from "../lib/timelapseIndex";
+import { clockAtVideoTime, hourTicks, videoCadence, videoOffsetAt } from "../lib/timelapseIndex";
 import { useAsync } from "../lib/useAsync";
 import { ErrorNote, Segmented } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -66,6 +66,7 @@ export function TimelapsePlayer({ employeeId, from, to, today, videoAt = null }:
         <div>
           <h3 className="timelapse-title"><Icon name="play" /> {t("timelapse.title")}</h3>
           <p className="muted">{today ? t("timelapse.hintToday") : t("timelapse.hint")}</p>
+          <HowItWorks item={item} />
         </div>
         {list.data?.enabled ? (
           <button type="button" className="btn btn-sm" onClick={rebuild} disabled={building}>
@@ -215,6 +216,27 @@ function ReadyVideo({ item, videoAt }: { item: Timelapse; videoAt: VideoAt | nul
             </a>
           ) : null}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Plain explanation of what the day video is, so a short video for a long day
+ * is not read as missing work. Numbers come from the video's own time index. */
+function HowItWorks({ item }: { item?: Timelapse }) {
+  const { t } = useTranslation("app");
+  const c = videoCadence(item?.timeline);
+  return (
+    <div className="timelapse-explain" role="note">
+      <Icon name="info" />
+      <div>
+        <strong>{t("timelapse.explainTitle")}</strong>
+        <p>
+          {c
+            ? t("timelapse.explainNumbers", { interval: c.intervalMin, sec: c.secPerShot, perHour: c.secPerHour, total: fmtDuration(8 * c.secPerHour) })
+            : t("timelapse.explainGeneric")}
+        </p>
+        <p>{t("timelapse.explainTip")}</p>
       </div>
     </div>
   );

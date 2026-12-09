@@ -542,7 +542,7 @@
   },
   "timelapse": {
     "title": "Day video",
-    "hint": "All of this day's screenshots played as one video, about one second per screenshot.",
+    "hint": "All of this day's screenshots played as one video.",
     "hintToday": "All of today's screenshots so far as one video. It updates about every 30 minutes while new screenshots arrive.",
     "build": "Build video",
     "rebuild": "Rebuild",
@@ -558,7 +558,11 @@
     "download": "Download",
     "clock": "Time on screen",
     "hours": "Jump to an hour",
-    "jumpTo": "Jump to {{time}}"
+    "jumpTo": "Jump to {{time}}",
+    "explainTitle": "This is a time-lapse of screenshots, not a screen recording",
+    "explainNumbers": "The computer takes a screenshot every {{interval}} minutes, and each one stays on screen for {{sec}} seconds. So one hour of work becomes about {{perHour}} seconds of video, and a full 8-hour day about {{total}}.",
+    "explainGeneric": "The computer takes a screenshot every few minutes and each one stays on screen for a moment, so a long day becomes a few minutes of video. Continuous screen recording is paused for now.",
+    "explainTip": "Every captured moment is in the video. Use the hour buttons to jump, or 0.5× to watch slowly. Gaps appear only when the device was off, locked or the app was closed."
   },
   "ai": {
     "title": "AI summary of the day",
