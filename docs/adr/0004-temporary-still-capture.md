@@ -29,3 +29,10 @@ When continuous recording can resume, disable the deployment gate first, verify
 Then remove the Screenshots tab and legacy pipeline in a later release. Existing
 images remain subject to retention and must not be silently deleted during the
 transition.
+
+## Consumers added later
+- **2026-12-09, owner decision (ticket 163):** `GET /v1/agent/screenshots` and
+  `GET /v1/agent/shots/:id` serve these screenshots to Qodo's employee brief.
+  Access needs a BiBo AI agent key for the business, and each image is behind a
+  signed link that expires after 72 h. The BiBo AI service's database role still
+  has no screenshot grant. These routes go away together with this exception.
