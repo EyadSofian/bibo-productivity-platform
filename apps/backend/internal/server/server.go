@@ -73,6 +73,8 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	syncH := handlers.NewSyncHandler(st)
 	shotH := handlers.NewScreenshotHandler(st, files, cfg.LegacyStillCaptureEnabled)
 	reportsH := handlers.NewReportsHandler(st, files)
+	// Screenshots for an outside agent holding a BiBo AI key (Qodo's employee brief).
+	agentShotsH := handlers.NewAgentScreenshotHandler(st, files, cfg.JWTSecret, cfg.PublicBaseURL)
 	retentionH := handlers.NewRetentionHandler(st, ret)
 	timelapseH := handlers.NewTimelapseHandler(st, newTimelapseService(ctx, cfg, st, files))
 	// Live frames are ephemeral and stay out of Postgres; see internal/live.
@@ -106,6 +108,11 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	}
 
 	v1 := r.Group("/v1")
+
+	// Agent screenshots: a BiBo AI key lists one person's shots in a window with
+	// signed, expiring image links; the signed link alone serves the image.
+	v1.GET("/agent/screenshots", middleware.LoginRateLimit(), agentShotsH.List)
+	v1.GET("/agent/shots/:id", agentShotsH.Image)
 
 	// Public picker (no auth).
 	v1.GET("/public/businesses", authH.PublicBusinesses)
