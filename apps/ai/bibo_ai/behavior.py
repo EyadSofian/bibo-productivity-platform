@@ -45,9 +45,16 @@ Definitions (all pure functions, unit-tested):
   over `stretch["displays"]`, no lock screen on any display), within the limit of the
   tool shown most and with the same return rule. When both routes hold, the display
   evidence names the context, marked "(screen N)" when it was not the primary display.
+  Background work (ticket 168) comes first and is strong evidence with NO time cap:
+  the idle seconds of a stretch that a known work process covered (an AI agent such as
+  Claude Code or Codex, a build or test run, a render, a call, voice control; the agent
+  measures their CPU, `facts.stretch_background`) are `background` work, engaged and not
+  idle, whatever the job, the context in front, a lock screen or the return. Only the
+  rest of the stretch goes through the rules above, judged on its uncovered length; the
+  per-role limits stay, for that weak (circumstantial) evidence only.
   `idle_pct` is the away (unexplained) share of active + idle time; `raw_idle_pct` the
-  plain no-input share; `attended_idle_min` the attended time; `longest_idle_min` the
-  longest away stretch.
+  plain no-input share; `attended_idle_min` the attended time; `background_work_min`
+  the background work; `longest_idle_min` the longest away stretch.
 
 `pattern_of` names the day by fixed rules whose thresholds follow the job's work
 rhythm (`skills.Skill.rhythm`): see `THRESHOLDS`.
@@ -85,7 +92,7 @@ NORM_DAYS = 14
 METRIC_KEYS = (
     "start", "end", "active_min", "idle_pct", "focus_blocks", "longest_focus_min", "deep_work_min",
     "switches_per_hour", "communication_pct", "production_pct", "non_work_pct", "longest_idle_min", "peak_hour",
-    "attended_idle_min", "raw_idle_pct", "interruptions_per_hour",
+    "attended_idle_min", "raw_idle_pct", "interruptions_per_hour", "background_work_min",
 )
 CLOCK_KEYS = ("start", "end")
 
@@ -285,33 +292,63 @@ def classify_idle(stretch: dict, labels: dict, skill: Skill) -> tuple[str, str]:
     return cls, reason
 
 
+BACKGROUND_TOP = 5
+
+
 def idle_split(facts: dict, labels: dict, skill: Skill | None = None) -> dict:
-    """The day's idle time split into attended and away:
-    {raw_s, attended_s, away_s, longest_away_s, contexts: [{context, minutes}] (the top
+    """The day's idle time split into background work, attended and away:
+    {raw_s, background_s, attended_s, away_s, longest_away_s,
+    background_contexts: [{process, kind, minutes}] (top BACKGROUND_TOP by covered idle
+    time), background_by_hour: {hour: seconds}, contexts: [{context, minutes}] (the top
     TOP_CONTEXTS of attended time), by_hour: {hour: attended seconds}}.
-    Facts without `idle_stretches` (stored before ticket 165) count all idle as away."""
+
+    Background work (ticket 168) is taken first and in full; the attended / away rules
+    judge only what it left uncovered. Facts without `idle_stretches` (stored before
+    ticket 165) count all idle as away."""
     skill = skill or SKILLS["general"]
     raw = int(facts.get("idle_s") or 0)
     stretches = facts.get("idle_stretches")
     if stretches is None:
         longest = int(facts.get("longest_idle_s") or 0)
-        return {"raw_s": raw, "attended_s": 0, "away_s": raw, "longest_away_s": longest, "contexts": [], "by_hour": {}}
-    attended = longest_away = 0
+        return {"raw_s": raw, "background_s": 0, "attended_s": 0, "away_s": raw, "longest_away_s": longest,
+                "background_contexts": [], "background_by_hour": {}, "contexts": [], "by_hour": {}}
+    background = attended = longest_away = 0
     contexts: dict[str, int] = defaultdict(int)
+    processes: dict[tuple[str, str], int] = defaultdict(int)
     by_hour: dict[int, int] = defaultdict(int)
+    bg_by_hour: dict[int, int] = defaultdict(int)
     for st in stretches:
-        cls, _, credited = judge_idle(st, labels, skill)
+        covered = min(int(st.get("background_s") or 0), st["seconds"])
+        if covered:
+            background += covered
+            for p in st.get("background") or []:
+                processes[(p["process"], p["kind"])] += p["seconds"]
+            for hour, secs in (st.get("background_hours") or {}).items():
+                bg_by_hour[int(hour)] += secs
+        rest = st["seconds"] - covered
+        if rest <= 0:
+            continue
+        # Only the uncovered part is weak evidence, judged by the usual rules on its length.
+        part = st if not covered else {**st, "seconds": rest}
+        cls, _, credited = judge_idle(part, labels, skill)
         if cls == ATTENDED:
-            attended += st["seconds"]
-            contexts[credited or "unknown"] += st["seconds"]
+            attended += rest
+            contexts[credited or "unknown"] += rest
+            bg_hours = (st.get("background_hours") or {}) if covered else {}
             for hour, secs in (st.get("hours") or {}).items():
-                by_hour[int(hour)] += secs
+                by_hour[int(hour)] += max(0, secs - int(bg_hours.get(hour, bg_hours.get(str(hour), 0))))
         else:
-            longest_away = max(longest_away, st["seconds"])
-    attended = min(attended, raw)
+            longest_away = max(longest_away, min(rest, int(st.get("longest_uncovered_s") or rest)) if covered else rest)
+    background = min(background, raw)
+    attended = min(attended, raw - background)
     top = sorted(contexts.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_CONTEXTS]
+    top_bg = sorted(processes.items(), key=lambda kv: (-kv[1], kv[0]))[:BACKGROUND_TOP]
     return {
-        "raw_s": raw, "attended_s": attended, "away_s": raw - attended, "longest_away_s": longest_away,
+        "raw_s": raw, "background_s": background, "attended_s": attended, "away_s": raw - background - attended,
+        "longest_away_s": longest_away,
+        "background_contexts": [{"process": p, "kind": k, "minutes": round(secs / 60)}
+                                for (p, k), secs in top_bg if round(secs / 60) > 0],
+        "background_by_hour": dict(bg_by_hour),
         "contexts": [{"context": c, "minutes": round(secs / 60)} for c, secs in top if round(secs / 60) > 0],
         "by_hour": dict(by_hour),
     }
@@ -365,6 +402,8 @@ def compute_metrics(
         "peak_hour": peak_hour(facts, timeline, tz),
         "attended_idle_min": round(idle["attended_s"] / 60),
         "raw_idle_pct": _pct(idle_s, active_s + idle_s),
+        # Idle covered by real work running without input (ticket 168).
+        "background_work_min": round(idle.get("background_s", 0) / 60),
     }
 
 

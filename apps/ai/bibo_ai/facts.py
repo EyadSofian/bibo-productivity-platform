@@ -38,6 +38,14 @@ screens showed during it, with the overlap in seconds, so a meeting, a lesson or
 an AI agent left running on the second screen can explain the stretch. `screens`
 summarises the day's monitors and what the secondary ones showed. A database
 without the table (or a role without the grant) reads as no display data.
+
+`background_samples` (ticket 168): known work processes that used the CPU (an AI
+agent such as Claude Code or Codex, a build or test run, a render, a call, voice
+control), sampled every 30 s by the agent and merged per (kind, process) into
+stretches. Each idle stretch carries `background_s` (the idle seconds at least one of
+them overlapped: real work running without input), the per-process overlap, and the
+longest part of the stretch none of them covered. A database without the table (or a
+role without the grant) reads as no background data.
 """
 
 from __future__ import annotations
@@ -471,8 +479,80 @@ async def fetch_displays(db: Database, args: tuple) -> list[dict]:
         return []
 
 
+# Background work that counts as work while input is low (ticket 168): every kind the
+# agent records. A kind outside this list (from a newer agent) is ignored.
+BACKGROUND_KINDS = ("ai_agent", "dev", "render", "call", "voice")
+
+
+async def fetch_background(db: Database, args: tuple) -> list[dict]:
+    """The day's background-work samples; none when the table does not exist yet or the
+    AI role has no grant on it (an older backend, or grants.sql not run)."""
+    try:
+        return await db.fetch(
+            "SELECT ts, duration_s, kind, process, cpu_pct FROM background_samples "
+            "WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s AND duration_s>0 ORDER BY ts",
+            *args,
+        )
+    except (pg_errors.UndefinedTable, pg_errors.InsufficientPrivilege):
+        return []
+
+
+def merge_intervals(intervals) -> list[tuple[int, int]]:
+    """[start, end) intervals as a sorted union without overlaps."""
+    out: list[list[int]] = []
+    for a, z in sorted((int(a), int(z)) for a, z in intervals if z > a):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], z)
+        else:
+            out.append([a, z])
+    return [(a, z) for a, z in out]
+
+
+def _overlap(intervals: list[tuple[int, int]], start: int, end: int) -> int:
+    return sum(max(0, min(z, end) - max(a, start)) for a, z in intervals)
+
+
+def stretch_background(background: list[dict], parts: list[tuple[int, int]], tz: ZoneInfo) -> dict:
+    """How much of an idle stretch background work covered.
+
+    parts: the stretch's idle intervals as (ts, seconds). Returns {seconds (idle seconds
+    at least one work process overlapped), by_hour (those seconds by the hour each idle
+    interval began, like `hourly`), processes: [{process, kind, seconds}] (each
+    process's own overlap, biggest first), longest_uncovered_s (the longest idle run no
+    process covered)}."""
+    rows = [r for r in background if r["kind"] in BACKGROUND_KINDS]
+    covered = merge_intervals((int(r["ts"]), int(r["ts"]) + int(r["duration_s"] or 0)) for r in rows)
+    by_hour: dict[int, int] = defaultdict(int)
+    longest_uncovered = 0
+    for ts, secs in parts:
+        start, end = int(ts), int(ts) + int(secs)
+        hit = _overlap(covered, start, end)
+        if hit:
+            by_hour[datetime.fromtimestamp(start, tz).hour] += hit
+        cursor = start
+        for a, z in covered:
+            if z <= cursor or a >= end:
+                continue
+            longest_uncovered = max(longest_uncovered, min(a, end) - cursor)
+            cursor = max(cursor, z)
+        longest_uncovered = max(longest_uncovered, end - cursor)
+    per: dict[tuple[str, str], list] = defaultdict(list)
+    for r in rows:
+        per[(r["process"], r["kind"])].append((int(r["ts"]), int(r["ts"]) + int(r["duration_s"] or 0)))
+    processes = []
+    for (process, kind), spans in per.items():
+        own = merge_intervals(spans)
+        secs = sum(_overlap(own, int(ts), int(ts) + int(s)) for ts, s in parts)
+        if secs > 0:
+            processes.append({"process": process, "kind": kind, "seconds": secs})
+    processes.sort(key=lambda e: (-e["seconds"], e["process"]))
+    return {"seconds": sum(by_hour.values()), "by_hour": dict(by_hour), "processes": processes,
+            "longest_uncovered_s": max(0, longest_uncovered)}
+
+
 def idle_stretches(
-    states: list[dict], samples: list[dict], visits: list[dict], tz: ZoneInfo, displays: list[dict] | None = None
+    states: list[dict], samples: list[dict], visits: list[dict], tz: ZoneInfo, displays: list[dict] | None = None,
+    background: list[dict] | None = None,
 ) -> list[dict]:
     """The day's idle stretches with their context, for `behavior.idle_split`:
 
@@ -483,6 +563,10 @@ def idle_stretches(
     suspended_after: the computer went to sleep (or the agent stopped) right after it.
     displays: what the screens showed during it (`stretch_displays`), or None when the
     day has no display samples at all (an agent older than ticket 166).
+    background_s, background_hours, background, longest_uncovered_s (ticket 168,
+    `stretch_background`): the idle seconds known work processes covered, by hour, per
+    process, and the longest idle run they did not cover; 0 / {} / [] / the whole
+    stretch when the day has no background samples.
     Seconds per hour follow `hourly` (each interval counts in the hour it began)."""
     segments = context_segments(samples, visits)
     starts = [s[0] for s in segments]
@@ -498,11 +582,16 @@ def idle_stretches(
         hours: dict[int, int] = defaultdict(int)
         for ts, secs in run["parts"]:
             hours[datetime.fromtimestamp(ts, tz).hour] += secs
+        bg = stretch_background(background, run["parts"], tz) if background else None
         out.append({
             "start": run["start"], "end": run["end"], "seconds": run["seconds"], "hours": dict(hours),
             "before": _context(before) if before else None, "after": after,
             "suspended_after": run["next_state"] == "suspended",
             "displays": stretch_displays(displays, run["start"], run["end"]) if displays else None,
+            "background_s": min(bg["seconds"], run["seconds"]) if bg else 0,
+            "background_hours": bg["by_hour"] if bg else {},
+            "background": bg["processes"] if bg else [],
+            "longest_uncovered_s": bg["longest_uncovered_s"] if bg else run["seconds"],
         })
     return out
 
@@ -539,6 +628,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         *args,
     )
     displays = await fetch_displays(db, args)
+    background = await fetch_background(db, args)
     received = await db.fetchrow(
         "SELECT max(received_at) AS at FROM activity_samples WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s",
         *args,
@@ -630,7 +720,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "evidence": build_evidence(samples, visits, tz),
         "timeline": foreground_timeline(samples, visits),
         "longest_idle_s": longest_idle_s(states),
-        "idle_stretches": idle_stretches(states, samples, visits, tz, displays),
+        "idle_stretches": idle_stretches(states, samples, visits, tz, displays, background),
         "screens": screens_summary(displays, tz),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }

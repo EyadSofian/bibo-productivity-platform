@@ -14,6 +14,7 @@ pub mod capture_session;
 #[cfg(target_os = "macos")]
 #[path = "capture_session_macos.rs"]
 pub mod capture_session;
+pub mod composite;
 pub mod control;
 pub mod input_injector;
 #[cfg(any(windows, target_os = "macos"))]

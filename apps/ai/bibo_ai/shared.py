@@ -14,15 +14,15 @@ if TYPE_CHECKING:  # the service imports the graph and the model client; keep th
     from .service import Service
 
 MAX_PERIOD_DAYS = 31
-# idle_hours / idle_pct are unexplained (away) idle; engaged_hours = active + attended idle (ticket 165).
-# A report stored before ticket 165 lacks the new columns: they come back null.
+# idle_hours / idle_pct are unexplained (away) idle; engaged_hours = active + background work + attended
+# idle (tickets 165, 168). A report stored before a ticket lacks its columns: they come back null.
 DAY_COLUMNS = (
-    "score", "verdict", "active_hours", "engaged_hours", "attended_idle_hours", "idle_hours", "idle_pct", "focus_pct",
-    "core_pct", "first_activity", "last_activity", "core_hours", "non_work_hours",
+    "score", "verdict", "active_hours", "engaged_hours", "attended_idle_hours", "background_work_hours", "idle_hours",
+    "idle_pct", "focus_pct", "core_pct", "first_activity", "last_activity", "core_hours", "non_work_hours",
 )
 AVERAGE_COLUMNS = (
-    "score", "active_hours", "engaged_hours", "attended_idle_hours", "idle_hours", "idle_pct", "focus_pct", "core_pct",
-    "core_hours", "non_work_hours",
+    "score", "active_hours", "engaged_hours", "attended_idle_hours", "background_work_hours", "idle_hours", "idle_pct",
+    "focus_pct", "core_pct", "core_hours", "non_work_hours",
 )
 PUBLIC_KEYS = ("user_id", "name", "name_ar", "job", "department", "department_path", "manager", "email", "last_seen", "match")
 

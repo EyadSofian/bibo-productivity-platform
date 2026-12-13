@@ -77,6 +77,25 @@ type DisplayRow struct {
 	ClientUpdatedAt int64
 }
 
+// BackgroundRow is one background-work stretch (ticket 168): a known work process
+// (kind ai_agent | dev | render | call | voice, normalized name) that used the CPU.
+type BackgroundRow struct {
+	ClientUUID      string
+	Ts              int64
+	DurationS       int
+	Kind            string
+	Process         string
+	CPUPct          float64
+	ClientUpdatedAt int64
+}
+
+// SyncExtras carries the row kinds added after the original batch contract, so
+// adding one does not change every SyncBatch call site.
+type SyncExtras struct {
+	Displays   []DisplayRow
+	Background []BackgroundRow
+}
+
 // DomainOf extracts the hostname a visit belongs to, or nil when the URL has
 // none — which includes the reserved on/off marker values, that are not URLs.
 //
@@ -192,6 +211,18 @@ ON CONFLICT (client_uuid) DO UPDATE SET
   client_updated_at = EXCLUDED.client_updated_at, received_at = now()
 WHERE display_samples.user_id = EXCLUDED.user_id`
 
+	// Same cross-user guard as display_samples: a client_uuid already owned by
+	// another user is left untouched rather than reassigned.
+	backgroundUpsert = `
+INSERT INTO background_samples
+  (client_uuid, user_id, business_id, device_id, ts, duration_s, kind, process, cpu_pct, client_updated_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+ON CONFLICT (client_uuid) DO UPDATE SET
+  ts = EXCLUDED.ts, duration_s = EXCLUDED.duration_s, kind = EXCLUDED.kind,
+  process = EXCLUDED.process, cpu_pct = EXCLUDED.cpu_pct,
+  client_updated_at = EXCLUDED.client_updated_at, received_at = now()
+WHERE background_samples.user_id = EXCLUDED.user_id`
+
 	// business_id/os/agent_version are COALESCEd so a sparse heartbeat (which may
 	// omit os/version) never nulls out what a fuller sync already recorded.
 	// last_seen_at is bumped unconditionally — the device is alive even when its
@@ -226,6 +257,16 @@ RETURNING monitoring_enabled AND deleted_at IS NULL`
 func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID string, label, os, agentVersion *string,
 	act []ActivityRow, ks []KeystrokeRow, br []BrowserRow, states []OsStateRow,
 	displays ...DisplayRow) (SyncResult, error) {
+	return s.SyncBatchWith(ctx, userID, businessID, deviceID, label, os, agentVersion, act, ks, br, states,
+		SyncExtras{Displays: displays})
+}
+
+// SyncBatchWith is SyncBatch with the later row kinds (display and background
+// samples) passed together.
+func (s *Store) SyncBatchWith(ctx context.Context, userID, businessID, deviceID string, label, os, agentVersion *string,
+	act []ActivityRow, ks []KeystrokeRow, br []BrowserRow, states []OsStateRow,
+	extras SyncExtras) (SyncResult, error) {
+	displays, background := extras.Displays, extras.Background
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -247,7 +288,7 @@ func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID stri
 		}
 		return SyncResult{
 			MonitoringEnabled: false,
-			Dropped:           len(act) + len(ks) + len(br) + len(states) + len(displays),
+			Dropped:           len(act) + len(ks) + len(br) + len(states) + len(displays) + len(background),
 		}, nil
 	}
 
@@ -275,6 +316,11 @@ func (s *Store) SyncBatch(ctx context.Context, userID, businessID, deviceID stri
 	for _, d := range displays {
 		batch.Queue(displayUpsert, d.ClientUUID, userID, businessID, deviceID,
 			d.Ts, d.DurationS, d.DisplayIndex, d.IsPrimary, d.AppName, d.WindowTitle, d.ClientUpdatedAt)
+	}
+
+	for _, b := range background {
+		batch.Queue(backgroundUpsert, b.ClientUUID, userID, businessID, deviceID,
+			b.Ts, b.DurationS, b.Kind, b.Process, b.CPUPct, b.ClientUpdatedAt)
 	}
 
 	if batch.Len() > 0 {

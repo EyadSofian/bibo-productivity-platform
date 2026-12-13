@@ -12,6 +12,9 @@
 //! - **Nothing is ever written to disk.** Frames are handed to a sink and dropped.
 //! - `stop()` takes effect immediately, which is what session end, policy stop and
 //!   emergency stop all require.
+//! - With several monitors attached, each monitor gets its own WGC session (so
+//!   each keeps its own OS capture border) and the pictures are drawn side by
+//!   side into one frame (`crate::composite`, ticket 169).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -27,13 +30,18 @@ use windows_capture::settings::{
 };
 
 use crate::capture_options::{CaptureOptions, FrameGate, OsSupport};
+use crate::composite::{
+    self, capture_order, CompositePump, DisplaySignature, Placement, SourceFrame,
+};
 use crate::metrics::{CaptureIssue, Metrics};
 
 /// What to capture and how fast.
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureConfig {
-    /// Monitor index; 0 is primary.
+    /// Monitor index when `all_monitors` is off; 0 is primary.
     pub monitor: u32,
+    /// Every attached monitor (up to three) side by side in one picture.
+    pub all_monitors: bool,
     /// Target frame rate, applied as a source-side minimum update interval.
     pub fps: u32,
     /// Compatibility field; the OS capture border is always enabled.
@@ -44,6 +52,7 @@ impl Default for CaptureConfig {
     fn default() -> Self {
         Self {
             monitor: 0,
+            all_monitors: true,
             fps: 15,
             indicator_shown: false,
         }
@@ -111,6 +120,9 @@ struct Flags {
     scratch: Vec<u8>,
     /// Frame-rate cap for builds that cannot cap at the source.
     gate: Option<FrameGate>,
+    /// False for one monitor of a composite: the published size is the
+    /// composite's, reported when it is emitted.
+    report_resolution: bool,
 }
 
 struct Handler {
@@ -161,7 +173,9 @@ impl GraphicsCaptureApiHandler for Handler {
         let mut scratch = scratch;
         let bgra = buffer.as_nopadding_buffer(&mut scratch);
 
-        self.flags.metrics.set_resolution(w, h);
+        if self.flags.report_resolution {
+            self.flags.metrics.set_resolution(w, h);
+        }
         self.flags
             .metrics
             .frames_captured
@@ -187,46 +201,21 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 }
 
-/// A running capture. Dropping it stops the capture.
-pub struct CaptureSession {
+/// One monitor's WGC session.
+struct MonitorCapture {
     control: Option<CaptureControl<Handler, Box<dyn std::error::Error + Send + Sync>>>,
     stop: Arc<AtomicBool>,
-    options: CaptureOptions,
 }
 
-impl CaptureSession {
-    /// Starts capturing on a background thread.
-    ///
-    /// Returns once capture has been handed to its own thread, so the caller keeps
-    /// control and can stop at any time.
-    pub fn start(
-        cfg: CaptureConfig,
+impl MonitorCapture {
+    fn start(
+        monitor: Monitor,
+        options: CaptureOptions,
         metrics: Arc<Metrics>,
         sink: FrameSink,
+        report_resolution: bool,
     ) -> Result<Self, CaptureError> {
-        // `IsSupported` is the authoritative OS check.  A display can be present
-        // while its graphics stack is still recovering from sleep, in which case
-        // attempting to create a frame pool only produces an opaque Direct3D error.
-        match GraphicsCaptureApi::is_supported() {
-            Ok(true) => {}
-            Ok(false) => {
-                return Err(CaptureError::Unsupported(
-                    "IsSupported returned false".into(),
-                ))
-            }
-            Err(error) => return Err(CaptureError::Unsupported(error.to_string())),
-        }
-        let monitor = if cfg.monitor == 0 {
-            Monitor::primary().map_err(|_| CaptureError::NoSuchMonitor(0))?
-        } else {
-            // from_index is 1-based in windows-capture; our config is 0-based.
-            Monitor::from_index(cfg.monitor as usize + 1)
-                .map_err(|_| CaptureError::NoSuchMonitor(cfg.monitor))?
-        };
-
         let stop = Arc::new(AtomicBool::new(false));
-        let options = CaptureOptions::choose(os_support()?, cfg.fps);
-
         let settings = Settings::new(
             monitor,
             // The operator sees what the person sees. Builds without the setting
@@ -255,6 +244,7 @@ impl CaptureSession {
                 stop: Arc::clone(&stop),
                 scratch: Vec::new(),
                 gate: options.software_interval.map(FrameGate::new),
+                report_resolution,
             },
         );
 
@@ -269,6 +259,164 @@ impl CaptureSession {
         Ok(Self {
             control: Some(control),
             stop,
+        })
+    }
+
+    fn is_finished(&self) -> bool {
+        self.control
+            .as_ref()
+            .is_none_or(CaptureControl::is_finished)
+    }
+
+    /// Sets the flag so an in-flight frame callback returns without delivering.
+    fn request_stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn stop(&mut self) {
+        self.request_stop();
+        if let Some(control) = self.control.take() {
+            let _ = control.stop();
+        }
+    }
+}
+
+/// A running capture: one monitor, or several composed side by side.
+/// Dropping it stops the capture.
+pub struct CaptureSession {
+    monitors: Vec<MonitorCapture>,
+    /// Present only when several monitors are composed.
+    pump: Option<CompositePump>,
+    options: CaptureOptions,
+}
+
+impl CaptureSession {
+    /// Starts capturing on background threads.
+    ///
+    /// Returns once capture has been handed to its own threads, so the caller
+    /// keeps control and can stop at any time.
+    pub fn start(
+        cfg: CaptureConfig,
+        metrics: Arc<Metrics>,
+        sink: FrameSink,
+    ) -> Result<Self, CaptureError> {
+        // `IsSupported` is the authoritative OS check.  A display can be present
+        // while its graphics stack is still recovering from sleep, in which case
+        // attempting to create a frame pool only produces an opaque Direct3D error.
+        match GraphicsCaptureApi::is_supported() {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(CaptureError::Unsupported(
+                    "IsSupported returned false".into(),
+                ))
+            }
+            Err(error) => return Err(CaptureError::Unsupported(error.to_string())),
+        }
+        let options = CaptureOptions::choose(os_support()?, cfg.fps);
+
+        if cfg.all_monitors {
+            let monitors = Monitor::enumerate().map_err(|e| CaptureError::Start(e.to_string()))?;
+            if monitors.len() > 1 {
+                return Self::start_composite(&monitors, cfg.fps, options, metrics, sink);
+            }
+        }
+
+        let monitor = if cfg.monitor == 0 {
+            Monitor::primary().map_err(|_| CaptureError::NoSuchMonitor(0))?
+        } else {
+            // from_index is 1-based in windows-capture; our config is 0-based.
+            Monitor::from_index(cfg.monitor as usize + 1)
+                .map_err(|_| CaptureError::NoSuchMonitor(cfg.monitor))?
+        };
+        let capture = MonitorCapture::start(monitor, options, Arc::clone(&metrics), sink, true)?;
+        metrics.monitor_count.store(1, Ordering::Relaxed);
+        Ok(Self {
+            monitors: vec![capture],
+            pump: None,
+            options,
+        })
+    }
+
+    /// One WGC session per monitor; each frame is scaled into its tile.
+    fn start_composite(
+        monitors: &[Monitor],
+        fps: u32,
+        options: CaptureOptions,
+        metrics: Arc<Metrics>,
+        mut sink: FrameSink,
+    ) -> Result<Self, CaptureError> {
+        let mut placements = Vec::with_capacity(monitors.len());
+        let mut sizes = Vec::with_capacity(monitors.len());
+        for monitor in monitors {
+            // A monitor that cannot be described means the display stack is
+            // mid-change; the supervisor retries.
+            let (placement, _) = describe(monitor)
+                .ok_or_else(|| CaptureError::Start("monitor info unavailable".into()))?;
+            // The mode size is in physical pixels, which is what WGC delivers,
+            // whatever DPI awareness this process has at this moment.
+            let size = monitor
+                .width()
+                .and_then(|w| monitor.height().map(|h| (w, h)))
+                .map_err(|e| CaptureError::Start(e.to_string()))?;
+            placements.push(placement);
+            sizes.push(size);
+        }
+        let order = capture_order(&placements);
+        let layout = composite::plan(
+            &order.iter().map(|&i| sizes[i]).collect::<Vec<_>>(),
+            composite::MAX_LONG_EDGE,
+        );
+
+        let canvas_metrics = Arc::clone(&metrics);
+        let mut pump = CompositePump::start(
+            layout,
+            fps,
+            Box::new(move |width, height, bgra| {
+                canvas_metrics.set_resolution(width, height);
+                sink(&CapturedFrame {
+                    width,
+                    height,
+                    bgra,
+                });
+            }),
+        )
+        .map_err(|e| CaptureError::Start(e.to_string()))?;
+
+        let mut captures = Vec::with_capacity(order.len());
+        for (index, &monitor_index) in order.iter().enumerate() {
+            let feeder = pump.feeder(index);
+            let started = MonitorCapture::start(
+                monitors[monitor_index],
+                options,
+                Arc::clone(&metrics),
+                Box::new(move |frame| {
+                    feeder.feed(&SourceFrame {
+                        width: frame.width,
+                        height: frame.height,
+                        stride: frame.width as usize * 4,
+                        bgra: frame.bgra,
+                    });
+                }),
+                false,
+            );
+            match started {
+                Ok(capture) => captures.push(capture),
+                Err(error) => {
+                    pump.request_stop();
+                    for capture in &mut captures {
+                        capture.stop();
+                    }
+                    pump.stop();
+                    return Err(error);
+                }
+            }
+        }
+        metrics
+            .monitor_count
+            .store(captures.len() as u32, Ordering::Relaxed);
+        Ok(Self {
+            monitors: captures,
+            pump: Some(pump),
             options,
         })
     }
@@ -278,22 +426,37 @@ impl CaptureSession {
         self.options
     }
 
-    /// True once the capture thread has finished.
+    /// Monitors in the published picture.
+    pub fn monitor_count(&self) -> u32 {
+        self.monitors.len() as u32
+    }
+
+    /// True once any capture thread has finished. One lost monitor means the
+    /// layout is stale, so the whole capture is rebuilt.
     pub fn is_finished(&self) -> bool {
-        self.control
-            .as_ref()
-            .is_none_or(CaptureControl::is_finished)
+        self.monitors.is_empty()
+            || self.monitors.iter().any(MonitorCapture::is_finished)
+            || self.pump.as_ref().is_some_and(CompositePump::is_finished)
     }
 
     /// Stops capture. Idempotent, and safe to call from any thread.
     ///
-    /// The flag is set first so an in-flight frame callback returns without
-    /// delivering, which is what emergency stop needs.
+    /// Every flag is set first so no in-flight frame callback delivers, which is
+    /// what emergency stop needs; then each session is torn down.
     pub fn stop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(control) = self.control.take() {
-            let _ = control.stop();
+        if let Some(pump) = &self.pump {
+            pump.request_stop();
         }
+        for capture in &self.monitors {
+            capture.request_stop();
+        }
+        for capture in &mut self.monitors {
+            capture.stop();
+        }
+        if let Some(mut pump) = self.pump.take() {
+            pump.stop();
+        }
+        self.monitors.clear();
     }
 }
 
@@ -303,14 +466,45 @@ impl Drop for CaptureSession {
     }
 }
 
-/// What the capture was built against: monitor count and the primary monitor's
-/// size. A change means the capture item may point at a display that no longer
-/// exists, so the supervisor rebuilds rather than waiting for frames that will
+/// A monitor's desktop position and whether it is the primary, plus its
+/// rectangle for the display signature. `None` if Windows cannot describe it.
+fn describe(monitor: &Monitor) -> Option<(Placement, (i32, i32, u32, u32))> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+
+    /// `MONITORINFOF_PRIMARY`, fixed at 1 in `winuser.h` (see input_injector).
+    const MONITORINFOF_PRIMARY: u32 = 1;
+
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(HMONITOR(monitor.as_raw_hmonitor()), &mut info) }.as_bool() {
+        return None;
+    }
+    let r = info.rcMonitor;
+    Some((
+        Placement {
+            x: r.left,
+            y: r.top,
+            primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+        },
+        (r.left, r.top, monitor.width().ok()?, monitor.height().ok()?),
+    ))
+}
+
+/// What the capture was built against: every monitor's position and mode size.
+/// A change (a monitor added, removed, resized or moved) means a capture item
+/// may point at a display that no longer exists or a layout that no longer
+/// fits, so the supervisor rebuilds rather than waiting for frames that will
 /// never come. `None` when the display stack cannot be queried (mid-reset).
-pub fn display_signature() -> Option<(u32, u32, u32)> {
-    let count = Monitor::enumerate().ok()?.len() as u32;
-    let primary = Monitor::primary().ok()?;
-    Some((count, primary.width().ok()?, primary.height().ok()?))
+pub fn display_signature() -> Option<DisplaySignature> {
+    let mut rects = Monitor::enumerate()
+        .ok()?
+        .iter()
+        .map(|m| describe(m).map(|(_, rect)| rect))
+        .collect::<Option<DisplaySignature>>()?;
+    rects.sort_unstable();
+    (!rects.is_empty()).then_some(rects)
 }
 
 /// Asks Windows which optional capture settings this build has.
@@ -404,6 +598,7 @@ mod tests {
         let mut session = CaptureSession::start(
             CaptureConfig {
                 monitor: 0,
+                all_monitors: false,
                 fps: 15,
                 indicator_shown: false,
             },

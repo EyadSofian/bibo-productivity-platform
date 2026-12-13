@@ -25,6 +25,7 @@ use media_publisher::agent_ipc::{
     connect_pipe, write_event, Command, CommandReader, Event, IpcError, PublisherState,
 };
 use media_publisher::capture_session::{self, CaptureConfig, CaptureSession};
+use media_publisher::composite::DisplaySignature;
 use media_publisher::control::ControlGate;
 use media_publisher::livekit_publisher::LiveKitPublisher;
 use media_publisher::metrics::{self, CaptureIssue, Metrics};
@@ -308,6 +309,7 @@ fn serve(pipe: &str) -> i32 {
                 let mut active = Live::new(
                     CaptureConfig {
                         monitor: cfg.monitor,
+                        all_monitors: cfg.all_monitors,
                         fps: cfg.fps,
                         indicator_shown: cfg.indicator_shown,
                     },
@@ -364,7 +366,7 @@ struct Live {
     last_frame: Arc<AtomicU64>,
     epoch: Instant,
     requested_at: Instant,
-    display: Option<(u32, u32, u32)>,
+    display: Option<DisplaySignature>,
     next_display_check: Instant,
     last_tick_wall: SystemTime,
     stall_limit: Duration,
@@ -477,7 +479,7 @@ impl Live {
             self.next_display_check = now + DISPLAY_CHECK_INTERVAL;
             // A failed query means the display stack is mid-reset; decide next tick.
             if let Some(current) = capture_session::display_signature() {
-                if self.display.is_some_and(|built| built != current) {
+                if self.display.as_ref().is_some_and(|built| *built != current) {
                     reason = Some(CaptureIssue::DisplayChanged);
                 }
                 self.display = Some(current);
@@ -546,7 +548,7 @@ impl Live {
                 self.retry_at = None;
                 self.recovery_rounds = 0;
                 self.rebuilt_at_frame = self.last_frame.load(Ordering::Acquire);
-                self.display = capture_session::display_signature().or(self.display);
+                self.display = capture_session::display_signature().or(self.display.take());
                 self.last_tick_wall = SystemTime::now();
                 if announced.is_some() {
                     m.capture_restarts.fetch_add(1, Ordering::Relaxed);
@@ -695,7 +697,13 @@ fn start_capture_with_recovery(
         let deadline = Instant::now() + CAPTURE_FIRST_FRAME_TIMEOUT;
         while Instant::now() < deadline {
             if first_frame.load(Ordering::Acquire) {
-                metrics::info("capture_ready", Some(&format!("attempt={attempt}")));
+                metrics::info(
+                    "capture_ready",
+                    Some(&format!(
+                        "attempt={attempt} monitors={}",
+                        session.monitor_count()
+                    )),
+                );
                 return Ok(session);
             }
             if session.is_finished() {

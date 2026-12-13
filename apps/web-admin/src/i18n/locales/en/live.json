@@ -1,5 +1,8 @@
 {
   "videoLabel": "Live screen",
+  "screens_one": "{{count}} screen",
+  "screens_other": "{{count}} screens",
+  "screensHint": "All of this device's screens, side by side",
   "phase": {
     "idle": "Not watching.",
     "starting": "Requesting the session…",

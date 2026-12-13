@@ -134,7 +134,7 @@ sidecar must never outlive the agent and keep capturing.
 | H.264 encode + LiveKit publish | **done, verified against a real SFU** |
 | **Hardware** H.264 encoding | **NOT achieved** — see below |
 | Downscale to the configured resolution | **NOT implemented** — see below |
-| Multi-monitor as separate tracks | not started |
+| All monitors side by side in one track (ticket 169) | **done**: macOS verified on one display (two streams of it); Windows type-checked, not run |
 | Reconnect on network change | not started |
 | Rust agent supervision (spawn/token/state) | not started |
 

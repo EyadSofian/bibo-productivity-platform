@@ -162,6 +162,7 @@ fn captures_and_publishes_real_frames_to_a_real_sfu() {
     let mut session = CaptureSession::start(
         CaptureConfig {
             monitor: 0,
+            all_monitors: false,
             fps: 15,
             indicator_shown: false,
         },

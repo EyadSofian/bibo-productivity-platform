@@ -15,7 +15,12 @@ Idle (ticket 165, `behavior.idle_split`): raw idle is time with no keyboard or m
 input. Part of it is attended work in the job's own tools (watching an AI agent or a
 build, reviewing a lesson, a meeting, a call: see `skills.Skill.passive_tools`); the
 rest is away (unexplained). `idle_pct`/`idle_hours` are the away part; `raw_idle_*`
-the plain no-input figures; engaged = active + attended idle.
+the plain no-input figures; engaged = active + background work + attended idle.
+
+Background work (ticket 168): idle time while a known work process was using the CPU
+(an AI agent such as Claude Code or Codex, a build, a render, a call, voice control) is
+work, counted in full with no time cap (`background_work_hours`, with the processes in
+`background_contexts`); it is neither attended nor away idle.
 """
 
 from __future__ import annotations
@@ -31,9 +36,11 @@ BASIS = {
         "score = 100 × (0.60 × focus + 0.25 × (1 − idle ratio) + 0.15 × min(1, engaged hours ÷ {target}h)). "
         "focus = time in apps and sites that are core or supporting for the job ÷ all labelled time. "
         "Labels are decided per job by the AI layer and cached; neutral time is excluded. "
-        "Idle ratio = unexplained time away from the keyboard ÷ (active + idle time). Time with little input spent "
-        "watching an AI agent or a build, a lesson, a meeting or a call in the job's own tools counts as work "
-        "(engaged hours = active + that time), within a time limit set per job. "
+        "Idle ratio = unexplained time away from the keyboard ÷ (active + idle time). Work that ran without input "
+        "(an AI agent such as Claude Code or Codex, a build, a render, a call or voice control, measured by its CPU use) "
+        "counts as work for as long as it ran. Other time with little input spent watching an AI agent or a build, "
+        "a lesson, a meeting or a call in the job's own tools also counts as work, within a time limit set per job "
+        "(engaged hours = active + both). "
         "A guide for a conversation, not a basis for pay or discipline on its own."
     ),
     "ar": (
@@ -41,8 +48,10 @@ BASIS = {
         "التركيز = وقت البرامج والمواقع الأساسية أو المساعدة لوظيفته ÷ كل الوقت المصنَّف. "
         "التصنيف يتحدد لكل وظيفة بواسطة الذكاء الاصطناعي ويتخزن، والوقت المحايد مش بيتحسب. "
         "نسبة الخمول = الوقت غير المبرَّر بعيد عن الكيبورد والماوس ÷ (وقت النشاط + الخمول). "
-        "الوقت اللي من غير إدخال وهو بيتابع وكيل ذكاء اصطناعي أو build أو درس أو اجتماع أو مكالمة في أدوات شغله "
-        "بيتحسب شغل (ساعات الانشغال = النشاط + الوقت ده)، في حدود مدة محددة لكل وظيفة. "
+        "الشغل اللي بيشتغل من غير إدخال (وكيل ذكاء اصطناعي زي Claude Code أو Codex، build، رندر، مكالمة أو تحكم بالصوت، "
+        "ومقاس باستهلاكه للمعالج) بيتحسب شغل طول ما هو شغال من غير حد أقصى. "
+        "وباقي الوقت اللي من غير إدخال وهو بيتابع وكيل ذكاء اصطناعي أو build أو درس أو اجتماع أو مكالمة في أدوات شغله "
+        "بيتحسب شغل برضه، في حدود مدة محددة لكل وظيفة (ساعات الانشغال = النشاط + الاتنين). "
         "دي مؤشر يفتح نقاش، مش أساس لوحده لمرتب أو جزاء."
     ),
 }
@@ -77,7 +86,8 @@ def compute(
     split = idle or idle_split(facts, labels, skill)
     active, raw_idle = facts["active_s"], split["raw_s"]
     attended, away = split["attended_s"], split["away_s"]
-    engaged = active + attended
+    background = split.get("background_s", 0)
+    engaged = active + background + attended
     focus = (by_label["core"] + by_label["supporting"]) / labelled if labelled else None
     idle_ratio = away / (active + raw_idle) if (active + raw_idle) else None
     raw_ratio = raw_idle / (active + raw_idle) if (active + raw_idle) else None
@@ -113,6 +123,9 @@ def compute(
         "away_idle_hours": hours(away),
         "engaged_hours": hours(engaged),
         "attended_idle_contexts": split["contexts"],
+        # Idle covered by work running without input (ticket 168): no cap.
+        "background_work_hours": hours(background),
+        "background_contexts": split.get("background_contexts") or [],
         "focus_pct": round(100 * focus) if focus is not None else None,
         # Share of labelled time in the job's own main tools, a stricter view than focus.
         "core_pct": round(100 * by_label["core"] / labelled) if labelled else None,

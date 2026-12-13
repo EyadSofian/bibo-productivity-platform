@@ -164,7 +164,7 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
     // Register/heartbeat before resolving F41. This makes company/employee
     // profiles effective on the first real data upload, not five minutes later.
     match client
-        .sync_batch(&device_id, business_id.as_deref(), &[], &[], &[], &[], &[])
+        .sync_batch(&device_id, business_id.as_deref(), &[], &[], &[], &[], &[], &[])
         .await
     {
         Ok(result) => ctx
@@ -217,12 +217,17 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
             .db
             .pending_display_samples(BATCH_LIMIT)
             .unwrap_or_default();
+        let background = ctx
+            .db
+            .pending_background_samples(BATCH_LIMIT)
+            .unwrap_or_default();
 
         let empty = activity.is_empty()
             && keystrokes.is_empty()
             && browser.is_empty()
             && os_states.is_empty()
-            && displays.is_empty();
+            && displays.is_empty()
+            && background.is_empty();
         if empty {
             break;
         }
@@ -236,6 +241,7 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
                 &browser,
                 &os_states,
                 &displays,
+                &background,
             )
             .await
         {
@@ -257,6 +263,12 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
                     .map(|d| (d.client_uuid.clone(), d.updated_at))
                     .collect();
                 let _ = ctx.db.mark_display_synced(&display_acks);
+                let background_acks: Vec<(String, i64)> = background
+                    .iter()
+                    .filter(|b| accepted.background_samples.contains(&b.client_uuid))
+                    .map(|b| (b.client_uuid.clone(), b.updated_at))
+                    .collect();
+                let _ = ctx.db.mark_background_synced(&background_acks);
 
                 // Even with no data, the request is the device heartbeat and
                 // refreshes the remote monitoring switch.
@@ -270,6 +282,7 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
                     && accepted.keystrokes.is_empty()
                     && accepted.browser.is_empty()
                     && accepted.display_samples.is_empty()
+                    && accepted.background_samples.is_empty()
                 {
                     break;
                 }
@@ -278,6 +291,7 @@ pub async fn run_once(ctx: &SyncContext) -> PassOutcome {
                     && keystrokes.len() < BATCH_LIMIT as usize
                     && browser.len() < BATCH_LIMIT as usize
                     && displays.len() < BATCH_LIMIT as usize
+                    && background.len() < BATCH_LIMIT as usize
                 {
                     break;
                 }

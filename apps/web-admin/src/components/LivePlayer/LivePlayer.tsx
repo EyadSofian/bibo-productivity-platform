@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { heartbeatMediaSession, mediaErrorOf, mintViewerToken, startLiveSession, stopMediaSession } from "../../api/media";
 import type { MediaFailureCode, MediaSession, MediaSessionState } from "../../api/media";
@@ -22,6 +23,19 @@ import { Icon } from "../../ui/Icon";
 // negotiates WebRTC. A 15-second deadline regularly closed the room while that
 // first connection was still completing on a waking Windows machine.
 const CONNECT_TIMEOUT_MS = 45_000;
+
+/** The stage is never narrower than 16:9, so a single screen looks exactly as
+ *  before; a wider picture (several screens side by side) widens it up to this. */
+const STAGE_MIN_ASPECT = 16 / 9;
+const STAGE_MAX_ASPECT = 6;
+
+/** Stage aspect ratio for a video of the given size, or null to keep 16:9. */
+export function stageAspect(width: number, height: number): number | null {
+  if (!(width > 0) || !(height > 0)) return null;
+  const aspect = width / height;
+  if (aspect <= STAGE_MIN_ASPECT) return null;
+  return Math.min(aspect, STAGE_MAX_ASPECT);
+}
 
 /** Everything the player can be showing. Each has its own message: a viewer
  *  told only "unavailable" learns nothing and asks a human instead. */
@@ -84,6 +98,11 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
   const [pauseReason, setPauseReason] = useState<string | null>(null);
   const [waitingSince, setWaitingSince] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Screens in the picture, as the device reports them, and the picture's
+  // shape: a device with two or three screens sends them side by side in one
+  // wide frame, and the stage widens to fit it instead of shrinking it.
+  const [screens, setScreens] = useState(0);
+  const [aspect, setAspect] = useState<number | null>(null);
 
   const clearTimer = () => {
     if (timeoutRef.current !== undefined) {
@@ -222,6 +241,8 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
     serverStateRef.current = null;
     captureIssueRef.current = undefined;
     setPauseReason(null);
+    setScreens(0);
+    setAspect(null);
     try {
       if (previous && previousViewerSession) await stopMediaSession(previous.id, previousViewerSession).catch(() => {});
       if (runRef.current !== run) return;
@@ -270,6 +291,8 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
           onSession?.(latest);
           serverStateRef.current = latest.state;
           captureIssueRef.current = latest.publisher_metrics?.capture_issue;
+          const count = latest.publisher_metrics?.monitor_count;
+          if (typeof count === "number" && count > 0) setScreens(count);
           if (latest.state === "failed") { failFromSession(latest); return; }
           // The device paused capture (lock screen, a private app). That is
           // not a failure: say why, and keep the session until it resumes.
@@ -418,12 +441,20 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId]);
 
+  const onVideoSize = useCallback(() => {
+    const video = videoRef.current;
+    if (video) setAspect(stageAspect(video.videoWidth, video.videoHeight));
+  }, []);
+
   const elapsed = waitingSince ? Math.max(0, Math.floor((now - waitingSince) / 1000)) : 0;
   const offlineIdle = !online && (phase === "idle" || phase === "ended" || phase === "error");
 
   return (
     <section className="live-player" data-phase={phase}>
-      <div className="live-player__stage">
+      <div
+        className="live-player__stage"
+        style={aspect ? ({ "--live-aspect": String(aspect) } as CSSProperties) : undefined}
+      >
         {/* Muted and playsInline so autoplay is permitted; this is a monitoring
             feed, and audio is not part of it in this slice. */}
         <video
@@ -434,6 +465,8 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
           muted
           data-testid="live-video"
           aria-label={t("videoLabel")}
+          onLoadedMetadata={onVideoSize}
+          onResize={onVideoSize}
         />
 
         {phase !== "live" && (
@@ -473,6 +506,12 @@ export function LivePlayer({ deviceId, transport, serverUrl, onSession, autoStar
           <span className="live-player__badge">
             <span className="dot dot-live" aria-hidden />
             {t("phase.live")}
+          </span>
+        )}
+        {phase === "live" && screens >= 2 && (
+          <span className="live-player__badge live-player__screens" title={t("screensHint")} data-testid="live-screens">
+            <Icon name="monitor" />
+            {t("screens", { count: screens })}
           </span>
         )}
       </div>

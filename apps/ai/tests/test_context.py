@@ -11,7 +11,7 @@ from bibo_ai.skills import SKILLS
 # The data block of a full day (80 evidence items, with the behavior block) must stay under
 # this many characters (~1.5k tokens; ~14.8k before ticket 160, ~4.1k before ticket 161).
 CONTEXT_BUDGET_CHARS = 6000
-SYSTEM_BUDGET_CHARS = 5200  # ~1.3k tokens (4400 before ticket 167 added R10-R12; 4200 before ticket 165)
+SYSTEM_BUDGET_CHARS = 5400  # ~1.35k tokens (5200 before ticket 168 added background_work; 4400 before 167; 4200 before 165)
 
 
 def data_chars(context: dict) -> int:

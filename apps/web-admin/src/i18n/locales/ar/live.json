@@ -1,5 +1,12 @@
 {
   "videoLabel": "الشاشة المباشرة",
+  "screens_zero": "{{count}} شاشة",
+  "screens_one": "شاشة واحدة",
+  "screens_two": "شاشتان",
+  "screens_few": "{{count}} شاشات",
+  "screens_many": "{{count}} شاشة",
+  "screens_other": "{{count}} شاشة",
+  "screensHint": "كل شاشات هذا الجهاز، جنبًا إلى جنب",
   "phase": {
     "idle": "اضغط «ابدأ العرض المباشر» لمشاهدة شاشة الموظف الآن.",
     "starting": "جارٍ طلب الجلسة…",

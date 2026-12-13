@@ -49,6 +49,8 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 	for _, stmt := range []string{
 		// Later migrations do not touch the media tables, but goose refuses
 		// to re-apply 20–26 underneath a newer recorded version.
+		// 00033_background_samples Down.
+		`DROP TABLE background_samples`,
 		// 00032_display_samples Down.
 		`DROP TABLE display_samples`,
 		// 00031_page_shots_and_timelapse_timeline Down.

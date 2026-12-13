@@ -127,6 +127,8 @@ pub struct Metrics {
     pub capture_restarts: AtomicU32,
     /// Milliseconds from the start command to the first published frame; 0 until then.
     pub first_frame_ms: AtomicU32,
+    /// Monitors shown in the published picture: 1, or 2-3 side by side.
+    pub monitor_count: AtomicU32,
     capture_issue: AtomicU8,
 }
 
@@ -194,6 +196,7 @@ impl Metrics {
             capture_restarts: self.capture_restarts.load(Ordering::Relaxed),
             first_frame_ms: self.first_frame_ms.load(Ordering::Relaxed),
             capture_issue: self.capture_issue(),
+            monitor_count: self.monitor_count.load(Ordering::Relaxed),
         }
     }
 }
@@ -218,6 +221,10 @@ pub struct MetricsSnapshot {
     pub first_frame_ms: u32,
     #[serde(default)]
     pub capture_issue: CaptureIssue,
+    /// Monitors side by side in the video (ticket 169); 0 before capture
+    /// starts and from publishers that predate the field.
+    #[serde(default)]
+    pub monitor_count: u32,
 }
 
 /// Reduces a possibly-sensitive string to a non-reversible shape.
@@ -354,6 +361,15 @@ mod tests {
         let snap: MetricsSnapshot = serde_json::from_str(old).unwrap();
         assert_eq!(snap.capture_restarts, 0);
         assert_eq!(snap.capture_issue, CaptureIssue::None);
+        assert_eq!(snap.monitor_count, 0);
+    }
+
+    #[test]
+    fn monitor_count_is_reported() {
+        let m = Metrics::new();
+        m.monitor_count.store(2, Ordering::Relaxed);
+        let json = serde_json::to_string(&m.snapshot()).unwrap();
+        assert!(json.contains("\"monitor_count\":2"), "got {json}");
     }
 
     #[test]

@@ -16,7 +16,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 /// Latest schema version. Bump when adding a migration below.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// A fresh client-generated UUID (v4), the backend's natural sync key.
 fn new_uuid() -> String {
@@ -115,6 +115,23 @@ pub struct PendingDisplay {
     pub is_primary: bool,
     pub app_name: String,
     pub window_title: Option<String>,
+    pub updated_at: i64,
+}
+
+/// One background-work stretch (ticket 168): a known work process (AI agent, build,
+/// render, call, voice control) that used the CPU, with or without input. Never a
+/// pid, path or command line.
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingBackground {
+    pub client_uuid: String,
+    pub ts: i64,
+    pub duration_s: i64,
+    /// "ai_agent" | "dev" | "render" | "call" | "voice".
+    pub kind: String,
+    /// Normalized display name ("Claude Code", "Rust build", "Zoom call").
+    pub process: String,
+    /// Mean CPU over the stretch, percent of one core.
+    pub cpu_pct: f64,
     pub updated_at: i64,
 }
 
@@ -219,6 +236,11 @@ impl Db {
         if version < 6 {
             conn.execute_batch(MIGRATION_6)?;
             version = 6;
+        }
+
+        if version < 7 {
+            conn.execute_batch(MIGRATION_7)?;
+            version = 7;
         }
 
         conn.pragma_update(None, "user_version", version)?;
@@ -670,6 +692,119 @@ impl Db {
         Ok(())
     }
 
+    /// Record the work processes that used the CPU during [start, end) (ticket 168).
+    /// The same (kind, process) right after its newest row extends that row
+    /// (`background::merge_decision`); anything else inserts a row. An extended row
+    /// goes back to `synced = 0` with a strictly larger `updated_at`, so
+    /// `mark_background_synced` never marks an extension the backend has not seen.
+    pub fn record_background_samples(
+        &self,
+        observations: &[crate::trackers::background::BackgroundObservation],
+        start: i64,
+        end: i64,
+    ) -> Result<()> {
+        use crate::trackers::background::{merge_decision, LastRow, Merge};
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let stamp = now_secs();
+        for obs in observations {
+            let last = {
+                let mut stmt = tx.prepare(
+                    "SELECT id, ts, duration_s, cpu_pct FROM background_sample
+                     WHERE kind = ?1 AND process = ?2 ORDER BY ts DESC, id DESC LIMIT 1",
+                )?;
+                let mut rows = stmt.query_map(params![obs.kind.as_str(), obs.process], |r| {
+                    Ok(LastRow {
+                        id: r.get(0)?,
+                        ts: r.get(1)?,
+                        duration_s: r.get(2)?,
+                        cpu_pct: r.get(3)?,
+                    })
+                })?;
+                rows.next().transpose()?
+            };
+            match merge_decision(last.as_ref(), start, end, obs.cpu_pct as f64) {
+                Merge::Extend {
+                    id,
+                    duration_s,
+                    cpu_pct,
+                } => {
+                    tx.execute(
+                        "UPDATE background_sample SET duration_s = ?1, cpu_pct = ?2, synced = 0,
+                                updated_at = MAX(?3, updated_at + 1)
+                         WHERE id = ?4",
+                        params![duration_s, cpu_pct, stamp, id],
+                    )?;
+                }
+                Merge::Insert => {
+                    tx.execute(
+                        "INSERT INTO background_sample
+                           (ts, duration_s, kind, process, cpu_pct, client_uuid, synced, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+                        params![
+                            start,
+                            (end - start).max(1),
+                            obs.kind.as_str(),
+                            obs.process,
+                            obs.cpu_pct as f64,
+                            new_uuid(),
+                            stamp
+                        ],
+                    )?;
+                }
+            }
+        }
+        tx.commit()
+    }
+
+    /// Background rows in `[from_ts, to_ts)`, oldest first.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn background_samples_between(&self, from_ts: i64, to_ts: i64) -> Result<Vec<PendingBackground>> {
+        self.background_rows("ts >= ?1 AND ts < ?2 ORDER BY ts, kind, process, id", params![from_ts, to_ts])
+    }
+
+    /// Pending background rows (oldest first, capped at `limit`) for a sync batch.
+    pub fn pending_background_samples(&self, limit: i64) -> Result<Vec<PendingBackground>> {
+        self.background_rows("synced = 0 ORDER BY id LIMIT ?1", params![limit])
+    }
+
+    fn background_rows(&self, filter: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec<PendingBackground>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT client_uuid, ts, duration_s, kind, process, cpu_pct, updated_at
+             FROM background_sample WHERE {filter}"
+        ))?;
+        let rows = stmt
+            .query_map(args, |r| {
+                Ok(PendingBackground {
+                    client_uuid: r.get(0)?,
+                    ts: r.get(1)?,
+                    duration_s: r.get(2)?,
+                    kind: r.get(3)?,
+                    process: r.get(4)?,
+                    cpu_pct: r.get(5)?,
+                    updated_at: r.get(6)?,
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Mark background rows synced, only at the revision that was sent.
+    pub fn mark_background_synced(&self, sent: &[(String, i64)]) -> Result<()> {
+        if sent.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "UPDATE background_sample SET synced = 1 WHERE client_uuid = ?1 AND updated_at <= ?2",
+        )?;
+        for (uuid, updated_at) in sent {
+            stmt.execute(params![uuid, updated_at])?;
+        }
+        Ok(())
+    }
+
     pub fn pending_os_states(&self, limit: i64) -> Result<Vec<PendingOsState>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -979,12 +1114,85 @@ CREATE UNIQUE INDEX idx_display_sample_client_uuid ON display_sample(client_uuid
 CREATE INDEX idx_display_sample_pending ON display_sample(id) WHERE synced = 0;
 "#;
 
+/// Migration v7: the background-work timeline (ticket 168): known work processes
+/// that used the CPU, merged into stretches per (kind, process). No pid, path or
+/// command line is stored.
+const MIGRATION_7: &str = r#"
+CREATE TABLE background_sample (
+    id          INTEGER PRIMARY KEY,
+    ts          INTEGER NOT NULL,
+    duration_s  INTEGER NOT NULL,
+    kind        TEXT    NOT NULL,
+    process     TEXT    NOT NULL,
+    cpu_pct     REAL    NOT NULL DEFAULT 0,
+    client_uuid TEXT    NOT NULL,
+    synced      INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL
+);
+CREATE INDEX idx_background_sample_ts ON background_sample(ts);
+CREATE INDEX idx_background_sample_process ON background_sample(kind, process, ts);
+CREATE UNIQUE INDEX idx_background_sample_client_uuid ON background_sample(client_uuid);
+CREATE INDEX idx_background_sample_pending ON background_sample(id) WHERE synced = 0;
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn db() -> Db {
         Db::open_in_memory().expect("open in-memory db")
+    }
+
+    // ---------- background work (ticket 168) ----------
+
+    fn working(kind: crate::trackers::background::Kind, process: &'static str, cpu: f32)
+        -> crate::trackers::background::BackgroundObservation {
+        crate::trackers::background::BackgroundObservation { kind, process, cpu_pct: cpu }
+    }
+
+    #[test]
+    fn background_samples_merge_per_process_and_split_on_gaps() {
+        use crate::trackers::background::Kind;
+        let db = db();
+        let claude = working(Kind::AiAgent, "Claude Code", 10.0);
+        let cargo = working(Kind::Dev, "Rust build", 90.0);
+        db.record_background_samples(&[claude.clone(), cargo.clone()], 1000, 1030).unwrap();
+        db.record_background_samples(&[working(Kind::AiAgent, "Claude Code", 20.0)], 1030, 1060).unwrap();
+        // Cargo stopped for an interval, then built again: a new stretch.
+        db.record_background_samples(&[claude, cargo], 1090, 1120).unwrap();
+
+        let rows = db.background_samples_between(0, 10_000).unwrap();
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| (r.kind.as_str(), r.process.as_str(), r.ts, r.duration_s, r.cpu_pct))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("ai_agent", "Claude Code", 1000, 60, 15.0),
+                ("dev", "Rust build", 1000, 30, 90.0),
+                ("ai_agent", "Claude Code", 1090, 30, 10.0),
+                ("dev", "Rust build", 1090, 30, 90.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_extended_background_row_resyncs_and_a_stale_ack_does_not_hide_it() {
+        use crate::trackers::background::Kind;
+        let db = db();
+        db.record_background_samples(&[working(Kind::Call, "Zoom call", 30.0)], 1000, 1030).unwrap();
+        let sent = db.pending_background_samples(100).unwrap();
+        assert_eq!(sent.len(), 1);
+        db.record_background_samples(&[working(Kind::Call, "Zoom call", 30.0)], 1030, 1060).unwrap();
+        let acks: Vec<_> = sent.iter().map(|r| (r.client_uuid.clone(), r.updated_at)).collect();
+        db.mark_background_synced(&acks).unwrap();
+        let pending = db.pending_background_samples(100).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].duration_s, 60);
+        let acks: Vec<_> = pending.iter().map(|r| (r.client_uuid.clone(), r.updated_at)).collect();
+        db.mark_background_synced(&acks).unwrap();
+        assert!(db.pending_background_samples(100).unwrap().is_empty());
     }
 
     // ---------- display context (ticket 166) ----------

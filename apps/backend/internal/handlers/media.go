@@ -768,7 +768,7 @@ var pauseReasons = map[string]bool{"": true, "locked": true, "private_app": true
 func (m *publisherMetricsReq) valid() bool {
 	return m != nil && m.Width <= 16384 && m.Height <= 16384 && m.FPS >= 0 && m.FPS <= 240 &&
 		(m.Encoder == "unknown" || m.Encoder == "software" || m.Encoder == "hardware") &&
-		captureIssues[m.CaptureIssue] && pauseReasons[m.PauseReason]
+		captureIssues[m.CaptureIssue] && pauseReasons[m.PauseReason] && m.MonitorCount <= 16
 }
 
 // Numeric counters only: neither screen content nor credentials belong here.
@@ -791,6 +791,9 @@ type publisherMetricsReq struct {
 	// PauseReason is set while a live view is paused on the device (lock
 	// screen, private app); the viewer shows it instead of timing out.
 	PauseReason string `json:"pause_reason,omitempty"`
+	// MonitorCount is how many screens the live frame shows side by side
+	// (ticket 169); 0 from publishers that predate it.
+	MonitorCount uint32 `json:"monitor_count,omitempty"`
 }
 
 type agentTrackReq struct {

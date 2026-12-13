@@ -19,6 +19,7 @@ use std::path::Path;
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use chrono_tz::Tz;
 
+pub mod background;
 pub mod displays;
 pub mod os_state;
 
@@ -89,6 +90,9 @@ pub struct TrackerControl {
     /// The display-context sampler (ticket 166) may run: first-run consent on
     /// Windows, always on macOS (TCC gates it there), like the other captures.
     pub display_context_consented: AtomicBool,
+    /// The background-work sampler (ticket 168) may run: first-run consent on
+    /// Windows, always on macOS (it reads only the user's own processes' CPU time).
+    pub background_work_consented: AtomicBool,
 }
 
 impl TrackerControl {
@@ -111,6 +115,7 @@ impl TrackerControl {
             managed_locked: AtomicBool::new(false),
             remote_ladder_rung: AtomicUsize::new(0),
             display_context_consented: AtomicBool::new(!cfg!(target_os = "windows")),
+            background_work_consented: AtomicBool::new(!cfg!(target_os = "windows")),
         }
     }
 
@@ -407,6 +412,8 @@ pub fn start(db: Arc<Db>, control: Arc<TrackerControl>) {
     // goes idle, which only this loop knows.
     let (went_idle, wake) = std::sync::mpsc::channel();
     displays::start(db.clone(), control.clone(), wake);
+    // Known work processes that use the CPU without input (ticket 168).
+    background::start(db.clone(), control.clone());
     thread::spawn(move || run(db, control, went_idle));
 }
 

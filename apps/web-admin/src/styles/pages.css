@@ -493,6 +493,23 @@ html[lang="ar"] .overview-hero-title {
   inset-inline-start: 12px;
 }
 
+/* Several screens arrive side by side in one wide picture (ticket 169): the
+   stage takes the picture's shape, never narrower than 16:9, so the screens use
+   the full width instead of a thin strip in a 16:9 box. */
+.live-player__stage {
+  aspect-ratio: var(--live-aspect, 16 / 9);
+}
+
+.live-player__screens {
+  inset-inline-start: auto;
+  inset-inline-end: 12px;
+}
+
+.live-player__screens svg {
+  width: 14px;
+  height: 14px;
+}
+
 .live-player__actions {
   display: flex;
   justify-content: flex-end;

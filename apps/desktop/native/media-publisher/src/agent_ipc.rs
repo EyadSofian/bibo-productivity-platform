@@ -39,9 +39,13 @@ pub struct PublishConfig {
     pub token: String,
     /// Opaque room name, scoped to the authorized session by the backend.
     pub room: String,
-    /// Monitor index to capture; 0 is primary.
+    /// Monitor index to capture when `all_monitors` is off; 0 is primary.
     #[serde(default)]
     pub monitor: u32,
+    /// Show every attached monitor (up to three) side by side in one picture
+    /// (ticket 169). On by default, so agents that predate the field get it.
+    #[serde(default = "default_all_monitors")]
+    pub all_monitors: bool,
     /// Target long-edge width in pixels.
     #[serde(default = "default_width")]
     pub width: u32,
@@ -61,6 +65,7 @@ impl std::fmt::Debug for PublishConfig {
         f.debug_struct("PublishConfig")
             .field("token", &"<redacted>")
             .field("monitor", &self.monitor)
+            .field("all_monitors", &self.all_monitors)
             .field("width", &self.width)
             .field("height", &self.height)
             .field("fps", &self.fps)
@@ -76,6 +81,9 @@ const fn default_height() -> u32 {
 }
 const fn default_fps() -> u32 {
     15
+}
+const fn default_all_monitors() -> bool {
+    true
 }
 
 /// Agent → sidecar.
@@ -388,6 +396,7 @@ mod tests {
             token: "tok".into(),
             room: "biz-a--session-1".into(),
             monitor: 0,
+            all_monitors: true,
             width: 1280,
             height: 720,
             fps: 15,
@@ -411,6 +420,10 @@ mod tests {
         match cmd {
             Command::Start(c) => {
                 assert_eq!((c.width, c.height, c.fps, c.monitor), (1280, 720, 15, 0));
+                assert!(
+                    c.all_monitors,
+                    "every screen is shown unless the agent says otherwise"
+                );
             }
             other => panic!("expected Start, got {other:?}"),
         }

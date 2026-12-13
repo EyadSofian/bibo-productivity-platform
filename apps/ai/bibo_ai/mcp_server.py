@@ -30,6 +30,7 @@ How to use it:
 - Every number comes from measured data. Quote the numbers as returned; do not estimate or recompute them.
 - When you mention a score, also say what it is based on (the `basis` field).
 - `idle_pct` / `idle_hours` are UNEXPLAINED idle: time away from the job's work tools, not raw no-input time. Low-input time spent in the job's own tools (watching an AI agent or a build, reviewing a lesson, a meeting, a call) is `attended_idle_hours` and counts as work (`engaged_hours` = active + attended idle). The plain no-input figures are `raw_idle_hours` / `raw_idle_pct`. Never call attended idle "idle".
+- `background_work_hours` is work that ran while input was low, measured from CPU use: an AI agent (Claude Code, Codex, OpenCode…), a build or tests, a render, a call, voice control. It counts as work in full, with no time limit (`engaged_hours` = active + background work + attended idle); `background_contexts` names the processes. Never call it idle.
 - Inferred tasks are readings of window and page titles, not logged facts: mention their `confidence`, and quote the `evidence` titles when asked how a task was inferred.
 - Dates are YYYY-MM-DD in the company's time zone. Leave the date out for today.
 - Pass `user_message`: the person's message that led to this call, word for word. It is kept in the audit log. (Qodo's gateway logs it on its side and does not forward it.)

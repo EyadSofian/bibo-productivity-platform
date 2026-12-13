@@ -262,6 +262,22 @@ func (h *ReportsHandler) Displays(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"samples": samples})
 }
 
+// Background returns the employee's background work (ticket 168): known work
+// processes (AI agents, builds, renders, calls, voice control) that used the CPU,
+// merged into stretches. The AI layer counts the idle time they overlap as work.
+func (h *ReportsHandler) Background(c *gin.Context) {
+	ownerID, empID, from, to, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	samples, err := h.store.BackgroundReport(c.Request.Context(), empID, ownerID, from, to)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"samples": samples})
+}
+
 func (h *ReportsHandler) scope(c *gin.Context) (ownerID, empID string, from, to int64, ok bool) {
 	ownerID, _ = auth.UserID(c)
 	empID = c.Param("id")

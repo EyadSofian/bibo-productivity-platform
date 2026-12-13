@@ -72,6 +72,9 @@ export type PublisherMetrics = {
   capture_restarts?: number;
   first_frame_ms?: number;
   capture_issue?: CaptureIssue;
+  /** Screens side by side in the live picture (ticket 169); absent from older
+   *  publishers and before capture starts. */
+  monitor_count?: number;
   /** Set while a live view is paused on the device. */
   pause_reason?: "locked" | "private_app" | "paused";
   /** Set with a failure: what actually happened on the device. */

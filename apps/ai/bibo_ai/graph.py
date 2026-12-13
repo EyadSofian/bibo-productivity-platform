@@ -28,6 +28,12 @@ what the secondary ones showed (`secondary_top`, ≤5 apps by minutes); the mode
 the same in words ("a meeting was open on the second screen for most of the
 afternoon"), and idle explained by a second screen is credited "(screen 2)".
 
+Background work (ticket 168): idle time a known work process covered (Claude Code,
+Codex, a build, a render, a call, voice control; measured by the agent from CPU use)
+is work with no time cap: `work_hours.background_work_hours`, the processes in
+`background_contexts`, `hourly[].background_work_min`, and in the model's words
+("Claude Code ran in the background for about three hours while input was low").
+
 AI tools are work (ticket 167): the company's people work through ChatGPT, Claude,
 Codex, Gemini and the like in every department, so an AI assistant is never labelled
 non-work or neutral (`with_ai_tools_as_work`, applied to cached labels too), and a
@@ -40,6 +46,7 @@ import asyncio
 import json
 import logging
 import re
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, TypedDict
 
@@ -286,6 +293,7 @@ class DayAnalysis:
     async def save(self, st: DayState) -> dict:
         p, f, m = st["person"], st["facts"], st["metrics"]
         attended_by_hour = (st.get("idle") or {}).get("by_hour") or {}
+        background_by_hour = (st.get("idle") or {}).get("background_by_hour") or {}
         report: dict[str, Any] = {
             "employee": {k: p[k] for k in ("user_id", "name", "name_ar", "job", "department", "department_path", "manager")},
             "day": f["day"],
@@ -306,6 +314,9 @@ class DayAnalysis:
                 "away_idle_hours": m.get("away_idle_hours"),
                 "engaged_hours": m.get("engaged_hours"),
                 "attended_idle_contexts": m.get("attended_idle_contexts") or [],
+                # Work that ran without input (ticket 168), counted in engaged_hours.
+                "background_work_hours": m.get("background_work_hours"),
+                "background_contexts": m.get("background_contexts") or [],
             },
             "screens": screens_report(f),
             "analysis": st.get("narrative"),
@@ -315,6 +326,7 @@ class DayAnalysis:
             "sites": [{"domain": d["domain"], "minutes": round(d["seconds"] / 60), "label": st["labels"].get(("domain", d["domain"]), {}).get("label")} for d in f["domains"][:12]],
             "hourly": [{"hour": h["hour"], "active_min": round(h["active_s"] / 60), "idle_min": round(h["idle_s"] / 60),
                         "attended_idle_min": round(attended_by_hour.get(h["hour"], 0) / 60),
+                        "background_work_min": round(background_by_hour.get(h["hour"], 0) / 60),
                         "top_app": h["top_app"], "top_site": h["top_domain"]} for h in f["hourly"]],
             "input": f["input"],
             "tasks": f["tasks"],
@@ -480,10 +492,12 @@ def build_context(
             for label in ("core", "supporting", "non_work")
             if (names := [r["name"] for r in m["top_work"] + m["top_non_work"] if r["label"] == label])
         },
-        "day_parts": _day_parts(facts["hourly"], split["by_hour"]),
+        "day_parts": _day_parts(facts["hourly"], engaged_idle_by_hour(split)),
         "logged_tasks": [t["title"] for t in facts["tasks"]],
         "evidence": [[e["id"], e["source"], e["title"], max(1, round(e["seconds"] / 60))] for e in shown],
     }
+    if background := background_words(split):
+        context["background_work"] = background
     if attended := attended_idle_words(split):
         context["attended_idle"] = attended
     if screens := screen_words(facts):
@@ -545,6 +559,46 @@ def screen_words(facts: dict) -> list[str]:
     return out
 
 
+BACKGROUND_WORDS_MIN = 5
+BACKGROUND_WORDS_MAX = 3
+_HOURS_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine",
+                10: "ten", 11: "eleven", 12: "twelve"}
+
+
+def hours_words(minutes: float) -> str:
+    """A span in words with no digits, finer than `behavior.duration_words` for long
+    spans: "about an hour", "about three hours", "most of the day"."""
+    if minutes < 75:
+        return behavior_mod.duration_words(minutes)
+    if minutes < 105:
+        return "about an hour and a half"
+    hours = round(minutes / 60)
+    return f"about {_HOURS_WORDS[hours]} hours" if hours in _HOURS_WORDS else "most of the day"
+
+
+def background_words(split: dict) -> list[str]:
+    """Background work for the model, in words (no digits): one line per process that
+    covered at least BACKGROUND_WORDS_MIN minutes of low-input time (≤3), e.g. "Claude
+    Code ran in the background for about three hours while input was low"."""
+    out = []
+    for c in split.get("background_contexts") or []:
+        if c["minutes"] < BACKGROUND_WORDS_MIN or len(out) >= BACKGROUND_WORDS_MAX:
+            continue
+        verb = {"call": "was on", "voice": "was in use", "render": "was rendering"}.get(c["kind"], "ran in the background")
+        what = c["process"] if c["kind"] != "call" else f"a call ({c['process']})"
+        out.append(f"{what} {verb} for {hours_words(c['minutes'])} while input was low")
+    return out
+
+
+def engaged_idle_by_hour(split: dict) -> dict:
+    """Idle seconds per hour that were work: background work plus attended idle."""
+    out: dict = defaultdict(int)
+    for source in (split.get("by_hour") or {}, split.get("background_by_hour") or {}):
+        for hour, secs in source.items():
+            out[int(hour)] += secs
+    return dict(out)
+
+
 def attended_idle_words(split: dict) -> dict | None:
     """Attended idle for the model, in words: how long, and in which tools (≤3)."""
     minutes = split["attended_s"] / 60
@@ -555,7 +609,7 @@ def attended_idle_words(split: dict) -> dict | None:
 
 def _day_parts(hourly: list[dict], attended_by_hour: dict | None = None) -> list[dict]:
     """Hours grouped into morning / midday / afternoon / evening, in words only.
-    Attended idle (`behavior.idle_split`) counts as engaged, not idle."""
+    Attended idle and background work (`behavior.idle_split`) count as engaged, not idle."""
     attended_by_hour = attended_by_hour or {}
     parts = {"morning": range(5, 11), "midday": range(11, 14), "afternoon": range(14, 18), "evening": range(18, 24)}
     out = []

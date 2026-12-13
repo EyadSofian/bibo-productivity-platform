@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::{AuthState, Session};
 use crate::storage::{
-    PendingActivity, PendingBrowser, PendingDisplay, PendingKeystroke, PendingOsState,
+    PendingActivity, PendingBackground, PendingBrowser, PendingDisplay, PendingKeystroke, PendingOsState,
     PendingScreenshot,
 };
 
@@ -228,6 +228,9 @@ struct BatchReq<'a> {
     /// rejecting unknown fields, so an older server ignores it and acknowledges
     /// none of these rows, which then stay pending.
     display_samples: &'a [PendingDisplay],
+    /// Known work processes that used the CPU (ticket 168). An older backend
+    /// ignores the field and acknowledges none of these rows (they stay pending).
+    background_samples: &'a [PendingBackground],
 }
 
 /// The backend echoes back exactly the `client_uuid`s it accepted, per kind.
@@ -246,6 +249,9 @@ pub struct BatchAccepted {
     /// Absent from a backend that predates ticket 166.
     #[serde(default)]
     pub display_samples: Vec<String>,
+    /// Absent from a backend that predates ticket 168.
+    #[serde(default)]
+    pub background_samples: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -725,6 +731,7 @@ impl BackendClient {
         browser: &[PendingBrowser],
         os_states: &[PendingOsState],
         display_samples: &[PendingDisplay],
+        background_samples: &[PendingBackground],
     ) -> Result<BatchResult, String> {
         let label = hostname::get()
             .ok()
@@ -742,6 +749,7 @@ impl BackendClient {
             browser,
             os_states,
             display_samples,
+            background_samples,
         };
 
         // First attempt + one retry after a refresh on 401.
@@ -775,13 +783,14 @@ impl BackendClient {
             let parsed: BatchResp = resp.json().await.map_err(|e| e.to_string())?;
             crate::log_info!(
                 "sync",
-                "POST /v1/sync/batch -> {} (act={} keys={} br={} states={} displays={})",
+                "POST /v1/sync/batch -> {} (act={} keys={} br={} states={} displays={} background={})",
                 status.as_u16(),
                 activity.len(),
                 keystrokes.len(),
                 browser.len(),
                 os_states.len(),
-                display_samples.len()
+                display_samples.len(),
+                background_samples.len()
             );
             return Ok(BatchResult {
                 accepted: parsed.accepted,

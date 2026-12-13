@@ -48,9 +48,10 @@
  "day": "2026-12-09", "final": false, "cached_at": "…",
  "work_hours": {"first_activity":"09:20","last_activity":"19:07","span_hours":9.77,"on_hours":9.67,"active_hours":5.61,
    "idle_hours":2.1,"idle_pct":22,"raw_idle_hours":4.06,"raw_idle_pct":42,"attended_idle_hours":1.96,"away_idle_hours":2.1,
-   "engaged_hours":7.57,"attended_idle_contexts":[{"context":"engosoft-pbx.ras.yeastar.com","minutes":70}]},
+   "engaged_hours":7.57,"attended_idle_contexts":[{"context":"engosoft-pbx.ras.yeastar.com","minutes":70}],
+   "background_work_hours":3.0,"background_contexts":[{"process":"Claude Code","kind":"ai_agent","minutes":180}]},
  "input": {"keys":18584,"clicks":4381,"scrolls":14385,"mouse_px":3962274},
- "metrics": {"score":85,"verdict":"good","focus_pct":…,"core_pct":…,"idle_pct":…,"raw_idle_pct":…,"active_hours":…,"engaged_hours":…,"attended_idle_hours":…,"basis":"…"},
+ "metrics": {"score":85,"verdict":"good","focus_pct":…,"core_pct":…,"idle_pct":…,"raw_idle_pct":…,"active_hours":…,"engaged_hours":…,"attended_idle_hours":…,"background_work_hours":…,"background_contexts":[…],"basis":"…"},
  "analysis": {"summary":"…","role_fit":"…","highlights":["…"],"concerns":["…"]},
  "work": {
    "tasks":[{"title":"الرد على محادثات العملاء على Chatwoot","detail":"…","minutes":139,"first":"09:37","last":"18:59",
@@ -61,13 +62,13 @@
  },
  "behavior": {
    "pattern":"deep_focus|communicator|fragmented|steady|light_day|mixed",
-   "metrics":{"start","end","active_min","idle_pct","focus_blocks","longest_focus_min","deep_work_min","switches_per_hour","communication_pct","production_pct","non_work_pct","longest_idle_min","peak_hour","attended_idle_min","raw_idle_pct"},
+   "metrics":{"start","end","active_min","idle_pct","focus_blocks","longest_focus_min","deep_work_min","switches_per_hour","communication_pct","production_pct","non_work_pct","longest_idle_min","peak_hour","attended_idle_min","raw_idle_pct","background_work_min"},
    "role_norm":{"skill":"operation","peers":4, …نفس المقاييس} | null,
    "baseline":{"days":10, …نفس المقاييس} | null,
    "insights":[{"kind":"strength|watch|neutral","title":"…","detail":"…"}]
  },
  "apps":[{"name","minutes","label"}], "sites":[{"domain","minutes","label"}],
- "hourly":[{"hour":9,"active_min":40,"idle_min":10,"attended_idle_min":6,"top_app":"…","top_site":"…"}],
+ "hourly":[{"hour":9,"active_min":40,"idle_min":10,"attended_idle_min":6,"background_work_min":0,"top_app":"…","top_site":"…"}],
  "evidence":[{"source","title","minutes","first","last","kind","url"}],
  "tasks":[{"title","status","seconds"}]
 }
@@ -80,6 +81,12 @@
   الوقت اللي من غير إدخال وهو في أدوات وظيفته (مطور بيتابع Claude Code/Codex أو build، تعليم إلكتروني بيراجع درس، مدرب في سيشن لايف، عمليات/مبيعات في مكالمة، أي حد في اجتماع) اسمه `attended_idle_hours` وبيتحسب شغل، بحد أقصى لكل وظيفة (مثلًا ٣٠ دقيقة للمطور، ١٢٠ للمدرب في سيشن) وبشرط إنه يرجع يشتغل بعدها.
   `engaged_hours` = النشاط + الخمول المبرَّر. الأرقام القديمة (كل وقت من غير إدخال) في `raw_idle_hours` و`raw_idle_pct`. نفس المعنى في `behavior.metrics.idle_pct` و`longest_idle_min`.
   التقارير النهائية القديمة بتفضل بالمعنى القديم لحد ما تتعاد (`refresh=1`)، والحقول الجديدة فيها `null`.
+- **شغل في الخلفية (تذكرة 168):** لو برنامج شغل معروف كان شغال ويستهلك المعالج والموظف مش بيلمس الكيبورد والماوس
+  (وكيل ذكاء اصطناعي زي Claude Code أو Codex أو OpenCode، build أو اختبارات، رندر، مكالمة Zoom/Teams/سوفت فون، تحكم بالصوت)،
+  الوقت ده بيتحسب **شغل كامل من غير حد أقصى** ومش خمول: `background_work_hours`، والبرامج في `background_contexts`
+  (`kind`: `ai_agent|dev|render|call|voice`، أكتر ٥). `engaged_hours` = النشاط + شغل الخلفية + الخمول المبرَّر،
+  و`idle_pct` بيقل بنفس القدر. الحد الأقصى لكل وظيفة بقى على الأدلة الضعيفة بس (اللي كان قدامه قبل ما يقف).
+  `behavior.metrics.background_work_min` و`hourly[].background_work_min` بنفس المعنى.
 
 ### 4) ملف الموظف (آخر ١٤ يوم)
 `GET /api/v1/employees/{employee}/profile?language=ar`  (`refresh=1` لإعادة البناء)
@@ -97,8 +104,8 @@
 ### 5) الفريق كله في يوم
 `GET /api/v1/team/day?date=YYYY-MM-DD&department=<اسم القسم اختياري>`
 ```json
-{"day":"2026-12-09","employees":[{"name","user_id","job","department","score","verdict","active_hours","engaged_hours","attended_idle_hours","idle_hours","idle_pct","focus_pct","core_pct","first_activity","last_activity","core_hours","non_work_hours"}],
- "average":{"score","active_hours","engaged_hours","attended_idle_hours","idle_hours","idle_pct","focus_pct","core_pct","core_hours","non_work_hours"}}
+{"day":"2026-12-09","employees":[{"name","user_id","job","department","score","verdict","active_hours","engaged_hours","attended_idle_hours","background_work_hours","idle_hours","idle_pct","focus_pct","core_pct","first_activity","last_activity","core_hours","non_work_hours"}],
+ "average":{"score","active_hours","engaged_hours","attended_idle_hours","background_work_hours","idle_hours","idle_pct","focus_pct","core_pct","core_hours","non_work_hours"}}
 ```
 
 `idle_pct` هنا = الخمول غير المبرَّر (شوف ملاحظة الخمول في تحليل اليوم).

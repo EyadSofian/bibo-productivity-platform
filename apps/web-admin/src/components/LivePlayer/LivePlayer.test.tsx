@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
 import { ApiError } from "../../api/types";
-import { LivePlayer } from "./LivePlayer";
+import { LivePlayer, stageAspect } from "./LivePlayer";
 import type { MediaTransport, TransportEvents } from "../../media/transport";
 
 const mediaMocks = vi.hoisted(() => ({
@@ -363,4 +363,78 @@ it("does not offer to start when the device is offline", async () => {
   render(<LivePlayer deviceId="device-1" transport={new ControlledTransport()} online={false} />);
   expect(screen.getByText(/device is offline/)).toBeTruthy();
   expect((screen.getByRole("button", { name: "Start live view" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+describe("several screens side by side (ticket 169)", () => {
+  /** Drives a session to live with the given publisher metrics on the poll. */
+  async function goLive(metrics: Record<string, unknown>) {
+    vi.useFakeTimers();
+    mediaMocks.heartbeatMediaSession.mockResolvedValue({ session: { ...session, state: "live", publisher_metrics: metrics } });
+    const transport = new ControlledTransport();
+    render(<LivePlayer deviceId="device-1" transport={transport} autoStart />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    act(() => {
+      transport.events!.onStream(fakeStream());
+      transport.events!.onState("live");
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    return transport;
+  }
+
+  it("shows how many screens the device sends", async () => {
+    try {
+      await goLive({ frames_published: 10, monitor_count: 2 });
+      expect(screen.getByTestId("live-screens").textContent).toBe("2 screens");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("says nothing extra for a single screen or an older device", async () => {
+    try {
+      await goLive({ frames_published: 10, monitor_count: 1 });
+      expect(screen.queryByTestId("live-screens")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("names the screens in Arabic", async () => {
+    await i18n.changeLanguage("ar");
+    try {
+      await goLive({ frames_published: 10, monitor_count: 2 });
+      expect(screen.getByTestId("live-screens").textContent).toBe("شاشتان");
+    } finally {
+      vi.useRealTimers();
+      await i18n.changeLanguage("en");
+    }
+  });
+
+  it("widens the stage to a side-by-side picture and keeps 16:9 otherwise", async () => {
+    try {
+      await goLive({ frames_published: 10, monitor_count: 2 });
+      const video = screen.getByTestId("live-video") as HTMLVideoElement;
+      const stage = video.parentElement as HTMLElement;
+      Object.defineProperty(video, "videoWidth", { configurable: true, value: 1920 });
+      Object.defineProperty(video, "videoHeight", { configurable: true, value: 540 });
+      act(() => { video.dispatchEvent(new Event("loadedmetadata")); });
+      expect(Number(stage.style.getPropertyValue("--live-aspect"))).toBeCloseTo(1920 / 540, 3);
+
+      Object.defineProperty(video, "videoWidth", { configurable: true, value: 1512 });
+      Object.defineProperty(video, "videoHeight", { configurable: true, value: 982 });
+      act(() => { video.dispatchEvent(new Event("resize")); });
+      expect(stage.style.getPropertyValue("--live-aspect")).toBe("");
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("stageAspect", () => {
+  it("keeps 16:9 for ordinary screens and unknown sizes", () => {
+    expect(stageAspect(1920, 1080)).toBeNull();
+    expect(stageAspect(1512, 982)).toBeNull();
+    expect(stageAspect(1080, 1920)).toBeNull();
+    expect(stageAspect(0, 0)).toBeNull();
+  });
+
+  it("follows a wide picture, within a limit", () => {
+    expect(stageAspect(1920, 540)).toBeCloseTo(3.556, 3);
+    expect(stageAspect(1920, 360)).toBeCloseTo(5.333, 3);
+    expect(stageAspect(1920, 100)).toBe(6);
+  });
 });

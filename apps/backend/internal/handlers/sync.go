@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 
 	"ctracking/backend/internal/auth"
@@ -78,6 +79,24 @@ type displayIn struct {
 	UpdatedAt    int64   `json:"updated_at"`
 }
 
+// backgroundIn is one background-work stretch (ticket 168): a known work process
+// that used the CPU. Absent from agents that predate it.
+type backgroundIn struct {
+	ClientUUID string  `json:"client_uuid"`
+	Ts         int64   `json:"ts"`
+	DurationS  int     `json:"duration_s"`
+	Kind       string  `json:"kind"`
+	Process    string  `json:"process"`
+	CPUPct     float64 `json:"cpu_pct"`
+	UpdatedAt  int64   `json:"updated_at"`
+}
+
+// validBackgroundKinds mirrors the CHECK constraint on background_samples.kind.
+var validBackgroundKinds = map[string]bool{"ai_agent": true, "dev": true, "render": true, "call": true, "voice": true}
+
+// maxProcessName bounds the normalized process name ("Claude Code", "Zoom call").
+const maxProcessName = 80
+
 // maxDisplayIndex bounds display_index (a smallint column); no desk has more.
 const maxDisplayIndex = 32
 
@@ -99,6 +118,8 @@ type syncBatchReq struct {
 	OsStates []osStateIn `json:"os_states"`
 	// Absent from older agents (ticket 166).
 	DisplaySamples []displayIn `json:"display_samples"`
+	// Absent from older agents (ticket 168).
+	BackgroundSamples []backgroundIn `json:"background_samples"`
 }
 
 // Batch validates and idempotently upserts a sync batch, returning the accepted
@@ -117,7 +138,7 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 	}
 	if len(req.Activity) > maxBatch || len(req.Keystrokes) > maxBatch ||
 		len(req.Browser) > maxBatch || len(req.OsStates) > maxBatch ||
-		len(req.DisplaySamples) > maxBatch {
+		len(req.DisplaySamples) > maxBatch || len(req.BackgroundSamples) > maxBatch {
 		badRequest(c, fmt.Sprintf("batch too large (max %d per kind)", maxBatch))
 		return
 	}
@@ -225,6 +246,36 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		accDisplays = append(accDisplays, d.ClientUUID)
 	}
 
+	background := make([]store.BackgroundRow, 0, len(req.BackgroundSamples))
+	accBackground := make([]string, 0, len(req.BackgroundSamples))
+	for i, b := range req.BackgroundSamples {
+		if err := validUUID(b.ClientUUID); err != nil {
+			badRequest(c, fmt.Sprintf("background_samples[%d]: %v", i, err))
+			return
+		}
+		if !validBackgroundKinds[b.Kind] {
+			badRequest(c, fmt.Sprintf("background_samples[%d]: unknown kind %q", i, b.Kind))
+			return
+		}
+		if b.Process == "" || len(b.Process) > maxProcessName {
+			badRequest(c, fmt.Sprintf("background_samples[%d]: process must be 1-%d bytes", i, maxProcessName))
+			return
+		}
+		if b.DurationS <= 0 {
+			badRequest(c, fmt.Sprintf("background_samples[%d]: duration_s must be positive", i))
+			return
+		}
+		if b.CPUPct < 0 || math.IsNaN(b.CPUPct) || math.IsInf(b.CPUPct, 0) {
+			badRequest(c, fmt.Sprintf("background_samples[%d]: cpu_pct must be a non-negative number", i))
+			return
+		}
+		background = append(background, store.BackgroundRow{
+			ClientUUID: b.ClientUUID, Ts: b.Ts, DurationS: b.DurationS, Kind: b.Kind,
+			Process: b.Process, CPUPct: b.CPUPct, ClientUpdatedAt: b.UpdatedAt,
+		})
+		accBackground = append(accBackground, b.ClientUUID)
+	}
+
 	businessID, err := h.store.ResolveBusinessForUser(c.Request.Context(), userID, req.BusinessID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -252,8 +303,9 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		}
 	}
 
-	res, err := h.store.SyncBatch(c.Request.Context(), userID, businessID, req.DeviceID,
-		req.DeviceLabel, req.DeviceOS, req.AgentVersion, act, keys, brs, states, displays...)
+	res, err := h.store.SyncBatchWith(c.Request.Context(), userID, businessID, req.DeviceID,
+		req.DeviceLabel, req.DeviceOS, req.AgentVersion, act, keys, brs, states,
+		store.SyncExtras{Displays: displays, Background: background})
 	if err != nil {
 		serverError(c, err)
 		return
@@ -263,7 +315,8 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		obs.Info("sync batch accepted",
 			"user", userID, "device", req.DeviceID,
 			"activity", len(accAct), "keystrokes", len(accKeys), "browser", len(accBrowser),
-			"os_states", len(accStates), "display_samples", len(accDisplays))
+			"os_states", len(accStates), "display_samples", len(accDisplays),
+			"background_samples", len(accBackground))
 	} else {
 		// The device is registered and alive, but an owner has turned its
 		// monitoring off, so the data was discarded. We still return the
@@ -283,6 +336,8 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 			"os_states":  accStates,
 			// Ticket 166; older agents ignore the extra key.
 			"display_samples": accDisplays,
+			// Ticket 168; older agents ignore the extra key.
+			"background_samples": accBackground,
 		},
 		"monitoring_enabled": res.MonitoringEnabled,
 	})
