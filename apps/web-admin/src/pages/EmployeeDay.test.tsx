@@ -85,20 +85,18 @@ beforeEach(() => {
   vi.mocked(client.fetchImageObjectUrl).mockResolvedValue("blob:page-shot");
   vi.mocked(client.fetchTimelapseObjectUrl).mockResolvedValue("blob:video");
   vi.mocked(api.reportTimelapses).mockResolvedValue({ timelapses: [], enabled: false, time_zone: "" });
-  // jsdom has no object URLs; the image component revokes its URL on close.
   URL.revokeObjectURL = vi.fn();
 });
 
 const open = () => renderPage(<EmployeeDay />, { path: "/employees/e1", route: "/employees/:id" });
 
-describe("EmployeeDay", () => {
-  it("shows worked time from the device timeline and the input totals", async () => {
+describe("EmployeeDay cockpit", () => {
+  it("shows worked time from the device timeline and the input totals in the cockpit hero", async () => {
     await open();
-    // Worked and idle appear in their tiles and again in the day's legend.
     expect((await screen.findAllByText("1h 30m")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("10m").length).toBeGreaterThan(0);
-    expect(screen.getByText("1.5K")).toBeTruthy(); // keystrokes
-    expect(screen.getByText("400")).toBeTruthy(); // clicks
+    expect(screen.getByText("1.5K")).toBeTruthy();
+    expect(screen.getByText("400")).toBeTruthy();
   });
 
   it("opens idle evidence from the headline tile and shows only matching screenshots and links", async () => {
@@ -124,7 +122,7 @@ describe("EmployeeDay", () => {
 
     await open();
     fireEvent.click(await screen.findByRole("button", { name: /^Idle.*10m/ }));
-    expect(screen.getByRole("tab", { name: "Idle periods" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: /^Idle periods/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("link", { name: "Evidence page" }).getAttribute("href")).toBe(visit.url);
     expect(screen.queryByText(/Another device|After the interval|Unsafe link/)).toBeNull();
     const capture = await screen.findByRole("button", { name: /Screenshot at/ });
@@ -135,25 +133,24 @@ describe("EmployeeDay", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("lists every app used, and opens an app to show its windows", async () => {
+  it("shows apps and websites side-by-side in Apps & Websites mode, expanding windows and safe links", async () => {
     await open();
+    fireEvent.click(await screen.findByRole("tab", { name: /^Apps & Websites/ }));
+
     const excel = await screen.findByRole("button", { name: /Microsoft Excel/ });
     fireEvent.click(excel);
-    expect(screen.getByText("Q3.xlsx")).toBeTruthy();
-  });
+    expect(screen.getAllByText("Q3.xlsx").length).toBeGreaterThan(0);
 
-  it("lists sites and their links, linking only real web addresses", async () => {
-    await open();
-    fireEvent.click(await screen.findByRole("tab", { name: "Websites" }));
     fireEvent.click(await screen.findByRole("button", { name: /mail\.google\.com/ }));
     const link = screen.getByRole("link", { name: "Inbox" });
     expect(link.getAttribute("href")).toBe("https://mail.google.com/mail/u/0");
+
     fireEvent.click(screen.getByRole("button", { name: /evil\.test/ }));
     expect(screen.queryByRole("link", { name: "Not a link" })).toBeNull();
     expect(screen.getByText("Not a link")).toBeTruthy();
   });
 
-  it("opens a page's screenshot from the sites list, keeping the site one click away", async () => {
+  it("opens a page's screenshot from the sites pane, keeping the site one click away", async () => {
     vi.mocked(api.reportBrowser).mockResolvedValue({
       visits: [
         { ts: T + 3600, url: "https://mail.google.com/mail/u/0", domain: "mail.google.com", page_title: "Inbox", browser: "chrome", duration_s: 60, shot_id: null },
@@ -162,14 +159,12 @@ describe("EmployeeDay", () => {
       ],
     });
     await open();
-    fireEvent.click(await screen.findByRole("tab", { name: "Websites" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Apps & Websites/ }));
     fireEvent.click(await screen.findByRole("button", { name: /mail\.google\.com/ }));
 
-    // The page with a shot opens it; the site moves to a separate link.
     expect(screen.queryByRole("link", { name: "Inbox" })).toBeNull();
     const site = screen.getByRole("link", { name: "Open Inbox in a new tab" });
     expect(site.getAttribute("href")).toBe("https://mail.google.com/mail/u/0");
-    // A page without a shot keeps today's link.
     expect(screen.getByRole("link", { name: "Sent" }).getAttribute("href")).toBe("https://mail.google.com/mail/u/1");
 
     fireEvent.click(screen.getByRole("button", { name: /View the page's screenshot.*Inbox/ }));
@@ -184,7 +179,7 @@ describe("EmployeeDay", () => {
     vi.mocked(api.reportKeystrokes).mockResolvedValue({ buckets: [{ ts_bucket: T, count: 50 }] });
     await open();
     expect(await screen.findByText("not reported by this app version")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Keyboard & mouse" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Activity & Input" }));
     expect(screen.getByText(/predates mouse counting/)).toBeTruthy();
   });
 
@@ -194,22 +189,18 @@ describe("EmployeeDay", () => {
     expect(document.documentElement.getAttribute("dir")).toBe("rtl");
   });
 
-  it("shows the AI summary of the day first, its tasks one layer down", async () => {
+  it("features the AI Intelligence Studio on Overview & AI mode alongside quick side snapshots", async () => {
     vi.mocked(api.reportAiSummary).mockResolvedValue(AI);
-    open();
+    await open();
     expect(await screen.findByText("Followed up customers on Chatwoot all day.")).toBeTruthy();
     expect(screen.getByText("Score 86/100")).toBeTruthy();
     expect(screen.getByText("Matches the role")).toBeTruthy();
-    expect(screen.queryByText("Chatwoot follow-up")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show analysis" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }));
     expect(screen.getByText("Chatwoot follow-up")).toBeTruthy();
-    const card = screen.getByRole("region", { name: "AI summary of the day" });
-    const kpi = screen.getAllByText(/Worked/i)[0];
-    expect(card.compareDocumentPosition(kpi) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Top apps today")).toBeTruthy();
+    expect(screen.getByText("Top websites today")).toBeTruthy();
   });
 
-  it("opens a task's evidence in the day video at its time, and in the activity log", async () => {
+  it("opens a task's evidence in the Video & Screenshots studio at its timestamp, and jumps to Activity & Input", async () => {
     vi.mocked(api.reportAiSummary).mockResolvedValue(AI);
     vi.mocked(api.reportTimelapses).mockResolvedValue({
       enabled: true,
@@ -222,22 +213,22 @@ describe("EmployeeDay", () => {
       }],
     });
     await open();
-    fireEvent.click(await screen.findByRole("button", { name: "Show analysis" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Chatwoot follow-up/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Tasks & Evidence/ }));
 
     // 10:41 → the last screenshot at or before it, 10:30, one second into the video.
     fireEvent.click(screen.getByRole("button", { name: "In video: Conversations" }));
-    expect(screen.getByRole("tab", { name: "Video" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Video & Screenshots" }).getAttribute("aria-selected")).toBe("true");
     await vi.waitFor(() => expect(document.querySelector("video")).toBeTruthy());
     const video = document.querySelector("video")!;
-    expect(video.currentTime).toBe(0); // not before the video has loaded
+    expect(video.currentTime).toBe(0);
     Object.defineProperty(video, "readyState", { configurable: true, get: () => 1 });
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(1);
 
+    fireEvent.click(screen.getByRole("tab", { name: "Overview & AI" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Tasks & Evidence/ }));
     fireEvent.click(screen.getByRole("button", { name: "Activity log: Conversations" }));
-    expect(screen.getByRole("tab", { name: "Activity log" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Activity & Input" }).getAttribute("aria-selected")).toBe("true");
   });
 });
 

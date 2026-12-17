@@ -95,7 +95,19 @@
     "viewPageShot": "عرض لقطة الصفحة",
     "pageShotTitle": "{{page}} · {{time}}",
     "openPage": "فتح الموقع",
-    "sessionRecordings": "تسجيلات الجلسات"
+    "sessionRecordings": "تسجيلات الجلسات",
+    "workspaceOverview": "الملخص والذكاء الاصطناعي",
+    "workspaceAppsSites": "البرامج والمواقع",
+    "workspaceActivity": "النشاط والإدخال",
+    "workspaceMedia": "الفيديو ولقطات الشاشة",
+    "currentlyUsing": "يعمل الآن على",
+    "liveHardware": "موارد الجهاز",
+    "quickApps": "أبرز البرامج اليوم",
+    "quickSites": "أبرز المواقع اليوم",
+    "quickMedia": "الشاشة والتسجيلات",
+    "quickMediaSub": "انتقل مباشرة لفيديو اليوم أو لقطات الشاشة",
+    "viewAll": "عرض الكل",
+    "timelineHeader": "الخط الزمني لليوم"
   },
   "input": {
     "keys": "ضغطات المفاتيح",
@@ -658,6 +670,22 @@
       "pageShot": "صورة الصفحة",
       "inVideo": "في الفيديو",
       "activityLog": "سجل النشاط"
+    },
+    "studioBadge": "المحلل الذكي",
+    "tabOverview": "الملخص الذكي",
+    "tabTasks": "المهام والأدلة",
+    "tabBehavior": "نمط الأداء",
+    "tabHourly": "نبض الساعات",
+    "exploreTasks": "استكشاف كل المهام والأدلة ({{count}})",
+    "selectTaskHint": "اختر أي مهمة لاستعراض البرامج والصفحات واللقطات ولحظات الفيديو المرتبطة بها.",
+    "evidenceCount": "{{count}} مصادر",
+    "scoreLabel": "تقييم اليوم",
+    "verdict": {
+      "excellent": "يوم ممتاز",
+      "good": "يوم قوي",
+      "mixed": "يوم متوازن",
+      "low": "نشاط خفيف",
+      "off": "خارج المسار"
     }
   },
   "dayRecap": {

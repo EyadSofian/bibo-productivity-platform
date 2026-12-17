@@ -12,9 +12,16 @@ import { Icon } from "../ui/Icon";
 
 const PAGE_SIZE = 24;
 
-/** Stored stills are a temporary, low-bandwidth history while video egress is paused. */
-export function ScreenshotsPanel({ employeeId, from, to, today }: {
-  employeeId: string; from: number; to: number; today: boolean;
+export function ScreenshotsPanel({
+  employeeId,
+  from,
+  to,
+  today,
+}: {
+  employeeId: string;
+  from: number;
+  to: number;
+  today: boolean;
 }) {
   const { t } = useTranslation("app");
   const [page, setPage] = useState(0);
@@ -27,30 +34,46 @@ export function ScreenshotsPanel({ employeeId, from, to, today }: {
   const items = shots.data?.screenshots ?? [];
 
   return (
-    <div className="shots-panel">
-      <div className="shots-heading">
-        <p className="muted">{t("screenshots.hint")}</p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm font-medium text-[var(--ink-3)]">{t("screenshots.hint")}</p>
         <button type="button" className="btn btn-sm" onClick={shots.reload}>
-          <Icon name="restore" /> {t("screenshots.refresh")}
+          <Icon name="restore" size={14} /> {t("screenshots.refresh")}
         </button>
       </div>
+
       <ErrorNote error={shots.error} onRetry={shots.reload} />
-      {shots.loading && !shots.data ? <LoadingRows rows={3} /> : items.length === 0 && page === 0 ? (
-        <Empty icon="monitor" title={t("screenshots.none")}>{t("screenshots.noneHint")}</Empty>
+
+      {shots.loading && !shots.data ? (
+        <LoadingRows rows={3} />
+      ) : items.length === 0 && page === 0 ? (
+        <Empty icon="monitor" title={t("screenshots.none")}>
+          {t("screenshots.noneHint")}
+        </Empty>
       ) : (
         <>
-          <div className="shots-grid">
+          <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
             {items.map((shot) => {
-              const page = pageLabel(shot);
+              const pageLbl = pageLabel(shot);
               return (
-                <button className="shot-card" type="button" key={shot.client_uuid} onClick={() => setSelected(shot)}>
-                  <ShotImage id={shot.client_uuid} alt={shotTitle(t, shot)} />
-                  <span className="shot-caption">
-                    {fmtClock(shot.ts)}
-                    {page ? (
-                      <span className="shot-page" title={shot.page_title || shot.page_url || undefined}>
-                        <Icon name="globe" />
-                        <span className="truncate ltr-auto">{page}</span>
+                <button
+                  type="button"
+                  key={shot.client_uuid}
+                  onClick={() => setSelected(shot)}
+                  className="group flex flex-col rounded-2xl overflow-hidden bg-[var(--surface-subtle)] border border-[var(--border)] hover:border-[var(--brand)] hover:shadow-md transition-all text-start"
+                >
+                  <div className="aspect-video w-full bg-slate-950/90 overflow-hidden flex items-center justify-center">
+                    <ShotImage id={shot.client_uuid} alt={shotTitle(t, shot)} />
+                  </div>
+                  <span className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-[var(--ink)] num">
+                    <span>{fmtClock(shot.ts)}</span>
+                    {pageLbl ? (
+                      <span
+                        className="inline-flex items-center gap-1 text-[var(--brand)] truncate max-w-[65%]"
+                        title={shot.page_title || shot.page_url || undefined}
+                      >
+                        <Icon name="globe" size={13} />
+                        <span className="truncate ltr-auto">{pageLbl}</span>
                       </span>
                     ) : null}
                   </span>
@@ -58,25 +81,36 @@ export function ScreenshotsPanel({ employeeId, from, to, today }: {
               );
             })}
           </div>
-          <div className="shots-pager">
-            <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => setPage((n) => n - 1)}>{t("screenshots.previous")}</button>
-            <span className="muted">{t("screenshots.page", { count: page + 1 })}</span>
-            <button type="button" className="btn btn-sm" disabled={items.length < PAGE_SIZE} onClick={() => setPage((n) => n + 1)}>{t("screenshots.next")}</button>
+
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => setPage((n) => n - 1)}>
+              {t("screenshots.previous")}
+            </button>
+            <span className="text-xs font-bold text-[var(--ink-3)] num">{t("screenshots.page", { count: page + 1 })}</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={items.length < PAGE_SIZE}
+              onClick={() => setPage((n) => n + 1)}
+            >
+              {t("screenshots.next")}
+            </button>
           </div>
         </>
       )}
+
       <Dialog open={selected !== null} onClose={() => setSelected(null)} title={selected ? shotTitle(t, selected) : ""} wide>
-        {selected?.page_url ? <p className="shot-url">{selected.page_url}</p> : null}
+        {selected?.page_url ? (
+          <p className="text-xs font-mono text-[var(--ink-3)] bg-[var(--surface-subtle)] px-3 py-2 rounded-xl border border-[var(--border)] break-all ltr mb-3">
+            {selected.page_url}
+          </p>
+        ) : null}
         {selected ? <ShotImage id={selected.client_uuid} alt={shotTitle(t, selected)} full /> : null}
       </Dialog>
     </div>
   );
 }
 
-/**
- * What a page shot was taken of: its domain, or its title when the URL does
- * not parse. Null for interval shots, which keep their plain time caption.
- */
 function pageLabel(shot: ScreenshotMeta): string | null {
   if (shot.trigger !== "page") return null;
   const domain = shot.page_url ? domainOf({ url: shot.page_url, domain: null }) : null;
@@ -94,21 +128,52 @@ export function ShotImage({ id, alt, full = false }: { id: string; alt: string; 
   const { t } = useTranslation("app");
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     let disposed = false;
     let objectUrl: string | null = null;
     setUrl(null);
     setFailed(false);
-    fetchImageObjectUrl(id).then((value) => {
-      if (disposed) URL.revokeObjectURL(value);
-      else { objectUrl = value; setUrl(value); }
-    }).catch(() => { if (!disposed) setFailed(true); });
+    fetchImageObjectUrl(id)
+      .then((value) => {
+        if (disposed) URL.revokeObjectURL(value);
+        else {
+          objectUrl = value;
+          setUrl(value);
+        }
+      })
+      .catch(() => {
+        if (!disposed) setFailed(true);
+      });
     return () => {
       disposed = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [id]);
-  if (failed) return <span className="shot-placeholder">{t("screenshots.unavailable")}</span>;
-  if (!url) return <span className="shot-placeholder"><span className="spinner" /></span>;
-  return <img className={full ? "shot-image shot-image-full" : "shot-image"} src={url} alt={alt} />;
+
+  if (failed) {
+    return (
+      <span className="flex items-center justify-center w-full h-full min-h-[120px] text-xs font-semibold text-slate-400">
+        {t("screenshots.unavailable")}
+      </span>
+    );
+  }
+  if (!url) {
+    return (
+      <span className="flex items-center justify-center w-full h-full min-h-[120px]">
+        <span className="spinner" />
+      </span>
+    );
+  }
+  return (
+    <img
+      className={
+        full
+          ? "w-full h-auto max-h-[70vh] object-contain rounded-xl border border-[var(--border)] bg-black"
+          : "w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+      }
+      src={url}
+      alt={alt}
+    />
+  );
 }

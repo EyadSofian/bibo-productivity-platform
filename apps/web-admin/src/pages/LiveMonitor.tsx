@@ -9,18 +9,17 @@ import { localDayWindow } from "../lib/day";
 import { fmtDuration, fmtRelative } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
-import { Avatar, Card, Empty, ErrorNote, LoadingRows, PresenceBadge, Segmented } from "../ui/kit";
+import { Avatar, Badge, Card, Empty, ErrorNote, LoadingRows, PresenceBadge, Segmented } from "../ui/kit";
+import { MotionItem, PageMotion, StaggerGrid } from "../ui/motion";
 import { sortByPresence } from "./Overview";
 
-// The player and its WebRTC client load only when someone is actually watched.
 const DeviceLiveVideo = lazy(() => import("../components/LivePlayer/DeviceLiveVideo"));
 
 type Filter = "online" | "all";
 
 /**
- * Live monitor: who is at their device right now, and their screen on demand.
- * One stream at a time — switching people unmounts the previous player, which
- * releases its viewer lease so the device stops publishing when nobody watches.
+ * Live monitor: who is at their device right now, and their screen on demand
+ * via WebRTC video stream.
  */
 export default function LiveMonitor() {
   const { t } = useTranslation("app");
@@ -39,32 +38,54 @@ export default function LiveMonitor() {
   const people = useMemo(() => sortByPresence(roster.data?.employees ?? []), [roster.data]);
   const online = people.filter((p) => p.presence_state !== "offline");
   const shown = filter === "online" ? online : people;
-  // Keep the stage's presence in step with the latest poll.
   const stage = watching ? people.find((p) => p.id === watching.id) ?? watching : null;
 
   return (
-    <div className="page">
+    <PageMotion>
       {stage && stage.device_id ? (
-        <section className="glass card live-stage" aria-label={t("live.stage")}>
-          <div className="card-head">
-            <div className="person">
+        <section
+          className="surface-card p-5 sm:p-6 border-blue-200 dark:border-blue-500/30 shadow-[0_14px_34px_-12px_rgba(37,99,235,0.22)] flex flex-col gap-4"
+          aria-label={t("live.stage")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[var(--border)]">
+            <div className="flex items-center gap-3.5 min-w-0">
               <Avatar name={stage.display_name} status={stage.presence_state} size="lg" />
-              <span className="person-text">
-                <span className="person-name" style={{ fontSize: "var(--fs-lg)" }}>{stage.display_name}</span>
-                <span className="person-sub ltr-auto">{stage.current_app ?? t("overview.noApp")}</span>
-              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-lg font-extrabold text-[var(--ink)] truncate">{stage.display_name}</span>
+                  <Badge tone="rose">
+                    <span className="dot dot-live" />
+                    LIVE
+                  </Badge>
+                </div>
+                <span className="block text-sm font-medium text-[var(--ink-3)] truncate ltr-auto mt-0.5">
+                  {stage.current_app ?? t("overview.noApp")}
+                </span>
+              </div>
             </div>
-            <div className="card-actions">
+            <div className="flex items-center gap-2 shrink-0">
               <Link to={`/employees/${stage.id}`} className="btn btn-sm">
+                <Icon name="arrowUpRight" size={15} />
                 {t("live.openDay")}
               </Link>
-              <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => setWatching(null)} aria-label={t("live.close")}>
-                <Icon name="x" />
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm btn-icon"
+                onClick={() => setWatching(null)}
+                aria-label={t("live.close")}
+              >
+                <Icon name="x" size={17} />
               </button>
             </div>
           </div>
-          <Suspense fallback={<span className="spinner" />}>
-            <DeviceLiveVideo key={stage.device_id} deviceId={stage.device_id} online={stage.presence_state !== "offline"} autoStart />
+
+          <Suspense fallback={<div className="py-16 flex justify-center"><span className="spinner" /></div>}>
+            <DeviceLiveVideo
+              key={stage.device_id}
+              deviceId={stage.device_id}
+              online={stage.presence_state !== "offline"}
+              autoStart
+            />
           </Suspense>
         </section>
       ) : null}
@@ -72,6 +93,8 @@ export default function LiveMonitor() {
       <Card
         title={t("live.peopleTitle")}
         sub={t("live.peopleSub", { online: online.length, total: people.length })}
+        icon="radio"
+        iconTone="rose"
         actions={
           <Segmented<Filter>
             value={filter}
@@ -92,48 +115,66 @@ export default function LiveMonitor() {
             {t("live.nobodyHint")}
           </Empty>
         ) : (
-          <div className="live-grid">
+          <StaggerGrid className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {shown.map((p) => {
               const canWatch = p.presence_state !== "offline" && Boolean(p.device_id);
               const isOn = stage?.id === p.id;
               return (
-                <article key={p.id} className={`live-card${isOn ? " is-on" : ""}${canWatch ? "" : " is-off"}`}>
-                  <div className="live-card-top">
-                    <Avatar name={p.display_name} status={p.presence_state} />
-                    <span className="person-text">
-                      <Link to={`/employees/${p.id}`} className="person-name">
-                        {p.display_name}
-                      </Link>
-                      <span className="person-sub">
-                        {canWatch ? t("live.workedToday", { time: fmtDuration(p.active_today_s) }) : fmtRelative(p.last_seen)}
-                      </span>
-                    </span>
-                  </div>
-                  <PresenceBadge state={p.presence_state} />
-                  <div className="live-card-app">
-                    <Icon name="app" />
-                    <span className="truncate ltr-auto">
-                      {p.current_window_title || p.current_app || t("live.noWindow")}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm btn-block${isOn ? "" : " btn-primary"}`}
-                    disabled={!canWatch}
-                    onClick={() => {
-                      setWatching(isOn ? null : p);
-                      if (!isOn) window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
+                <MotionItem key={p.id}>
+                  <article
+                    className={`rounded-2xl p-4 border flex flex-col gap-3.5 h-full transition-all ${
+                      isOn
+                        ? "bg-blue-50/70 dark:bg-blue-500/12 border-[var(--brand)] ring-2 ring-[var(--brand)]/20"
+                        : canWatch
+                          ? "bg-[var(--surface-subtle)] border-[var(--border)] hover:border-[var(--brand-200)] hover:bg-[var(--surface)] hover:shadow-md"
+                          : "bg-[var(--surface-subtle)]/70 border-[var(--border)] opacity-75"
+                    }`}
                   >
-                    <Icon name={isOn ? "stop" : "live"} />
-                    {isOn ? t("live.stopWatching") : canWatch ? t("live.watch") : t("live.offline")}
-                  </button>
-                </article>
+                    <div className="flex items-center gap-3">
+                      <Avatar name={p.display_name} status={p.presence_state} />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={`/employees/${p.id}`}
+                          className="block text-sm font-extrabold text-[var(--ink)] hover:text-[var(--brand)] truncate no-underline hover:underline"
+                        >
+                          {p.display_name}
+                        </Link>
+                        <span className="block text-xs font-medium text-[var(--ink-3)] mt-0.5">
+                          {canWatch ? t("live.workedToday", { time: fmtDuration(p.active_today_s) }) : fmtRelative(p.last_seen)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <PresenceBadge state={p.presence_state} />
+                    </div>
+
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--ink-2)]">
+                      <Icon name="app" size={14} className="text-[var(--brand)] shrink-0" />
+                      <span className="truncate ltr-auto">
+                        {p.current_window_title || p.current_app || t("live.noWindow")}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`btn btn-sm btn-block mt-auto ${isOn ? "btn-danger" : "btn-primary"}`}
+                      disabled={!canWatch}
+                      onClick={() => {
+                        setWatching(isOn ? null : p);
+                        if (!isOn) window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    >
+                      <Icon name={isOn ? "stop" : "live"} size={15} />
+                      {isOn ? t("live.stopWatching") : canWatch ? t("live.watch") : t("live.offline")}
+                    </button>
+                  </article>
+                </MotionItem>
               );
             })}
-          </div>
+          </StaggerGrid>
         )}
       </Card>
-    </div>
+    </PageMotion>
   );
 }

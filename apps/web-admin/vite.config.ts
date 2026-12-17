@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 // Web admin SPA. Talks to the Go backend (default http://localhost:8090).
 // Override the API base with VITE_API_BASE. The dev proxy below forwards
@@ -13,16 +14,17 @@ const apiTarget = process.env.VITE_API_BASE || "http://localhost:8090";
 export default defineConfig({
   // Served under /admin in production (the marketing site owns "/").
   base: "/admin/",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {
       output: {
         // Keep the application shell small and cache slow-moving framework,
-        // localization and telemetry code independently. This also prevents
-        // one monolithic >500 kB entry chunk as the dashboard grows.
+        // localization, motion and telemetry code independently.
         manualChunks: {
           react: ["react", "react-dom", "react-router-dom"],
           i18n: ["i18next", "react-i18next", "i18next-browser-languagedetector"],
+          motion: ["framer-motion"],
+          icons: ["lucide-react"],
           sentry: ["@sentry/react"],
         },
       },

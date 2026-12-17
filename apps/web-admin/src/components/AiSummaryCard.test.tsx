@@ -82,73 +82,53 @@ function show(props: Partial<Parameters<typeof AiSummaryCard>[0]> = {}) {
   return render(<AiSummaryCard employeeId="e1" from={DAY} to={DAY + 86400} today={false} pageShots={shots} {...props} />);
 }
 
-const openAnalysis = async () => fireEvent.click(await screen.findByRole("button", { name: "Show analysis" }));
-const openTasks = () => fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }));
-const openTask = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const openTab = async (name: RegExp) => fireEvent.click(await screen.findByRole("tab", { name }));
 
-describe("AiSummaryCard layers", () => {
-  it("shows only the headline at first: badges, the first sentence and one button", async () => {
+describe("AiSummaryCard studio", () => {
+  it("shows the executive brief immediately: score, badges, summary, insights, and quick tasks", async () => {
     respond(report());
     show();
-    expect(await screen.findByText("ركّز على إصلاح صفحة الدفع.")).toBeTruthy();
+    expect(await screen.findByText(SUMMARY)).toBeTruthy();
     expect(screen.getByText("Score 84/100")).toBeTruthy();
     expect(screen.getByText("Matches the role")).toBeTruthy();
     expect(screen.getByText("Deep focus")).toBeTruthy();
-    expect(screen.queryByText(SUMMARY)).toBeNull();
-    expect(screen.queryByText("أغلب الوقت في الكود.")).toBeNull();
-    expect(screen.queryByText("إصلاح صفحة الدفع")).toBeNull();
-    expect(screen.queryByRole("region", { name: "Analysis" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Show analysis" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("أغلب الوقت في الكود.")).toBeTruthy();
+    expect(screen.getByText("تركيز أطول من المتوسط")).toBeTruthy();
+    // Insights replace the old highlights and concerns when behavior insights exist.
+    expect(screen.queryByText("Highlights")).toBeNull();
+    expect(screen.getByText("إصلاح صفحة الدفع")).toBeTruthy();
   });
 
-  it("opens the analysis, then the tasks, then one task's evidence, and goes back", async () => {
+  it("switches across Tasks & Evidence master-detail inspector, Work Rhythm, and Hourly Pulse", async () => {
     respond(report());
     show();
-    await openAnalysis();
-    const analysis = screen.getByRole("region", { name: "Analysis" });
-    expect(screen.getByRole("button", { name: "Hide analysis" }).getAttribute("aria-expanded")).toBe("true");
-    expect(within(analysis).getByText(SUMMARY)).toBeTruthy();
-    expect(within(analysis).getByText("أغلب الوقت في الكود.")).toBeTruthy();
-    expect(within(analysis).getByText("How the day was worked")).toBeTruthy();
-    expect(within(analysis).getByText("Longest focus")).toBeTruthy();
-    expect(within(analysis).getByText("Hour by hour")).toBeTruthy();
-    expect(within(analysis).getByText("تركيز أطول من المتوسط")).toBeTruthy();
-    // Insights replace the old highlights and concerns.
-    expect(within(analysis).queryByText("Highlights")).toBeNull();
-    expect(screen.queryByRole("region", { name: "What they worked on" })).toBeNull();
 
-    openTasks();
-    const tasks = screen.getByRole("region", { name: "What they worked on" });
-    expect(within(tasks).getByText("إصلاح صفحة الدفع")).toBeTruthy();
-    expect(within(tasks).getByText("Core")).toBeTruthy();
-    expect(within(tasks).getByText("09:12–12:40")).toBeTruthy();
-    expect(screen.queryByText("Pull Request #482")).toBeNull();
-
-    const taskBtn = screen.getByRole("button", { name: /إصلاح صفحة الدفع/ });
-    expect(taskBtn.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(taskBtn);
-    expect(taskBtn.getAttribute("aria-expanded")).toBe("true");
+    await openTab(/^Tasks & Evidence/);
+    const tasksRegion = screen.getByRole("region", { name: "What they worked on" });
+    expect(within(tasksRegion).getAllByText("09:12–12:40").length).toBeGreaterThan(0);
+    // First task's evidence is live in the split inspector immediately.
     const evidence = screen.getByRole("region", { name: "إصلاح صفحة الدفع" });
     expect(within(evidence).getByText("Pull Request #482")).toBeTruthy();
     expect(within(evidence).getByText("09:41–10:58")).toBeTruthy();
 
-    // Back closes that layer only, and returns focus to the task that opened it.
-    fireEvent.click(within(evidence).getByRole("button", { name: "Back" }));
-    expect(screen.queryByRole("region", { name: "إصلاح صفحة الدفع" })).toBeNull();
-    expect(document.activeElement).toBe(taskBtn);
-    expect(screen.getByRole("region", { name: "What they worked on" })).toBeTruthy();
+    // Selecting the second task updates the live inspector without needing a Back button.
+    fireEvent.click(screen.getByRole("button", { name: /متابعة Slack/ }));
+    expect(screen.getByRole("region", { name: "متابعة Slack" })).toBeTruthy();
+    expect(screen.getByText("No apps or pages were recorded for this task.")).toBeTruthy();
 
-    fireEvent.click(within(screen.getByRole("region", { name: "What they worked on" })).getByRole("button", { name: "Back" }));
-    expect(screen.queryByRole("region", { name: "What they worked on" })).toBeNull();
-    fireEvent.click(within(screen.getByRole("region", { name: "Analysis" })).getAllByRole("button", { name: "Back" })[0]);
-    expect(screen.queryByRole("region", { name: "Analysis" })).toBeNull();
-    expect(screen.getByText("ركّز على إصلاح صفحة الدفع.")).toBeTruthy();
+    await openTab(/^Work Rhythm/);
+    const rhythm = screen.getByRole("region", { name: "How the day was worked" });
+    expect(within(rhythm).getByText("Longest focus")).toBeTruthy();
+
+    await openTab(/^Hourly Pulse/);
+    const hourly = screen.getByRole("region", { name: "Hour by hour" });
+    expect(within(hourly).getByText("VS Code")).toBeTruthy();
   });
 
   it("compares each metric with the role and the usual day", async () => {
     respond(report());
     show();
-    await openAnalysis();
+    await openTab(/^Work Rhythm/);
     const chip = (title: RegExp) => screen.getAllByTitle(title);
     // Longest focus 74m vs role 52m → higher and good; vs usual 70m → similar.
     const focusRole = chip(/^Average for the role: 52m/)[0];
@@ -176,9 +156,7 @@ describe("AiSummaryCard layers", () => {
   it("offers the page screenshot only for evidence whose URL has a shot, and opens it", async () => {
     respond(report());
     show();
-    await openAnalysis();
-    openTasks();
-    openTask(/إصلاح صفحة الدفع/);
+    await openTab(/^Tasks & Evidence/);
     const shotButtons = screen.getAllByRole("button", { name: /^Page screenshot/ });
     expect(shotButtons).toHaveLength(1);
     expect(shotButtons[0].getAttribute("aria-label")).toBe("Page screenshot: Pull Request #482");
@@ -193,30 +171,23 @@ describe("AiSummaryCard layers", () => {
     const onWatchAt = vi.fn();
     const onOpenLog = vi.fn();
     show({ onWatchAt, onOpenLog });
-    await openAnalysis();
-    openTasks();
-    openTask(/إصلاح صفحة الدفع/);
+    await openTab(/^Tasks & Evidence/);
     fireEvent.click(screen.getByRole("button", { name: "In video: ENG-311" }));
     expect(onWatchAt).toHaveBeenCalledWith(at(10, 22));
     fireEvent.click(screen.getByRole("button", { name: "Activity log: session.ts" }));
     expect(onOpenLog).toHaveBeenCalled();
   });
 
-  it("still renders an old report without behavior or evidence details", async () => {
+  it("still renders an old report without behavior or hourly details", async () => {
     respond(report({ behavior: undefined, hourly: undefined }));
     show();
-    expect(await screen.findByText("ركّز على إصلاح صفحة الدفع.")).toBeTruthy();
+    expect(await screen.findByText(SUMMARY)).toBeTruthy();
     expect(screen.queryByText("Deep focus")).toBeNull();
-    await openAnalysis();
-    const analysis = screen.getByRole("region", { name: "Analysis" });
-    expect(within(analysis).getByText("Highlights")).toBeTruthy();
-    expect(within(analysis).getByText("مراجعة طلبين دمج")).toBeTruthy();
-    expect(within(analysis).getByText("خمول بعد الضهر")).toBeTruthy();
-    expect(within(analysis).queryByText("How the day was worked")).toBeNull();
-    expect(within(analysis).queryByText("Hour by hour")).toBeNull();
-    openTasks();
-    openTask(/متابعة Slack/);
-    expect(screen.getByText("No apps or pages were recorded for this task.")).toBeTruthy();
+    expect(screen.getByText("Highlights")).toBeTruthy();
+    expect(screen.getByText("مراجعة طلبين دمج")).toBeTruthy();
+    expect(screen.getByText("خمول بعد الضهر")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /^Work Rhythm/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /^Hourly Pulse/ })).toBeNull();
   });
 
   it("keeps old evidence (source and title only) without actions it cannot back", async () => {
@@ -225,9 +196,7 @@ describe("AiSummaryCard layers", () => {
     r.work!.tasks[0].first = null;
     respond(r);
     show({ onWatchAt: vi.fn() });
-    await openAnalysis();
-    openTasks();
-    openTask(/إصلاح صفحة الدفع/);
+    await openTab(/^Tasks & Evidence/);
     expect(screen.getByText("Chatwoot")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Page screenshot/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^In video/ })).toBeNull();
@@ -236,26 +205,23 @@ describe("AiSummaryCard layers", () => {
   it("sets the Arabic report's text right to left under an English UI", async () => {
     respond(report());
     show();
-    const lead = await screen.findByText("ركّز على إصلاح صفحة الدفع.");
+    const summary = await screen.findByText(SUMMARY);
     expect(document.documentElement.getAttribute("dir")).not.toBe("rtl");
-    expect(lead.getAttribute("dir")).toBe("rtl");
-    await openAnalysis();
-    expect(screen.getByText(SUMMARY).getAttribute("dir")).toBe("rtl");
+    expect(summary.getAttribute("dir")).toBe("rtl");
     expect(screen.getByText("أغلب الوقت في الكود.").getAttribute("dir")).toBe("rtl");
     expect(screen.getByText("تركيز أطول من المتوسط").closest("li")!.getAttribute("dir")).toBe("rtl");
-    openTasks();
+    await openTab(/^Tasks & Evidence/);
     expect(screen.getByRole("button", { name: /إصلاح صفحة الدفع/ }).getAttribute("dir")).toBe("rtl");
-    // Times stay left to right.
-    expect(screen.getByText("09:12–12:40").classList.contains("ltr")).toBe(true);
+    expect(screen.getAllByText("09:12–12:40").every((el) => el.classList.contains("ltr"))).toBe(true);
   });
 
   it("sets an English report's text left to right under an Arabic UI", async () => {
     await i18n.changeLanguage("ar");
     respond(report({ analysis: { summary: "Fixed the checkout. Then design review.", role_fit: "", highlights: [], concerns: [] } }), "en");
     show();
-    const lead = await screen.findByText("Fixed the checkout.");
-    expect(lead.getAttribute("dir")).toBe("ltr");
-    expect(screen.getByRole("button", { name: "عرض التحليل" })).toBeTruthy();
+    const summary = await screen.findByText("Fixed the checkout. Then design review.");
+    expect(summary.getAttribute("dir")).toBe("ltr");
+    expect(screen.getByRole("tab", { name: /المهام والأدلة/ })).toBeTruthy();
     expect(screen.getByText("تركيز عميق")).toBeTruthy();
   });
 });

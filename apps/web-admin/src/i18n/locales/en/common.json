@@ -19,7 +19,10 @@
     "openMenu": "Open menu",
     "switchLanguage": "Switch to {{language}}",
     "darkMode": "Dark mode",
-    "lightMode": "Light mode"
+    "lightMode": "Light mode",
+    "aiCardTitle": "AI Workforce Insights",
+    "aiCardBody": "Automatic role-aware daily summaries and focus scoring.",
+    "aiCardAction": "Explore team"
   },
   "presence": {
     "active": "Working",

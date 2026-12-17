@@ -103,7 +103,19 @@
     "viewPageShot": "View the page's screenshot",
     "pageShotTitle": "{{page}} · {{time}}",
     "openPage": "Open the website",
-    "sessionRecordings": "Session recordings"
+    "sessionRecordings": "Session recordings",
+    "workspaceOverview": "Overview & AI",
+    "workspaceAppsSites": "Apps & Websites",
+    "workspaceActivity": "Activity & Input",
+    "workspaceMedia": "Video & Screenshots",
+    "currentlyUsing": "Active now",
+    "liveHardware": "Workstation",
+    "quickApps": "Top apps today",
+    "quickSites": "Top websites today",
+    "quickMedia": "Screen & recordings",
+    "quickMediaSub": "Jump to day timelapse or captured screenshots",
+    "viewAll": "Explore all",
+    "timelineHeader": "Daily timeline"
   },
   "input": {
     "keys": "Keystrokes",
@@ -666,6 +678,22 @@
       "pageShot": "Page screenshot",
       "inVideo": "In video",
       "activityLog": "Activity log"
+    },
+    "studioBadge": "AI Copilot",
+    "tabOverview": "Executive Brief",
+    "tabTasks": "Tasks & Evidence",
+    "tabBehavior": "Work Rhythm",
+    "tabHourly": "Hourly Pulse",
+    "exploreTasks": "Inspect all {{count}} tasks & evidence",
+    "selectTaskHint": "Choose a task to inspect its apps, pages, screenshots, and video moments.",
+    "evidenceCount": "{{count}} sources",
+    "scoreLabel": "Daily Score",
+    "verdict": {
+      "excellent": "Outstanding day",
+      "good": "Strong day",
+      "mixed": "Balanced day",
+      "low": "Light activity",
+      "off": "Off-track day"
     }
   },
   "dayRecap": {

@@ -18,7 +18,8 @@ import { localDayWindow } from "../lib/day";
 import { fmtDuration, fmtRelative } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
-import { Avatar, Card, Dialog, Empty, ErrorNote, LoadingRows, PresenceBadge } from "../ui/kit";
+import { Avatar, Badge, Card, Dialog, Empty, ErrorNote, LoadingRows, PresenceBadge } from "../ui/kit";
+import { PageMotion } from "../ui/motion";
 
 export default function Employees() {
   const { t } = useTranslation("app");
@@ -79,11 +80,11 @@ export default function Employees() {
   const welcome = params.get("welcome") === "1";
 
   return (
-    <div className="page">
+    <PageMotion>
       {welcome ? (
-        <div className="alert alert-brand">
-          <Icon name="sparkle" />
-          <span style={{ flex: 1 }}>{t("employees.welcome")}</span>
+        <div className="alert alert-brand items-center">
+          <Icon name="sparkle" size={18} />
+          <span className="flex-1">{t("employees.welcome")}</span>
           <button
             type="button"
             className="btn btn-ghost btn-sm btn-icon"
@@ -93,53 +94,78 @@ export default function Employees() {
               setParams(params, { replace: true });
             }}
           >
-            <Icon name="x" />
+            <Icon name="x" size={16} />
           </button>
         </div>
       ) : null}
 
-      <Card>
-        <div className="toolbar">
-          <div className="grow">
-            <h2>{t("employees.selfJoinTitle")}</h2>
-            <p className="muted">{t("employees.selfJoinBody")}</p>
-          </div>
-          {invite.data?.join_code ? (
-            <div className="toolbar">
-              <button type="button" className="btn btn-primary" onClick={() => {
-                void navigator.clipboard.writeText(invite.data!.join_code).then(() => setCodeCopied(true));
-              }}>
-                <Icon name={codeCopied ? "check" : "layers"} />
+      {/* Self-Join Invite Code Banner */}
+      <Card
+        title={t("employees.selfJoinTitle")}
+        sub={t("employees.selfJoinBody")}
+        icon="key"
+        iconTone="blue"
+        actions={
+          invite.data?.join_code ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(invite.data!.join_code).then(() => setCodeCopied(true));
+                }}
+              >
+                <Icon name={codeCopied ? "check" : "copy"} size={15} />
                 {codeCopied ? t("employees.codeCopied") : t("employees.copyJoinCode")}
               </button>
-              <button type="button" className="btn btn-ghost" disabled={rotating} onClick={async () => {
-                if (!selectedId || !window.confirm(t("employees.rotateConfirm"))) return;
-                setRotating(true);
-                setRotateError(null);
-                try {
-                  await rotateBusinessJoinCode(selectedId);
-                  await invite.reload();
-                  setCodeCopied(false);
-                } catch (err) {
-                  setRotateError(err instanceof ApiError ? err.message : t("errors.network", { ns: "common" }));
-                } finally {
-                  setRotating(false);
-                }
-              }}>{t("employees.rotateCode")}</button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={rotating}
+                onClick={async () => {
+                  if (!selectedId || !window.confirm(t("employees.rotateConfirm"))) return;
+                  setRotating(true);
+                  setRotateError(null);
+                  try {
+                    await rotateBusinessJoinCode(selectedId);
+                    await invite.reload();
+                    setCodeCopied(false);
+                  } catch (err) {
+                    setRotateError(err instanceof ApiError ? err.message : t("errors.network", { ns: "common" }));
+                  } finally {
+                    setRotating(false);
+                  }
+                }}
+              >
+                <Icon name="refresh" size={14} />
+                {t("employees.rotateCode")}
+              </button>
             </div>
-          ) : null}
-        </div>
+          ) : null
+        }
+      >
         <ErrorNote error={invite.error} onRetry={invite.reload} />
-        {rotateError ? <div className="alert alert-danger" role="alert">{rotateError}</div> : null}
-        {invite.data?.join_code ? <code className="ltr" style={{ display: "block", marginTop: 12, overflowWrap: "anywhere" }}>{invite.data.join_code}</code> : null}
+        {rotateError ? (
+          <div className="alert alert-danger mt-2" role="alert">
+            {rotateError}
+          </div>
+        ) : null}
+        {invite.data?.join_code ? (
+          <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[var(--brand-soft)] border border-[var(--brand-200)]">
+            <code className="ltr text-sm sm:text-base font-extrabold tracking-widest text-[var(--brand-deep)] dark:text-blue-300 break-all">
+              {invite.data.join_code}
+            </code>
+          </div>
+        ) : null}
       </Card>
 
+      {/* Roster Table Card */}
       <Card>
-        <div className="toolbar" style={{ marginBlockEnd: 18 }}>
-          <label className="input-with-icon grow">
-            <Icon name="search" />
+        <div className="flex flex-wrap items-center gap-3 mb-5">
+          <label className="relative flex-1 min-w-[220px] flex items-center">
+            <Icon name="search" size={17} className="absolute start-3.5 text-[var(--ink-4)] pointer-events-none" />
             <input
-              className="input"
+              className="wf-input ps-10"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -147,8 +173,14 @@ export default function Employees() {
               aria-label={t("employees.search")}
             />
           </label>
+
           {(org.data?.departments.length ?? 0) > 0 ? (
-            <select className="select" style={{ width: "auto" }} value={dept} onChange={(e) => setDept(e.target.value)} aria-label={t("employees.department")}>
+            <select
+              className="wf-select w-auto min-w-[180px]"
+              value={dept}
+              onChange={(e) => setDept(e.target.value)}
+              aria-label={t("employees.department")}
+            >
               <option value="">{t("employees.allDepartments")}</option>
               {org.data!.departments.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -157,8 +189,9 @@ export default function Employees() {
               ))}
             </select>
           ) : null}
+
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            <Icon name="plus" />
+            <Icon name="plus" size={17} />
             {t("employees.add")}
           </button>
         </div>
@@ -172,50 +205,64 @@ export default function Employees() {
             {query || dept ? null : t("employees.noneHint")}
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table className="w-full border-collapse text-start">
               <thead>
-                <tr>
-                  <th>{t("table.employee")}</th>
-                  <th className="hide-sm">{t("employees.department")}</th>
-                  <th>{t("table.status")}</th>
-                  <th className="end">{t("table.worked")}</th>
-                  <th className="end hide-sm">{t("table.lastSeen")}</th>
-                  <th className="end">
+                <tr className="border-b border-[var(--border)] text-xs font-bold text-[var(--ink-3)]">
+                  <th className="py-3 px-3 text-start">{t("table.employee")}</th>
+                  <th className="py-3 px-3 text-start hidden md:table-cell">{t("employees.department")}</th>
+                  <th className="py-3 px-3 text-start">{t("table.status")}</th>
+                  <th className="py-3 px-3 text-end">{t("table.worked")}</th>
+                  <th className="py-3 px-3 text-end hidden sm:table-cell">{t("table.lastSeen")}</th>
+                  <th className="py-3 px-3 text-end">
                     <span className="sr-only">{t("table.actions")}</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--border)] text-sm">
                 {list.map((e) => {
                   const r = live.get(e.id);
                   return (
-                    <tr key={e.id} className="is-link" onClick={() => navigate(`/employees/${e.id}`)}>
-                      <td>
-                        <Link to={`/employees/${e.id}`} className="person" onClick={(ev) => ev.stopPropagation()}>
+                    <tr
+                      key={e.id}
+                      className="group cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
+                      onClick={() => navigate(`/employees/${e.id}`)}
+                    >
+                      <td className="py-3.5 px-3">
+                        <Link
+                          to={`/employees/${e.id}`}
+                          className="inline-flex items-center gap-3 no-underline hover:no-underline"
+                          onClick={(ev) => ev.stopPropagation()}
+                        >
                           <Avatar name={e.display_name} status={r?.presence_state} />
-                          <span className="person-text">
-                            <span className="person-name">{e.display_name}</span>
-                            <span className="person-sub ltr">{e.email || e.username}</span>
+                          <span className="flex flex-col min-w-0">
+                            <span className="font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
+                              {e.display_name}
+                            </span>
+                            <span className="text-xs text-[var(--ink-3)] ltr">{e.email || e.username}</span>
                           </span>
                         </Link>
                       </td>
-                      <td className="hide-sm">
+                      <td className="py-3.5 px-3 hidden md:table-cell">
                         {e.department_name || e.job_role_name ? (
-                          <span className="person-text">
-                            <span>{e.department_name || "—"}</span>
-                            <span className="person-sub">{e.job_role_name}</span>
-                          </span>
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span className="font-semibold text-[var(--ink)]">{e.department_name || "—"}</span>
+                            {e.job_role_name ? <Badge tone="slate">{e.job_role_name}</Badge> : null}
+                          </div>
                         ) : (
-                          <span className="subtle">{t("employees.unassigned")}</span>
+                          <span className="text-xs font-medium text-[var(--ink-4)]">{t("employees.unassigned")}</span>
                         )}
                       </td>
-                      <td>
+                      <td className="py-3.5 px-3">
                         <PresenceBadge state={r?.presence_state} />
                       </td>
-                      <td className="end num strong">{fmtDuration(r?.active_today_s ?? 0)}</td>
-                      <td className="end muted hide-sm">{fmtRelative(r?.presence_seen_at ?? r?.last_seen ?? null)}</td>
-                      <td className="end">
+                      <td className="py-3.5 px-3 text-end font-extrabold text-[var(--ink)] num">
+                        {fmtDuration(r?.active_today_s ?? 0)}
+                      </td>
+                      <td className="py-3.5 px-3 text-end text-xs font-medium text-[var(--ink-3)] hidden sm:table-cell">
+                        {fmtRelative(r?.presence_seen_at ?? r?.last_seen ?? null)}
+                      </td>
+                      <td className="py-3.5 px-3 text-end">
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm btn-icon"
@@ -226,7 +273,7 @@ export default function Employees() {
                             setEditing(e);
                           }}
                         >
-                          <Icon name="edit" />
+                          <Icon name="edit" size={16} />
                         </button>
                       </td>
                     </tr>
@@ -258,7 +305,7 @@ export default function Employees() {
           employees.reload();
         }}
       />
-    </div>
+    </PageMotion>
   );
 }
 
@@ -268,6 +315,7 @@ function CreateCompany({ onCreated }: { onCreated: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   usePageHeader(t("employees.title"));
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -281,24 +329,25 @@ function CreateCompany({ onCreated }: { onCreated: () => Promise<void> }) {
       setBusy(false);
     }
   };
+
   return (
-    <div className="page">
+    <PageMotion>
       <Card>
         <Empty icon="building" title={t("employees.createCompanyTitle")}>
           {t("employees.createCompanyBody")}
         </Empty>
-        <form onSubmit={submit} className="form-grid" style={{ maxWidth: 420, marginInline: "auto" }}>
+        <form onSubmit={submit} className="flex flex-col gap-4 max-w-md mx-auto mt-6">
           {error ? <div className="alert alert-danger">{error}</div> : null}
-          <label className="field">
-            <span className="field-label">{t("employees.companyName")}</span>
-            <input className="input" required dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-bold text-[var(--ink)]">{t("employees.companyName")}</span>
+            <input className="wf-input" required dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>
             {t("employees.createCompany")}
           </button>
         </form>
       </Card>
-    </div>
+    </PageMotion>
   );
 }
 
@@ -370,19 +419,19 @@ function AddEmployee({
   return (
     <Dialog open={open} onClose={close} title={created ? t("employees.createdTitle") : t("employees.addTitle")}>
       {created ? (
-        <div className="form-grid">
-          <p className="muted">{t("employees.createdBody")}</p>
-          <div className="credentials">
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-[var(--ink-2)] leading-relaxed">{t("employees.createdBody")}</p>
+          <div className="rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border)] p-4 flex flex-col gap-3">
             <div>
-              <span className="field-hint">{t("employees.login")}</span>
-              <code className="ltr">{created.login}</code>
+              <span className="block text-xs font-bold text-[var(--ink-3)]">{t("employees.login")}</span>
+              <code className="ltr text-sm font-bold text-[var(--ink)]">{created.login}</code>
             </div>
-            <div>
-              <span className="field-hint">{t("employees.password")}</span>
-              <code className="ltr">{created.password}</code>
+            <div className="border-t border-[var(--border)] pt-3">
+              <span className="block text-xs font-bold text-[var(--ink-3)]">{t("employees.password")}</span>
+              <code className="ltr text-sm font-bold text-[var(--ink)]">{created.password}</code>
             </div>
           </div>
-          <div className="dialog-actions">
+          <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
               className="btn"
@@ -390,7 +439,7 @@ function AddEmployee({
                 void navigator.clipboard?.writeText(`${created.login}\n${created.password}`).then(() => setCopied(true));
               }}
             >
-              <Icon name={copied ? "check" : "layers"} />
+              <Icon name={copied ? "check" : "copy"} size={15} />
               {copied ? t("employees.copied") : t("employees.copy")}
             </button>
             <button type="button" className="btn btn-primary" onClick={close}>
@@ -399,27 +448,42 @@ function AddEmployee({
           </div>
         </div>
       ) : (
-        <form className="form-grid" onSubmit={submit}>
+        <form className="flex flex-col gap-4" onSubmit={submit}>
           {error ? (
             <div className="alert alert-danger" role="alert">
-              <Icon name="alert" />
+              <Icon name="alert" size={18} />
               <span>{error}</span>
             </div>
           ) : null}
-          <label className="field">
-            <span className="field-label">{t("employees.name")}</span>
-            <input className="input" required dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-bold text-[var(--ink)]">{t("employees.name")}</span>
+            <input className="wf-input" required dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="field">
-            <span className="field-label">{t("employees.login")}</span>
-            <input className="input" required dir="auto" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} placeholder={t("employees.loginPlaceholder")} />
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-bold text-[var(--ink)]">{t("employees.login")}</span>
+            <input
+              className="wf-input"
+              required
+              dir="auto"
+              autoComplete="off"
+              value={login}
+              onChange={(e) => setLogin(e.target.value)}
+              placeholder={t("employees.loginPlaceholder")}
+            />
           </label>
-          <label className="field">
-            <span className="field-label">{t("employees.password")}</span>
-            <input className="input" required minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <span className="field-hint">{t("employees.passwordHint")}</span>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-bold text-[var(--ink)]">{t("employees.password")}</span>
+            <input
+              className="wf-input"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <span className="text-xs text-[var(--ink-3)]">{t("employees.passwordHint")}</span>
           </label>
-          <div className="dialog-actions">
+          <div className="flex items-center justify-end gap-2 pt-2">
             <button type="button" className="btn btn-ghost" onClick={close}>
               {t("actions.cancel", { ns: "common" })}
             </button>
@@ -477,20 +541,30 @@ function EditTeam({
   };
 
   return (
-    <Dialog open={employee !== null} onClose={() => { setSeenId(null); onClose(); }} title={t("employees.editTeamOf", { name: employee?.display_name ?? "" })}>
-      <form className="form-grid" onSubmit={save}>
+    <Dialog
+      open={employee !== null}
+      onClose={() => {
+        setSeenId(null);
+        onClose();
+      }}
+      title={t("employees.editTeamOf", { name: employee?.display_name ?? "" })}
+    >
+      <form className="flex flex-col gap-4" onSubmit={save}>
         <ErrorNote error={error} />
         {departments.length === 0 && roles.length === 0 ? (
           <div className="alert">
-            <Icon name="info" />
+            <Icon name="info" size={18} />
             <span>
-              {t("employees.noOrg")} <Link to="/settings?tab=organization">{t("employees.noOrgLink")}</Link>
+              {t("employees.noOrg")}{" "}
+              <Link to="/settings?tab=organization" className="font-bold text-[var(--brand)] hover:underline">
+                {t("employees.noOrgLink")}
+              </Link>
             </span>
           </div>
         ) : null}
-        <label className="field">
-          <span className="field-label">{t("employees.department")}</span>
-          <select className="select" value={dept} onChange={(e) => setDept(e.target.value)}>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-bold text-[var(--ink)]">{t("employees.department")}</span>
+          <select className="wf-select" value={dept} onChange={(e) => setDept(e.target.value)}>
             <option value="">{t("employees.unassigned")}</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
@@ -499,9 +573,9 @@ function EditTeam({
             ))}
           </select>
         </label>
-        <label className="field">
-          <span className="field-label">{t("employees.role")}</span>
-          <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-bold text-[var(--ink)]">{t("employees.role")}</span>
+          <select className="wf-select" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="">{t("employees.unassigned")}</option>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -510,8 +584,15 @@ function EditTeam({
             ))}
           </select>
         </label>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => { setSeenId(null); onClose(); }}>
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              setSeenId(null);
+              onClose();
+            }}
+          >
             {t("actions.cancel", { ns: "common" })}
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>

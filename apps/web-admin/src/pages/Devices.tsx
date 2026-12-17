@@ -7,9 +7,9 @@ import { useBusinesses } from "../app/useBusinesses";
 import { fmtRelative } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
-import { Avatar, Card, Empty, ErrorNote, LoadingRows, Toggle } from "../ui/kit";
+import { Avatar, Badge, Card, Empty, ErrorNote, LoadingRows, Toggle } from "../ui/kit";
+import { PageMotion } from "../ui/motion";
 
-/** A device counts as connected if it checked in within the last two minutes. */
 export function isConnected(d: Device, nowMs = Date.now()): boolean {
   return Boolean(d.last_seen_at && nowMs - Date.parse(d.last_seen_at) < 120_000);
 }
@@ -29,10 +29,11 @@ export default function Devices() {
   );
 
   const all = useMemo(
-    () => (devices.data?.devices ?? []).map((d) => {
-      const override = overrides.get(d.id);
-      return override ? { ...d, monitoring_enabled: override.monitoring_enabled, deleted_at: override.deleted_at } : d;
-    }),
+    () =>
+      (devices.data?.devices ?? []).map((d) => {
+        const override = overrides.get(d.id);
+        return override ? { ...d, monitoring_enabled: override.monitoring_enabled, deleted_at: override.deleted_at } : d;
+      }),
     [devices.data, overrides],
   );
   const active = all.filter((d) => !d.deleted_at);
@@ -61,19 +62,23 @@ export default function Devices() {
   };
 
   return (
-    <div className="page">
+    <PageMotion>
       {offline > 0 && (
-        <div className="alert alert-danger" role="status" aria-live="polite">
-          {t("devices.offlineNotice", { count: offline })}
+        <div className="alert alert-danger items-center" role="status" aria-live="polite">
+          <Icon name="alert" size={18} />
+          <span>{t("devices.offlineNotice", { count: offline })}</span>
         </div>
       )}
+
       <Card
         title={showArchived ? t("devices.archivedTitle") : t("devices.listTitle")}
         sub={t("devices.listSub")}
+        icon="monitor"
+        iconTone="blue"
         actions={
           archived.length > 0 || showArchived ? (
             <button type="button" className="btn btn-sm" onClick={() => setShowArchived(!showArchived)}>
-              <Icon name={showArchived ? "monitor" : "archive"} />
+              <Icon name={showArchived ? "monitor" : "archive"} size={15} />
               {showArchived ? t("devices.showActive") : t("devices.showArchived", { count: archived.length })}
             </button>
           ) : null
@@ -87,64 +92,68 @@ export default function Devices() {
             {showArchived ? null : t("devices.noneHint")}
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table className="w-full border-collapse text-start">
               <thead>
-                <tr>
-                  <th>{t("devices.device")}</th>
-                  <th>{t("table.employee")}</th>
-                  <th className="hide-sm">{t("devices.version")}</th>
-                  <th>{t("devices.connection")}</th>
-                  <th>{t("devices.monitoring")}</th>
-                  <th className="end">
+                <tr className="border-b border-[var(--border)] text-xs font-bold text-[var(--ink-3)]">
+                  <th className="py-3 px-3 text-start">{t("devices.device")}</th>
+                  <th className="py-3 px-3 text-start">{t("table.employee")}</th>
+                  <th className="py-3 px-3 text-start hidden md:table-cell">{t("devices.version")}</th>
+                  <th className="py-3 px-3 text-start">{t("devices.connection")}</th>
+                  <th className="py-3 px-3 text-start">{t("devices.monitoring")}</th>
+                  <th className="py-3 px-3 text-end">
                     <span className="sr-only">{t("table.actions")}</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--border)] text-sm">
                 {list.map((d) => {
                   const on = isConnected(d);
                   const busy = pending.has(d.id);
                   return (
-                    <tr key={d.id}>
-                      <td>
-                        <span className="person">
-                          <span className="usage-glyph">
-                            <Icon name="monitor" />
+                    <tr key={d.id} className="hover:bg-[var(--surface-subtle)] transition-colors">
+                      <td className="py-3.5 px-3">
+                        <span className="inline-flex items-center gap-3">
+                          <span className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[var(--brand)] flex items-center justify-center shrink-0">
+                            <Icon name="laptop" size={18} />
                           </span>
-                          <span className="person-text">
-                            <span className="person-name ltr-auto">{d.label || t("devices.unnamed")}</span>
-                            <span className="person-sub ltr-auto">{d.os || "—"}</span>
+                          <span className="flex flex-col min-w-0">
+                            <span className="font-bold text-[var(--ink)] ltr-auto">{d.label || t("devices.unnamed")}</span>
+                            <span className="text-xs text-[var(--ink-3)] ltr-auto">{d.os || "—"}</span>
                           </span>
                         </span>
                       </td>
-                      <td>
-                        <span className="person">
+                      <td className="py-3.5 px-3">
+                        <span className="inline-flex items-center gap-2.5">
                           <Avatar name={d.user_display_name || "?"} size="sm" />
-                          <span className="person-text">
-                            <span className="person-name">{d.user_display_name}</span>
-                            <span className="person-sub ltr">{d.user_login}</span>
+                          <span className="flex flex-col min-w-0">
+                            <span className="font-bold text-[var(--ink)]">{d.user_display_name}</span>
+                            <span className="text-xs text-[var(--ink-3)] ltr">{d.user_login}</span>
                           </span>
                         </span>
                       </td>
-                      <td className="hide-sm">
-                        <code className="ltr">{d.agent_version || "—"}</code>
+                      <td className="py-3.5 px-3 hidden md:table-cell">
+                        <code className="ltr text-xs font-bold px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-2)]">
+                          {d.agent_version || "—"}
+                        </code>
                       </td>
-                      <td>
-                        <span className={`badge ${on ? "badge-ok" : ""}`}>
-                          <span className={`dot ${on ? "dot-active" : ""}`} />
-                          {on ? t("devices.connected") : fmtRelative(d.last_seen_at ? Date.parse(d.last_seen_at) / 1000 : null)}
-                        </span>
-                        {d.recording_state === "recording" ? (
-                          <span className="badge badge-danger" style={{ marginInlineStart: 6 }}>
-                            <span className="dot dot-live" />
-                            {t("devices.recording")}
-                          </span>
-                        ) : null}
+                      <td className="py-3.5 px-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={on ? "emerald" : "slate"}>
+                            <span className={`dot ${on ? "dot-active dot-pulse-ok" : ""}`} />
+                            {on ? t("devices.connected") : fmtRelative(d.last_seen_at ? Date.parse(d.last_seen_at) / 1000 : null)}
+                          </Badge>
+                          {d.recording_state === "recording" ? (
+                            <Badge tone="rose">
+                              <span className="dot dot-live" />
+                              {t("devices.recording")}
+                            </Badge>
+                          ) : null}
+                        </div>
                       </td>
-                      <td>
+                      <td className="py-3.5 px-3">
                         {d.deleted_at ? (
-                          <span className="subtle">—</span>
+                          <span className="text-[var(--ink-4)]">—</span>
                         ) : (
                           <Toggle
                             checked={d.monitoring_enabled}
@@ -154,15 +163,15 @@ export default function Devices() {
                           />
                         )}
                       </td>
-                      <td className="end">
+                      <td className="py-3.5 px-3 text-end">
                         <button
                           type="button"
                           className={`btn btn-sm ${d.deleted_at ? "" : "btn-ghost"}`}
                           disabled={busy}
                           onClick={() => void run(d.id, () => setDeviceArchived(d.id, !d.deleted_at))}
                         >
-                          <Icon name={d.deleted_at ? "restore" : "archive"} />
-                          <span className="hide-sm">{d.deleted_at ? t("devices.restore") : t("devices.archive")}</span>
+                          <Icon name={d.deleted_at ? "restore" : "archive"} size={15} />
+                          <span className="hidden sm:inline">{d.deleted_at ? t("devices.restore") : t("devices.archive")}</span>
                         </button>
                       </td>
                     </tr>
@@ -173,6 +182,6 @@ export default function Devices() {
           </div>
         )}
       </Card>
-    </div>
+    </PageMotion>
   );
 }

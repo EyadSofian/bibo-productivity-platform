@@ -19,7 +19,10 @@
     "openMenu": "فتح القائمة",
     "switchLanguage": "التبديل إلى {{language}}",
     "darkMode": "الوضع الداكن",
-    "lightMode": "الوضع الفاتح"
+    "lightMode": "الوضع الفاتح",
+    "aiCardTitle": "تحليلات الذكاء الاصطناعي",
+    "aiCardBody": "ملخصات يومية تلقائية وتقييم التركيز حسب كل وظيفة.",
+    "aiCardAction": "استعراض الفريق"
   },
   "presence": {
     "active": "يعمل الآن",

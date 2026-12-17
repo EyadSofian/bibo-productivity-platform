@@ -10,13 +10,9 @@ import { departmentToday, idleShareOf } from "../lib/departments";
 import { fmtDuration, fmtPercent, fmtRelative } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
-import { Avatar, Card, Empty, ErrorNote, Kpi, LoadingRows, PresenceBadge } from "../ui/kit";
+import { Avatar, Badge, Card, Empty, ErrorNote, Kpi, LoadingRows, PresenceBadge } from "../ui/kit";
+import { MotionItem, PageMotion, StaggerGrid } from "../ui/motion";
 
-/**
- * One Odoo department (ticket 159): who heads it, its sub-departments, the
- * tracked people with today's figures, and the people Odoo lists who have no
- * tracking account linked yet.
- */
 const normalizeSearch = (s: string) => s.trim().toLocaleLowerCase();
 
 export default function DepartmentDetail() {
@@ -52,53 +48,63 @@ export default function DepartmentDetail() {
   const today = departmentToday(d?.tracked_user_ids ?? [], live);
   usePageHeader(d?.name ?? t("departments.title"), d?.path && d.path !== d.name ? d.path : undefined);
 
-  const notFound = typeof detail.error === "object" && detail.error !== null && "status" in detail.error && (detail.error as { status: number }).status === 404;
+  const notFound =
+    typeof detail.error === "object" && detail.error !== null && "status" in detail.error && (detail.error as { status: number }).status === 404;
 
   return (
-    <div className="page">
-      <section className="glass card profile-head">
-        <Link to="/departments" className="btn btn-ghost btn-sm profile-back">
-          <Icon name="chevronLeft" className="flip-rtl" />
-          {t("departments.back")}
-        </Link>
+    <PageMotion>
+      <section className="surface-card p-5 sm:p-6 flex flex-col gap-4">
+        <div>
+          <Link to="/departments" className="btn btn-ghost btn-sm -ms-2">
+            <Icon name="chevronLeft" size={16} className="flip-rtl" />
+            {t("departments.back")}
+          </Link>
+        </div>
+
         {d ? (
-          <div className="profile-id">
-            <span className="kpi-icon dept-icon-lg" aria-hidden>
-              <Icon name="layers" />
+          <div className="flex flex-wrap items-start gap-4">
+            <span className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#3B5BFF] to-[#1D4ED8] text-white flex items-center justify-center shrink-0 shadow-md" aria-hidden>
+              <Icon name="layers" size={26} />
             </span>
-            <div className="profile-text">
-              <h2 className="profile-name">{d.name}</h2>
-              {d.path && d.path !== d.name ? <span className="muted">{d.path}</span> : null}
-              <div className="dept-head-row">
-                <span className="field-hint">{t("departments.head")}</span>
+            <div className="flex flex-col gap-2 min-w-0 flex-1">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[var(--ink)]">{d.name}</h2>
+              {d.path && d.path !== d.name ? <span className="text-xs sm:text-sm font-medium text-[var(--ink-3)]">{d.path}</span> : null}
+
+              <div className="flex flex-wrap items-center gap-2.5 mt-1">
+                <span className="text-xs font-bold text-[var(--ink-3)]">{t("departments.head")}:</span>
                 {d.manager.name ? (
                   d.manager.user_id ? (
-                    <Link to={`/employees/${d.manager.user_id}`} className="person">
+                    <Link to={`/employees/${d.manager.user_id}`} className="inline-flex items-center gap-2 no-underline hover:underline">
                       <Avatar name={d.manager.name} size="sm" status={live.get(d.manager.user_id)?.presence_state} />
-                      <span className="person-name">{d.manager.name}</span>
+                      <span className="text-sm font-bold text-[var(--ink)]">{d.manager.name}</span>
                     </Link>
                   ) : (
-                    <span className="person">
+                    <span className="inline-flex items-center gap-2">
                       <Avatar name={d.manager.name} size="sm" />
-                      <span className="person-name">{d.manager.name}</span>
+                      <span className="text-sm font-bold text-[var(--ink)]">{d.manager.name}</span>
                     </span>
                   )
                 ) : (
-                  <span className="subtle">{t("departments.noHead")}</span>
+                  <span className="text-sm text-[var(--ink-4)]">{t("departments.noHead")}</span>
                 )}
-                {d.manager.name && d.manager.inferred ? <span className="subtle" title={t("departments.headInferredHint")}>{t("departments.headInferred")}</span> : null}
+                {d.manager.name && d.manager.inferred ? (
+                  <span className="text-xs text-[var(--ink-4)]" title={t("departments.headInferredHint")}>
+                    {t("departments.headInferred")}
+                  </span>
+                ) : null}
               </div>
+
               {(detail.data?.children.length ?? 0) > 0 ? (
-                <div className="dept-head-row">
-                  <span className="field-hint">{t("departments.subDepartments")}</span>
-                  <div className="chip-row">
-                    {detail.data!.children.map((c) => (
-                      <Link key={c.id} to={`/departments/${c.id}`} className="badge badge-brand">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)] mt-1">
+                  <span className="text-xs font-bold text-[var(--ink-3)]">{t("departments.subDepartments")}:</span>
+                  {detail.data!.children.map((c) => (
+                    <Link key={c.id} to={`/departments/${c.id}`} className="no-underline hover:no-underline">
+                      <Badge tone="blue" className="hover:brightness-95 transition">
                         {c.name}
-                        <span className="num">{c.employees_total}</span>
-                      </Link>
-                    ))}
-                  </div>
+                        <span className="num font-extrabold">({c.employees_total})</span>
+                      </Badge>
+                    </Link>
+                  ))}
                 </div>
               ) : null}
             </div>
@@ -115,12 +121,30 @@ export default function DepartmentDetail() {
       )}
 
       {d ? (
-        <div className="grid grid-kpi">
-          <Kpi icon="users" label={t("departments.tracked")} value={t("departments.trackedOf", { tracked: d.tracked_user_ids.length, total: d.employees_total })} />
-          <Kpi icon="activity" label={t("departments.onlineNow")} value={today.online} accent />
-          <Kpi icon="clock" label={t("departments.workedToday")} value={fmtDuration(today.workedS)} />
-          <Kpi icon="coffee" label={t("departments.avgIdle")} value={today.idleShare === null ? "—" : fmtPercent(today.idleShare)} />
-        </div>
+        <StaggerGrid className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MotionItem>
+            <Kpi
+              icon="users"
+              tone="blue"
+              label={t("departments.tracked")}
+              value={t("departments.trackedOf", { tracked: d.tracked_user_ids.length, total: d.employees_total })}
+            />
+          </MotionItem>
+          <MotionItem>
+            <Kpi icon="activity" tone="emerald" label={t("departments.onlineNow")} value={today.online} />
+          </MotionItem>
+          <MotionItem>
+            <Kpi icon="clock" tone="violet" label={t("departments.workedToday")} value={fmtDuration(today.workedS)} />
+          </MotionItem>
+          <MotionItem>
+            <Kpi
+              icon="coffee"
+              tone="orange"
+              label={t("departments.avgIdle")}
+              value={today.idleShare === null ? "—" : fmtPercent(today.idleShare)}
+            />
+          </MotionItem>
+        </StaggerGrid>
       ) : null}
 
       {detail.loading && !detail.data ? (
@@ -129,12 +153,12 @@ export default function DepartmentDetail() {
         </Card>
       ) : d ? (
         <>
-          <Card title={t("departments.trackedTitle")}>
-            <div className="toolbar" style={{ marginBlockEnd: 18 }}>
-              <label className="input-with-icon grow">
-                <Icon name="search" />
+          <Card title={t("departments.trackedTitle")} icon="users" iconTone="blue">
+            <div className="mb-5 max-w-md">
+              <label className="relative flex items-center">
+                <Icon name="search" size={17} className="absolute start-3.5 text-[var(--ink-4)] pointer-events-none" />
                 <input
-                  className="input"
+                  className="wf-input ps-10"
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -146,49 +170,65 @@ export default function DepartmentDetail() {
             {tracked.length === 0 ? (
               <Empty icon="users" title={query ? t("departments.noMatch") : t("departments.noTracked")} />
             ) : (
-              <div className="table-wrap">
-                <table className="table">
+              <div className="overflow-x-auto -mx-2 px-2">
+                <table className="w-full border-collapse text-start">
                   <thead>
-                    <tr>
-                      <th>{t("table.employee")}</th>
-                      <th className="hide-sm">{t("departments.job")}</th>
-                      <th>{t("table.status")}</th>
-                      <th className="end">{t("table.worked")}</th>
-                      <th className="end hide-sm">{t("departments.idle")}</th>
-                      <th className="end hide-sm">{t("table.lastSeen")}</th>
+                    <tr className="border-b border-[var(--border)] text-xs font-bold text-[var(--ink-3)]">
+                      <th className="py-3 px-3 text-start">{t("table.employee")}</th>
+                      <th className="py-3 px-3 text-start hidden md:table-cell">{t("departments.job")}</th>
+                      <th className="py-3 px-3 text-start">{t("table.status")}</th>
+                      <th className="py-3 px-3 text-end">{t("table.worked")}</th>
+                      <th className="py-3 px-3 text-end hidden md:table-cell">{t("departments.idle")}</th>
+                      <th className="py-3 px-3 text-end hidden sm:table-cell">{t("table.lastSeen")}</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-[var(--border)] text-sm">
                     {tracked.map((e) => {
                       const r = live.get(e.user_id!);
                       const idle = idleShareOf(r);
                       return (
-                        <tr key={e.odoo_id} className="is-link" onClick={() => navigate(`/employees/${e.user_id}`)}>
-                          <td>
-                            <Link to={`/employees/${e.user_id}`} className="person" onClick={(ev) => ev.stopPropagation()}>
+                        <tr
+                          key={e.odoo_id}
+                          className="group cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
+                          onClick={() => navigate(`/employees/${e.user_id}`)}
+                        >
+                          <td className="py-3.5 px-3">
+                            <Link
+                              to={`/employees/${e.user_id}`}
+                              className="inline-flex items-center gap-3 no-underline hover:no-underline"
+                              onClick={(ev) => ev.stopPropagation()}
+                            >
                               <Avatar name={nameOf(e)} status={r?.presence_state} />
-                              <span className="person-text">
-                                <span className="person-name">{nameOf(e)}</span>
-                                <span className="person-sub ltr">{e.email || r?.email || r?.username}</span>
+                              <span className="flex flex-col min-w-0">
+                                <span className="font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
+                                  {nameOf(e)}
+                                </span>
+                                <span className="text-xs text-[var(--ink-3)] ltr">{e.email || r?.email || r?.username}</span>
                               </span>
                             </Link>
                           </td>
-                          <td className="hide-sm">{e.job || <span className="subtle">—</span>}</td>
-                          <td>
+                          <td className="py-3.5 px-3 hidden md:table-cell font-medium text-[var(--ink-2)]">
+                            {e.job || <span className="text-[var(--ink-4)]">—</span>}
+                          </td>
+                          <td className="py-3.5 px-3">
                             <PresenceBadge state={r?.presence_state} />
                           </td>
-                          <td className="end num strong">{fmtDuration(r?.active_today_s ?? 0)}</td>
-                          <td className="end num hide-sm">
+                          <td className="py-3.5 px-3 text-end font-extrabold text-[var(--ink)] num">
+                            {fmtDuration(r?.active_today_s ?? 0)}
+                          </td>
+                          <td className="py-3.5 px-3 text-end font-semibold text-[var(--ink-2)] num hidden md:table-cell">
                             {r?.idle_today_s !== undefined ? (
                               <>
                                 {fmtDuration(r.idle_today_s)}
-                                {idle !== null ? <span className="subtle"> · {fmtPercent(idle)}</span> : null}
+                                {idle !== null ? <span className="text-[var(--ink-4)]"> · {fmtPercent(idle)}</span> : null}
                               </>
                             ) : (
-                              <span className="subtle">—</span>
+                              <span className="text-[var(--ink-4)]">—</span>
                             )}
                           </td>
-                          <td className="end muted hide-sm">{fmtRelative(r?.presence_seen_at ?? r?.last_seen ?? null)}</td>
+                          <td className="py-3.5 px-3 text-end text-xs font-medium text-[var(--ink-3)] hidden sm:table-cell">
+                            {fmtRelative(r?.presence_seen_at ?? r?.last_seen ?? null)}
+                          </td>
                         </tr>
                       );
                     })}
@@ -199,14 +239,17 @@ export default function DepartmentDetail() {
           </Card>
 
           {untracked.length > 0 ? (
-            <Card title={t("departments.notTracked")} sub={t("departments.notTrackedHint")} className="dept-untracked">
-              <ul className="dept-untracked-list">
+            <Card title={t("departments.notTracked")} sub={t("departments.notTrackedHint")} icon="user" iconTone="slate">
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 list-none p-0 m-0">
                 {untracked.map((e) => (
-                  <li key={e.odoo_id} className="person">
+                  <li
+                    key={e.odoo_id}
+                    className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border)]"
+                  >
                     <Avatar name={nameOf(e)} size="sm" />
-                    <span className="person-text">
-                      <span className="person-name">{nameOf(e)}</span>
-                      <span className="person-sub">
+                    <span className="flex flex-col min-w-0">
+                      <span className="text-sm font-bold text-[var(--ink)] truncate">{nameOf(e)}</span>
+                      <span className="text-xs text-[var(--ink-3)] truncate">
                         {[e.job, e.email].filter(Boolean).join(" · ")}
                       </span>
                     </span>
@@ -217,6 +260,6 @@ export default function DepartmentDetail() {
           ) : null}
         </>
       ) : null}
-    </div>
+    </PageMotion>
   );
 }

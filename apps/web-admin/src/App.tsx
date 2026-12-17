@@ -22,8 +22,8 @@ const Settings = lazy(() => import("./pages/Settings"));
 
 function PageFallback() {
   return (
-    <div className="page" role="status" aria-busy="true" style={{ placeItems: "center", minHeight: "40vh" }}>
-      <span className="spinner" />
+    <div className="flex items-center justify-center min-h-[45vh]" role="status" aria-busy="true">
+      <span className="spinner !w-8 !h-8" />
     </div>
   );
 }

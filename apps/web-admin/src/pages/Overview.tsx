@@ -18,11 +18,12 @@ import {
   fmtRelative,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EngosoftMark } from "../ui/Brand";
-import { HourBars, type HourBar } from "../ui/charts";
+import { DonutChart, HourBars, type HourBar } from "../ui/charts";
 import { Icon } from "../ui/Icon";
-import { Avatar, Card, Empty, ErrorNote, Kpi, LoadingRows, PresenceBadge, UsageList } from "../ui/kit";
+import { Avatar, Badge, Card, Empty, ErrorNote, Kpi, LoadingRows, PresenceBadge, UsageList } from "../ui/kit";
+import { MotionItem, PageMotion, StaggerGrid } from "../ui/motion";
 
+const ASSET_BASE = import.meta.env.BASE_URL;
 const ORDER: Record<string, number> = { active: 0, idle: 1, online: 2, offline: 3 };
 
 export function sortByPresence(list: ReportEmployee[]): ReportEmployee[] {
@@ -73,6 +74,7 @@ export default function Overview() {
     for (const p of people) c[p.presence_state in c ? p.presence_state : "offline"] += 1;
     return c;
   }, [people]);
+
   const totalActive = people.reduce((s, p) => s + p.active_today_s, 0);
   const workedPeople = people.filter((p) => p.active_today_s > 0);
   const avgWorked = workedPeople.length ? totalActive / workedPeople.length : 0;
@@ -96,147 +98,196 @@ export default function Overview() {
 
   if (!bizLoading && !selectedId) {
     return (
-      <div className="page">
+      <PageMotion>
         <Card>
-          <Empty icon="building" title={t("overview.noCompanyTitle")}>
+          <Empty
+            icon="building"
+            title={t("overview.noCompanyTitle")}
+            action={
+              <Link to="/employees" className="btn btn-primary">
+                <Icon name="plus" size={16} />
+                {t("overview.createCompany")}
+              </Link>
+            }
+          >
             {t("overview.noCompanyBody")}
           </Empty>
-          <div style={{ display: "flex", justifyContent: "center" }}>
-            <Link to="/employees" className="btn btn-primary">
-              <Icon name="plus" />
-              {t("overview.createCompany")}
-            </Link>
-          </div>
         </Card>
-      </div>
+      </PageMotion>
     );
   }
 
-  const workingNow = people.filter((p) => p.presence_state === "active" || p.presence_state === "idle" || p.presence_state === "online");
+  const workingNow = people.filter(
+    (p) => p.presence_state === "active" || p.presence_state === "idle" || p.presence_state === "online",
+  );
   const loadingRoster = roster.loading && !roster.data;
+  const activePct = people.length ? Math.round(((counts.active + counts.online) / people.length) * 100) : 0;
 
   return (
-    <div className="page">
-      <section className="hero overview-hero">
-        <EngosoftMark className="hero-mark" dot="rgba(255,255,255,.9)" />
-        <div className="overview-hero-main">
-          <p className="muted">{selected?.name}</p>
-          <h2 className="overview-hero-title">
-            {loadingRoster ? "…" : t("overview.heroTitle", { hours: fmtHours(totalActive) })}
-          </h2>
-          <p className="muted">{t("overview.heroSub", { count: workedPeople.length })}</p>
-        </div>
-        <div className="overview-hero-stats">
-          <div className="hero-stat">
-            <strong className="num">{counts.active}</strong>
-            <span>
-              <span className="dot dot-active" />
-              {t("overview.activeNow")}
+    <PageMotion>
+      {/* Royal Blue Hero Banner with bespoke 3D visual artwork */}
+      <section className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#1E3A8A] via-[#2563EB] to-[#3B5BFF] text-white p-6 sm:p-8 shadow-[0_18px_40px_-14px_rgba(37,99,235,0.45)]">
+        {/* Decorative 3D visual on the trailing edge */}
+        <img
+          src={`${ASSET_BASE}assets/overview-banner.jpg`}
+          alt=""
+          aria-hidden
+          className="pointer-events-none select-none hidden md:block absolute inset-y-0 end-0 w-1/2 h-full object-cover opacity-85 mix-blend-lighten"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-[#1E3A8A] via-[#2563EB]/85 to-transparent"
+          aria-hidden
+        />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="flex flex-col gap-2 max-w-2xl">
+            <span className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-bold text-blue-50">
+              <Icon name="building" size={14} />
+              {selected?.name}
             </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight mt-1">
+              {loadingRoster ? "…" : t("overview.heroTitle", { hours: fmtHours(totalActive) })}
+            </h2>
+            <p className="text-sm sm:text-base font-medium text-blue-100">
+              {t("overview.heroSub", { count: workedPeople.length })}
+            </p>
           </div>
-          <div className="hero-stat">
-            <strong className="num">{counts.idle}</strong>
-            <span>
-              <span className="dot dot-idle" />
-              {t("overview.idleNow")}
-            </span>
-          </div>
-          <div className="hero-stat">
-            <strong className="num">{counts.offline}</strong>
-            <span>
-              <span className="dot" />
-              {t("overview.offlineNow")}
-            </span>
+
+          <div className="grid grid-cols-3 gap-3 sm:gap-4 shrink-0">
+            <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/20 px-4 py-3 text-center min-w-[96px]">
+              <strong className="block text-2xl font-extrabold text-white num leading-none">{counts.active}</strong>
+              <span className="mt-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-50">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 dot-pulse-ok" />
+                {t("overview.activeNow")}
+              </span>
+            </div>
+            <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/20 px-4 py-3 text-center min-w-[96px]">
+              <strong className="block text-2xl font-extrabold text-white num leading-none">{counts.idle}</strong>
+              <span className="mt-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-50">
+                <span className="w-2 h-2 rounded-full bg-amber-300" />
+                {t("overview.idleNow")}
+              </span>
+            </div>
+            <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/20 px-4 py-3 text-center min-w-[96px]">
+              <strong className="block text-2xl font-extrabold text-white num leading-none">{counts.offline}</strong>
+              <span className="mt-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-50">
+                <span className="w-2 h-2 rounded-full bg-slate-300/80" />
+                {t("overview.offlineNow")}
+              </span>
+            </div>
           </div>
         </div>
       </section>
 
       <ErrorNote error={roster.error} onRetry={roster.reload} />
 
-      <div className="grid grid-kpi">
-        <Kpi
-          icon="clock"
-          label={t("overview.kpiAvgWorked")}
-          value={fmtDuration(avgWorked)}
-          foot={t("overview.kpiAvgWorkedFoot", { count: workedPeople.length })}
-          loading={loadingRoster}
-        />
-        <Kpi
-          icon="keyboard"
-          label={t("overview.kpiKeystrokes")}
-          value={fmtCompact(team.data?.input.keystrokes ?? people.reduce((s, p) => s + (p.keystrokes_today ?? 0), 0))}
-          foot={t("overview.kpiKeystrokesFoot")}
-          loading={team.loading && !team.data}
-        />
-        <Kpi
-          icon="click"
-          label={t("overview.kpiClicks")}
-          value={fmtCompact(team.data?.input.clicks ?? people.reduce((s, p) => s + (p.clicks_today ?? 0), 0))}
-          foot={team.data ? t("overview.kpiClicksFoot", { distance: fmtDistance(team.data.input.mouse_px) }) : undefined}
-          accent
-          loading={team.loading && !team.data}
-        />
-        <Kpi
-          icon="target"
-          label={t("overview.kpiFocus")}
-          value={avgFocus === null ? "—" : `${avgFocus}%`}
-          foot={t("overview.kpiFocusFoot")}
-          loading={loadingRoster}
-        />
+      {/* 4 Colorful Circular-Icon KPI Cards (Image 2 signature) */}
+      <StaggerGrid className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <MotionItem>
+          <Kpi
+            icon="clock"
+            tone="blue"
+            label={t("overview.kpiAvgWorked")}
+            value={fmtDuration(avgWorked)}
+            foot={t("overview.kpiAvgWorkedFoot", { count: workedPeople.length })}
+            loading={loadingRoster}
+          />
+        </MotionItem>
+        <MotionItem>
+          <Kpi
+            icon="keyboard"
+            tone="violet"
+            label={t("overview.kpiKeystrokes")}
+            value={fmtCompact(team.data?.input.keystrokes ?? people.reduce((s, p) => s + (p.keystrokes_today ?? 0), 0))}
+            foot={t("overview.kpiKeystrokesFoot")}
+            loading={team.loading && !team.data}
+          />
+        </MotionItem>
+        <MotionItem>
+          <Kpi
+            icon="click"
+            tone="orange"
+            label={t("overview.kpiClicks")}
+            value={fmtCompact(team.data?.input.clicks ?? people.reduce((s, p) => s + (p.clicks_today ?? 0), 0))}
+            foot={team.data ? t("overview.kpiClicksFoot", { distance: fmtDistance(team.data.input.mouse_px) }) : undefined}
+            loading={team.loading && !team.data}
+          />
+        </MotionItem>
+        <MotionItem>
+          <Kpi
+            icon="target"
+            tone="emerald"
+            label={t("overview.kpiFocus")}
+            value={avgFocus === null ? "—" : `${avgFocus}%`}
+            foot={t("overview.kpiFocusFoot")}
+            loading={loadingRoster}
+          />
+        </MotionItem>
+      </StaggerGrid>
+
+      {/* Main Analytics Row: Hatched Bar Chart + Donut Team Distribution */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <Card
+            title={t("overview.hoursTitle")}
+            sub={t("overview.hoursSub")}
+            icon="barChart"
+            iconTone="blue"
+            className="h-full"
+          >
+            {team.error ? (
+              <ErrorNote error={team.error} onRetry={team.reload} />
+            ) : (
+              <HourBars
+                bars={hourBars}
+                caption={t("overview.hoursTitle")}
+                valueLabel={t("overview.activeTime")}
+                format={(v) => fmtDuration(v)}
+                height={210}
+              />
+            )}
+          </Card>
+        </div>
+
+        <div className="lg:col-span-4">
+          <Card
+            title={t("overview.nowTitle")}
+            sub={t("overview.nowSub", { count: workingNow.length })}
+            icon="radio"
+            iconTone="emerald"
+            className="h-full"
+            actions={
+              <Link to="/live" className="btn btn-primary btn-sm">
+                <Icon name="live" size={14} />
+                {t("overview.watchLive")}
+              </Link>
+            }
+          >
+            {loadingRoster ? (
+              <LoadingRows rows={4} />
+            ) : people.length === 0 ? (
+              <Empty icon="coffee" title={t("overview.nobodyOnline")}>
+                {t("overview.nobodyOnlineBody")}
+              </Empty>
+            ) : (
+              <DonutChart
+                caption={t("overview.nowTitle")}
+                centerValue={`${activePct}%`}
+                centerLabel={t("overview.activeNow")}
+                segments={[
+                  { key: "active", label: t("overview.activeNow"), value: counts.active + counts.online, color: "#3B5BFF" },
+                  { key: "idle", label: t("overview.idleNow"), value: counts.idle, color: "#F59E0B" },
+                  { key: "offline", label: t("overview.offlineNow"), value: counts.offline, color: "#CBD5E1" },
+                ]}
+              />
+            )}
+          </Card>
+        </div>
       </div>
 
-      <div className="grid grid-main-side">
-        <Card title={t("overview.hoursTitle")} sub={t("overview.hoursSub")}>
-          {team.error ? (
-            <ErrorNote error={team.error} onRetry={team.reload} />
-          ) : (
-            <HourBars
-              bars={hourBars}
-              caption={t("overview.hoursTitle")}
-              valueLabel={t("overview.activeTime")}
-              format={(v) => fmtDuration(v)}
-              height={190}
-            />
-          )}
-        </Card>
-
-        <Card
-          title={t("overview.nowTitle")}
-          sub={t("overview.nowSub", { count: workingNow.length })}
-          actions={
-            <Link to="/live" className="btn btn-sm">
-              <Icon name="live" />
-              {t("overview.watchLive")}
-            </Link>
-          }
-        >
-          {loadingRoster ? (
-            <LoadingRows rows={4} />
-          ) : workingNow.length === 0 ? (
-            <Empty icon="coffee" title={t("overview.nobodyOnline")}>
-              {t("overview.nobodyOnlineBody")}
-            </Empty>
-          ) : (
-            <ul className="now-list">
-              {workingNow.slice(0, 7).map((p) => (
-                <li key={p.id}>
-                  <Link to={`/employees/${p.id}`} className="now-row">
-                    <Avatar name={p.display_name} status={p.presence_state} />
-                    <span className="person-text">
-                      <span className="person-name">{p.display_name}</span>
-                      <span className="person-sub ltr-auto">{p.current_app || t("overview.noApp")}</span>
-                    </span>
-                    <span className="now-time num">{fmtDuration(p.active_today_s)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <div className="grid grid-2">
-        <Card title={t("overview.appsTitle")} sub={t("overview.appsSub")}>
+      {/* Top Apps, Top Sites, and Active Now List */}
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <Card title={t("overview.appsTitle")} sub={t("overview.appsSub")} icon="app" iconTone="blue">
           {team.loading && !team.data ? (
             <LoadingRows rows={5} />
           ) : (
@@ -249,11 +300,13 @@ export default function Overview() {
               }))}
               total={(team.data?.apps ?? []).reduce((s, a) => s + a.duration_s, 0)}
               format={fmtDuration}
+              limit={6}
               emptyTitle={t("overview.noApps")}
             />
           )}
         </Card>
-        <Card title={t("overview.sitesTitle")} sub={t("overview.sitesSub")}>
+
+        <Card title={t("overview.sitesTitle")} sub={t("overview.sitesSub")} icon="globe" iconTone="orange">
           {team.loading && !team.data ? (
             <LoadingRows rows={5} />
           ) : (
@@ -267,20 +320,61 @@ export default function Overview() {
               }))}
               total={(team.data?.domains ?? []).reduce((s, d) => s + d.duration_s, 0)}
               format={fmtDuration}
-              barColor="var(--chart-2)"
+              limit={6}
+              barColor="linear-gradient(90deg, #FF7A1F, #EA580C)"
               emptyTitle={t("overview.noSites")}
             />
           )}
         </Card>
+
+        <Card
+          title={t("overview.nowTitle")}
+          sub={t("overview.nowSub", { count: workingNow.length })}
+          icon="users"
+          iconTone="emerald"
+        >
+          {loadingRoster ? (
+            <LoadingRows rows={5} />
+          ) : workingNow.length === 0 ? (
+            <Empty icon="coffee" title={t("overview.nobodyOnline")}>
+              {t("overview.nobodyOnlineBody")}
+            </Empty>
+          ) : (
+            <ul className="flex flex-col gap-2 list-none p-0 m-0">
+              {workingNow.slice(0, 6).map((p) => (
+                <li key={p.id}>
+                  <Link
+                    to={`/employees/${p.id}`}
+                    className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-[var(--surface-subtle)] border border-transparent hover:border-[var(--border)] transition-all no-underline hover:no-underline"
+                  >
+                    <Avatar name={p.display_name} status={p.presence_state} size="sm" />
+                    <span className="flex flex-col min-w-0 flex-1">
+                      <span className="text-sm font-bold text-[var(--ink)] truncate">{p.display_name}</span>
+                      <span className="text-xs font-medium text-[var(--ink-3)] truncate ltr-auto">
+                        {p.current_app || t("overview.noApp")}
+                      </span>
+                    </span>
+                    <span className="text-xs font-extrabold text-[var(--brand)] bg-[var(--brand-soft)] px-2.5 py-1 rounded-full num shrink-0">
+                      {fmtDuration(p.active_today_s)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
 
+      {/* Team Today Table */}
       <Card
         title={t("overview.teamTitle")}
         sub={t("overview.teamSub", { count: people.length })}
+        icon="users"
+        iconTone="blue"
         actions={
           <Link to="/employees" className="btn btn-sm">
             {t("overview.allEmployees")}
-            <Icon name="chevronRight" className="flip-rtl" />
+            <Icon name="chevronRight" size={15} className="flip-rtl" />
           </Link>
         }
       >
@@ -291,63 +385,78 @@ export default function Overview() {
             {t("overview.noEmployeesBody")}
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table className="w-full border-collapse text-start">
               <thead>
-                <tr>
-                  <th>{t("table.employee")}</th>
-                  <th>{t("table.status")}</th>
-                  <th className="hide-sm">{t("table.now")}</th>
-                  <th className="end">{t("table.worked")}</th>
-                  <th className="end hide-sm">{t("table.keys")}</th>
-                  <th className="end hide-sm">{t("table.clicks")}</th>
-                  <th className="hide-sm">{t("table.focus")}</th>
-                  <th className="end hide-sm">{t("table.lastSeen")}</th>
+                <tr className="border-b border-[var(--border)] text-xs font-bold text-[var(--ink-3)]">
+                  <th className="py-3 px-2.5 text-start whitespace-nowrap">{t("table.employee")}</th>
+                  <th className="py-3 px-2.5 text-start whitespace-nowrap">{t("table.status")}</th>
+                  <th className="py-3 px-2.5 text-start whitespace-nowrap hidden md:table-cell">{t("table.now")}</th>
+                  <th className="py-3 px-2.5 text-end whitespace-nowrap">{t("table.worked")}</th>
+                  <th className="py-3 px-2.5 text-end whitespace-nowrap hidden xl:table-cell">{t("table.keys")}</th>
+                  <th className="py-3 px-2.5 text-end whitespace-nowrap hidden xl:table-cell">{t("table.clicks")}</th>
+                  <th className="py-3 px-2.5 text-start whitespace-nowrap hidden md:table-cell">{t("table.focus")}</th>
+                  <th className="py-3 px-2.5 text-end whitespace-nowrap hidden sm:table-cell">{t("table.lastSeen")}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--border)] text-sm">
                 {people.map((p) => (
                   <tr
                     key={p.id}
-                    className="is-link"
+                    className="group cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
                     onClick={() => navigate(`/employees/${p.id}`)}
                   >
-                    <td>
-                      <Link to={`/employees/${p.id}`} className="person" onClick={(e) => e.stopPropagation()}>
-                        <Avatar name={p.display_name} size="sm" />
-                        <span className="person-text">
-                          <span className="person-name">
-                            {p.display_name}
-                            {p.role === "owner" ? <span className="badge badge-brand" style={{ marginInlineStart: 8 }}>{t("table.you")}</span> : null}
+                    <td className="py-3.5 px-2.5">
+                      <Link
+                        to={`/employees/${p.id}`}
+                        className="inline-flex items-center gap-2.5 no-underline hover:no-underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Avatar name={p.display_name} size="sm" status={p.presence_state} />
+                        <span className="flex flex-col min-w-0">
+                          <span className="font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors flex items-center gap-1.5 whitespace-nowrap">
+                            <span>{p.display_name}</span>
+                            {p.role === "owner" ? <Badge tone="blue">{t("table.you")}</Badge> : null}
                           </span>
-                          <span className="person-sub ltr">{p.email || p.username}</span>
+                          <span className="text-xs text-[var(--ink-3)] ltr truncate max-w-[180px]">{p.email || p.username}</span>
                         </span>
                       </Link>
                     </td>
-                    <td>
+                    <td className="py-3.5 px-2.5 whitespace-nowrap">
                       <PresenceBadge state={p.presence_state} />
                     </td>
-                    <td className="hide-sm">
-                      <span className="truncate ltr-auto" style={{ display: "block", maxWidth: 220 }}>
-                        {p.current_app ?? <span className="subtle">—</span>}
+                    <td className="py-3.5 px-2.5 hidden md:table-cell">
+                      <span className="block max-w-[160px] truncate font-medium text-[var(--ink-2)] ltr-auto">
+                        {p.current_app ?? <span className="text-[var(--ink-4)]">—</span>}
                       </span>
                     </td>
-                    <td className="end num strong">{fmtDuration(p.active_today_s)}</td>
-                    <td className="end num hide-sm">{fmtNumber(p.keystrokes_today ?? 0)}</td>
-                    <td className="end num hide-sm">{fmtNumber(p.clicks_today ?? 0)}</td>
-                    <td className="hide-sm">
+                    <td className="py-3.5 px-2.5 text-end font-extrabold text-[var(--ink)] num whitespace-nowrap">
+                      {fmtDuration(p.active_today_s)}
+                    </td>
+                    <td className="py-3.5 px-2.5 text-end font-semibold text-[var(--ink-2)] num whitespace-nowrap hidden xl:table-cell">
+                      {fmtNumber(p.keystrokes_today ?? 0)}
+                    </td>
+                    <td className="py-3.5 px-2.5 text-end font-semibold text-[var(--ink-2)] num whitespace-nowrap hidden xl:table-cell">
+                      {fmtNumber(p.clicks_today ?? 0)}
+                    </td>
+                    <td className="py-3.5 px-2.5 hidden md:table-cell">
                       {p.focus_pct_today === null ? (
-                        <span className="subtle">—</span>
+                        <span className="text-[var(--ink-4)]">—</span>
                       ) : (
-                        <span className="focus-cell">
-                          <span className="usage-bar" aria-hidden>
-                            <span style={{ width: `${p.focus_pct_today}%` }} />
-                          </span>
-                          <span className="num">{p.focus_pct_today}%</span>
-                        </span>
+                        <div className="flex items-center gap-2 min-w-[92px]">
+                          <div className="flex-1 h-2 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] overflow-hidden" aria-hidden>
+                            <span
+                              className="block h-full rounded-full bg-gradient-to-r from-[#3B5BFF] to-[#2563EB]"
+                              style={{ width: `${p.focus_pct_today}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-bold text-[var(--ink)] num w-8 text-end">{p.focus_pct_today}%</span>
+                        </div>
                       )}
                     </td>
-                    <td className="end muted hide-sm">{fmtRelative(p.presence_seen_at ?? p.last_seen)}</td>
+                    <td className="py-3.5 px-2.5 text-end text-xs font-medium text-[var(--ink-3)] whitespace-nowrap hidden sm:table-cell">
+                      {fmtRelative(p.presence_seen_at ?? p.last_seen)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -356,32 +465,40 @@ export default function Overview() {
         )}
       </Card>
 
+      {/* Screen Recordings Summary */}
       {recordings.data ? (
-        <Card title={t("overview.videoTitle")} sub={t("overview.videoSub", { days: recordings.data.window_days })}>
-          <div className="chip-row">
-            <span className="badge badge-ok">
-              <Icon name="check" />
+        <Card
+          title={t("overview.videoTitle")}
+          sub={t("overview.videoSub", { days: recordings.data.window_days })}
+          icon="live"
+          iconTone="violet"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge tone="emerald">
+              <Icon name="check" size={14} />
               {t("overview.videoReady", { count: recordings.data.summary.ready })}
-            </span>
-            <span className="badge badge-brand">
+            </Badge>
+            <Badge tone="blue">
               <span className="dot dot-live" />
               {t("overview.videoRecording", { count: recordings.data.summary.recording })}
-            </span>
+            </Badge>
             {recordings.data.summary.failed > 0 ? (
-              <span className="badge badge-danger">
-                <Icon name="alert" />
+              <Badge tone="rose">
+                <Icon name="alert" size={14} />
                 {t("overview.videoFailed", { count: recordings.data.summary.failed })}
-              </span>
+              </Badge>
             ) : null}
             {recordings.data.summary.last_ready_at ? (
-              <span className="badge">
-                <Icon name="clock" />
-                {t("overview.videoLast", { when: fmtRelative(Date.parse(recordings.data.summary.last_ready_at) / 1000) })}
-              </span>
+              <Badge tone="slate">
+                <Icon name="clock" size={14} />
+                {t("overview.videoLast", {
+                  when: fmtRelative(Date.parse(recordings.data.summary.last_ready_at) / 1000),
+                })}
+              </Badge>
             ) : null}
           </div>
         </Card>
       ) : null}
-    </div>
+    </PageMotion>
   );
 }
