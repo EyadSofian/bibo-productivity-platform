@@ -380,10 +380,17 @@ export function reportScreenshots(
   to: number,
   limit = 60,
   offset = 0,
+  deviceId?: string,
 ) {
-  if (isDemo()) return Promise.resolve(demoScreenshots(employeeId));
+  if (isDemo()) {
+    const result = demoScreenshots(employeeId);
+    if (!deviceId) return Promise.resolve(result);
+    const matching = result.screenshots.filter((shot) =>
+      shot.ts >= from && shot.ts < to && shot.device_id === deviceId);
+    return Promise.resolve({ screenshots: matching.slice(offset, offset + limit), limit, offset });
+  }
   return request<ScreenshotsResponse>(`/v1/reports/employees/${employeeId}/screenshots`, {
-    query: { from, to, limit, offset },
+    query: { from, to, limit, offset, device_id: deviceId },
   });
 }
 

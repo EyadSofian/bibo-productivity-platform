@@ -296,6 +296,7 @@ export interface TeamReport {
 }
 
 export interface BrowserVisit {
+  device_id?: string;
   ts: number;
   url: string;
   /** Derived by the backend from `url`. Null for the on/off marker rows. */

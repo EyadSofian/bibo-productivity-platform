@@ -39,6 +39,10 @@ func TestBrowserReportAttachesClosestPageShot(t *testing.T) {
 	f.pageShot(t, f.bizID, base+5000+131, url)   // just past visit 3's window (10 + 120)
 	f.shot(t, base+5000)                         // an interval shot never matches
 
+	anotherDevice := f
+	anotherDevice.deviceID = uuid.NewString()
+	anotherDevice.pageShot(t, f.bizID, base, url)
+
 	// The same user's page shot in a business this owner does not own must
 	// never be attached, even at the exact moment and URL.
 	other := mustUser(t, f.ctx, f.store, "other-owner@example.com", "")
@@ -80,7 +84,11 @@ func TestScreenshotsReportCarriesTriggerAndPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := f.store.ScreenshotsReport(f.ctx, f.userID, f.userID, base-1, base+100, 10, 0)
+	anotherDevice := f
+	anotherDevice.deviceID = uuid.NewString()
+	anotherDevice.pageShot(t, f.bizID, base+30, "https://elsewhere.test/")
+
+	got, err := f.store.ScreenshotsReport(f.ctx, f.userID, f.userID, f.deviceID, base-1, base+100, 10, 0)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("report = %+v, %v", got, err)
 	}

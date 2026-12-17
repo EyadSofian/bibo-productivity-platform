@@ -1123,7 +1123,7 @@ html[lang="ar"] .overview-hero-title {
 .day-feature-head p { max-width: 58ch; margin: 0; }
 .day-feature-total { font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1.2; }
 .day-recap-result { justify-items: start; }
-.day-recap-result video { display: block; width: min(100%, 900px); border-radius: 12px; background: #101a35; }
+.day-recap-result video { display: block; width: min(100%, 365px); height: auto; aspect-ratio: 9 / 16; border-radius: 16px; background: #060b2b; }
 .idle-periods { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .idle-period { border: 1px solid var(--line); border-radius: 10px; }
 .idle-period-toggle {
@@ -1150,3 +1150,22 @@ html[lang="ar"] .overview-hero-title {
 .idle-evidence dd { margin: 0; overflow-wrap: anywhere; }
 .idle-preview { max-width: 900px; }
 .idle-preview p { margin: 0 0 8px; }
+
+.kpi-action {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.kpi-action:is(:hover, :focus-visible) { border-color: var(--brand-300); }
+.kpi-action .kpi-foot { display: block; }
+.idle-supporting-evidence { display: grid; gap: 14px; }
+.idle-supporting-evidence h4 { margin: 0 0 8px; }
+.idle-shots, .idle-links { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.idle-shots { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.idle-shot-button { display: grid; width: 100%; gap: 6px; padding: 6px; text-align: start; }
+.idle-links a { display: inline-flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.idle-links svg { flex: 0 0 16px; }
+.idle-links time { margin-inline-start: 8px; }
+.idle-shot-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }

@@ -1,14 +1,15 @@
 import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { reportDayTasks, reportIdleContext } from "../api/endpoints";
+import { reportDayTasks, reportIdleContext, reportScreenshots } from "../api/endpoints";
 import type { RecordingAsset } from "../api/media";
-import type { BackgroundContext, DayTaskSession, DisplayContext, OsStateReport } from "../api/types";
-import type { Span } from "../lib/dayModel";
+import type { BackgroundContext, BrowserVisit, DayTaskSession, DisplayContext, OsStateReport, ScreenshotMeta } from "../api/types";
+import { safeHref, type Span } from "../lib/dayModel";
 import { intlLocale, fmtDuration, fmtNumber } from "../lib/format";
 import { idlePeriods, recordingWithin, type IdlePeriod } from "../lib/idlePeriods";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
-import { Empty } from "../ui/kit";
+import { Dialog, Empty, ErrorNote } from "../ui/kit";
+import { ShotImage } from "./ScreenshotsPanel";
 import { SessionPlayer } from "./SessionPlayer/SessionPlayer";
 
 type IdleProps = {
@@ -17,6 +18,7 @@ type IdleProps = {
   day: Span;
   states: OsStateReport | null;
   recordings: RecordingAsset[];
+  visits: BrowserVisit[];
 };
 
 type EvidenceContext = { displays: DisplayContext[]; background: BackgroundContext[]; tasks: DayTaskSession[] };
@@ -26,11 +28,12 @@ const idleClock = (ts: number) => new Date(ts * 1000).toLocaleTimeString(intlLoc
 });
 const periodKey = (period: IdlePeriod) => `${period.deviceId}:${period.start}`;
 
-export function IdlePeriodsPanel({ employeeId, businessId, day, states, recordings }: IdleProps) {
+export function IdlePeriodsPanel({ employeeId, businessId, day, states, recordings, visits }: IdleProps) {
   const { t } = useTranslation("app");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
   const { periods, seconds } = useMemo(() => idlePeriods(states?.intervals ?? [], day), [states, day.start, day.end]);
-  const [reviewing, setReviewing] = useState(false);
+  const selected = open === undefined && periods.length ? periodKey(periods[0]) : open;
+  const reviewing = Boolean(selected);
   const context = useAsync<EvidenceContext>(async () => {
     if (!reviewing) return EMPTY_CONTEXT;
     const [screen, tasks] = await Promise.allSettled([
@@ -61,12 +64,12 @@ export function IdlePeriodsPanel({ employeeId, businessId, day, states, recordin
         <ol className="idle-periods">
           {periods.map((period) => {
             const key = periodKey(period);
-            const expanded = open === key;
+            const expanded = selected === key;
             return (
               <li key={key} className="idle-period">
                 <button
                   type="button" className="idle-period-toggle" aria-expanded={expanded}
-                  onClick={() => { setReviewing(true); setOpen(expanded ? null : key); }}
+                  onClick={() => setOpen(expanded ? null : key)}
                 >
                   <Icon name="clock" />
                   <bdi className="num">{idleClock(period.start)} – {idleClock(period.end)}</bdi>
@@ -74,7 +77,7 @@ export function IdlePeriodsPanel({ employeeId, businessId, day, states, recordin
                   <Icon name="chevronDown" />
                 </button>
                 {expanded ? (
-                  <IdleEvidence period={period} recordings={recordings} context={context.data ?? EMPTY_CONTEXT} />
+                  <IdleEvidence employeeId={employeeId} period={period} recordings={recordings} visits={visits} context={context.data ?? EMPTY_CONTEXT} />
                 ) : null}
               </li>
             );
@@ -85,7 +88,10 @@ export function IdlePeriodsPanel({ employeeId, businessId, day, states, recordin
   );
 }
 
-function IdleEvidence({ period, recordings, context }: { period: IdlePeriod; recordings: RecordingAsset[]; context: EvidenceContext }) {
+function IdleEvidence({ employeeId, period, recordings, visits, context }: Pick<IdleProps, "employeeId" | "recordings" | "visits"> & {
+  period: IdlePeriod;
+  context: EvidenceContext;
+}) {
   const { t } = useTranslation("app");
   const target = recordingWithin(recordings, period, period.deviceId);
   const clips = useMemo(() => target ? [target.recording] : [], [target?.recording]);
@@ -115,12 +121,90 @@ function IdleEvidence({ period, recordings, context }: { period: IdlePeriod; rec
         {processes.length ? <><dt>{t("idleReview.background")}</dt><dd><bdi>{processes.join(" · ")}</bdi></dd></> : null}
         {tasks.length ? <><dt>{t("dayRecap.tasks")}</dt><dd><bdi>{tasks.join(" · ")}</bdi></dd></> : null}
       </dl>
+      <IdleSupportingEvidence employeeId={employeeId} period={period} visits={visits} />
       {target ? (
         <div className="idle-preview">
           <p className="muted">{t("idleReview.preview", { time: idleClock(target.at) })}</p>
           <SessionPlayer key={target.recording.id} recordings={clips} seek={{ ts: target.at, n: target.at }} samples={[]} autoPlay={false} />
         </div>
       ) : <p className="muted">{t("idleReview.noRecording")}</p>}
+    </div>
+  );
+}
+
+const SCREEN_LIMIT = 6;
+
+function IdleSupportingEvidence({ employeeId, period, visits }: Pick<IdleProps, "employeeId" | "visits"> & { period: IdlePeriod }) {
+  const { t } = useTranslation("app");
+  const [selected, setSelected] = useState<ScreenshotMeta | null>(null);
+  const [offset, setOffset] = useState(0);
+  const report = useAsync(async () => {
+    if (!period.deviceId) return { items: [] as ScreenshotMeta[], more: false };
+    const { screenshots } = await reportScreenshots(employeeId, period.start, period.end, SCREEN_LIMIT + 1, offset, period.deviceId);
+    return {
+      items: screenshots.slice(0, SCREEN_LIMIT).filter((shot) =>
+        shot.device_id === period.deviceId && shot.ts >= period.start && shot.ts < period.end),
+      more: screenshots.length > SCREEN_LIMIT,
+    };
+  }, [employeeId, period.start, period.end, period.deviceId, offset]);
+  const links = useMemo(() => {
+    const matched = new Map<string, BrowserVisit>();
+    for (const visit of visits) {
+      if (!period.deviceId || visit.device_id !== period.deviceId || visit.ts >= period.end ||
+          visit.ts + visit.duration_s <= period.start || visit.duration_s <= 0) continue;
+      const url = safeHref(visit.url);
+      if (url && (!matched.has(url) || visit.ts < matched.get(url)!.ts)) matched.set(url, visit);
+    }
+    return [...matched].sort(([, a], [, b]) => a.ts - b.ts);
+  }, [visits, period]);
+  const shotLabel = (shot: ScreenshotMeta) => t("idleReview.captureAt", { time: idleClock(shot.ts) });
+  const page = selected?.page_url ? safeHref(selected.page_url) : null;
+  return (
+    <div className="idle-supporting-evidence">
+      <section>
+        <h4>{t("idleReview.captures")}</h4>
+        <ErrorNote error={report.error} onRetry={report.reload} />
+        {report.loading ? <p role="status" className="muted">{t("idleReview.loadingEvidence")}</p> : null}
+        {report.data?.items.length ? (
+          <ul className="idle-shots">
+            {report.data.items.map((shot) => (
+              <li key={shot.client_uuid}>
+                <button type="button" className="btn idle-shot-button" onClick={() => setSelected(shot)}>
+                  <ShotImage id={shot.client_uuid} alt="" />
+                  <bdi>{shotLabel(shot)}</bdi>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : report.data && !report.loading ? <p className="muted">{t("idleReview.noCaptures")}</p> : null}
+        {offset > 0 || report.data?.more ? (
+          <div className="idle-shot-pages">
+            <button type="button" className="btn btn-sm" disabled={offset === 0 || report.loading}
+              onClick={() => setOffset(offset - SCREEN_LIMIT)}>{t("idleReview.previousCaptures")}</button>
+            <button type="button" className="btn btn-sm" disabled={!report.data?.more || report.loading}
+              onClick={() => setOffset(offset + SCREEN_LIMIT)}>{t("idleReview.nextCaptures")}</button>
+          </div>
+        ) : null}
+      </section>
+      <section>
+        <h4>{t("idleReview.links")}</h4>
+        {links.length ? (
+          <ul className="idle-links">
+            {links.map(([url, visit]) => (
+              <li key={url}>
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  <Icon name="link" /><bdi>{visit.page_title || url}</bdi>
+                </a>
+                <time className="muted"><bdi>{idleClock(Math.max(visit.ts, period.start))}</bdi></time>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted">{t("idleReview.noLinks")}</p>}
+      </section>
+      <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} wide title={selected ? shotLabel(selected) : ""}>
+        {selected ? <ShotImage id={selected.client_uuid} alt={shotLabel(selected)} full /> : null}
+        {page ? <a href={page} className="btn btn-sm" target="_blank" rel="noopener noreferrer"><Icon name="external" />{t("employee.openPage")}</a> : null}
+      </Dialog>
     </div>
   );
 }

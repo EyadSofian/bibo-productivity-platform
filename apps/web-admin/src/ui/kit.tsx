@@ -109,6 +109,8 @@ export function Kpi({
   foot,
   accent = false,
   loading = false,
+  onClick,
+  controls,
 }: {
   icon: IconName;
   label: string;
@@ -117,25 +119,29 @@ export function Kpi({
   foot?: ReactNode;
   accent?: boolean;
   loading?: boolean;
+  onClick?: () => void;
+  controls?: string;
 }) {
+  const Tile = onClick ? "button" : "div";
   return (
-    <div className="glass kpi">
-      <div className="kpi-head">
+    <Tile type={onClick ? "button" : undefined} className={`glass kpi${onClick ? " kpi-action" : ""}`}
+      onClick={onClick} aria-controls={controls}>
+      <span className="kpi-head">
         <span>{label}</span>
         <span className={`kpi-icon${accent ? " is-accent" : ""}`}>
           <Icon name={icon} />
         </span>
-      </div>
+      </span>
       {loading ? (
         <span className="skeleton" style={{ height: 34, width: "60%" }} />
       ) : (
-        <div className="kpi-value">
+        <span className="kpi-value">
           {value}
           {unit ? <small>{unit}</small> : null}
-        </div>
+        </span>
       )}
-      {foot ? <div className="kpi-foot">{foot}</div> : null}
-    </div>
+      {foot ? <span className="kpi-foot">{foot}</span> : null}
+    </Tile>
   );
 }
 
