@@ -1,0 +1,5 @@
+# 170. Employee-day recap and idle evidence
+
+- **Day recap** generates a downloadable MP4 or WebM on demand with the browser's video encoder. The video includes measured activity and idle, top apps, sites and links, and logged task time overlapping the selected day. When the signed recording can be decoded and its storage origin allows canvas access, the recap includes a frame at a labeled time. The generated video stays in the browser until downloaded.
+- **Idle periods** joins adjoining tracker checkpoints by device, clips at the day boundary, and counts simultaneous idle intervals once in the total. Opening a period shows the input threshold rule, available screen and process context, and a paused preview when a ready recording from the same device overlaps the period.
+- **MCP** exposes `bibo_employee_recap_evidence` through the existing scoped and audited server. It uses the configured AI time zone and returns measured totals, no-input periods, redacted page evidence, task sessions and screen lookup times. Recording playback uses the dashboard's existing permissions.

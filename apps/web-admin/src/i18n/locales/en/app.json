@@ -667,5 +667,43 @@
       "inVideo": "In video",
       "activityLog": "Activity log"
     }
+  },
+  "dayRecap": {
+    "title": "Day recap",
+    "hint": "Generate a short video of activity, idle periods, apps, websites, links and logged tasks for the selected day.",
+    "generate": "Generate Video",
+    "generating": "Generating video…",
+    "wait": "Keep this page open while the video is generated.",
+    "failed": "The video could not be generated. Try again in a browser that supports video recording.",
+    "download": "Download video",
+    "active": "Recorded activity",
+    "rawIdle": "Time without input",
+    "longest": "Longest period at {{time}}",
+    "periods": "Idle periods",
+    "apps": "Top apps",
+    "sites": "Top websites",
+    "links": "Top visited links",
+    "tasks": "Logged tasks",
+    "completed": "{{title}} (completed)",
+    "noEntries": "No entries recorded",
+    "tasksUnavailable": "Task data unavailable",
+    "screen": "Screen evidence",
+    "frameUnavailable": "The recording could not be included in this video.",
+    "recordedAt": "Screen at {{time}}"
+  },
+  "idleReview": {
+    "tab": "Idle periods",
+    "total": "Total time without input",
+    "basis": "Overlapping device periods count once. Background work can continue during these periods.",
+    "none": "No idle periods recorded",
+    "noData": "Device-state data is unavailable for this day.",
+    "reason": "Classification reason",
+    "noInput": "No keyboard or mouse input for the configured idle threshold.",
+    "cause": "Reason input stopped",
+    "unknown": "Unknown",
+    "screen": "Screen {{number}}",
+    "background": "Background work observed",
+    "preview": "Recording from {{time}} within this period",
+    "noRecording": "No playable recording for this period."
   }
 }

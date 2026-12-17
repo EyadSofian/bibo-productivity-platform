@@ -54,6 +54,9 @@ import type {
   Organization,
   OrganizationItemInput,
   OsStateReport,
+  DayTaskSession,
+  DisplayContext,
+  BackgroundContext,
   OdooDepartment,
   OdooDepartmentDetail,
   WorkTask,
@@ -352,6 +355,23 @@ export function reportStates(employeeId: string, from: number, to: number) {
   return request<OsStateReport>(`/v1/reports/employees/${employeeId}/states`, {
     query: { from, to },
   });
+}
+
+export function reportDayTasks(employeeId: string, businessId: string, from: number, to: number) {
+  if (isDemo()) return Promise.resolve({ sessions: [] as DayTaskSession[] });
+  return request<{ sessions: DayTaskSession[] }>(`/v1/reports/employees/${employeeId}/day-tasks`, {
+    query: { business_id: businessId, from, to },
+  });
+}
+
+export function reportIdleContext(employeeId: string, from: number, to: number) {
+  if (isDemo()) return Promise.resolve({ displays: [] as DisplayContext[], background: [] as BackgroundContext[] });
+  const path = `/v1/reports/employees/${employeeId}`;
+  const query = { from, to };
+  return Promise.all([
+    request<{ samples: DisplayContext[] }>(`${path}/displays`, { query }),
+    request<{ samples: BackgroundContext[] }>(`${path}/background`, { query }),
+  ]).then(([displays, background]) => ({ displays: displays.samples, background: background.samples }));
 }
 
 export function reportScreenshots(

@@ -46,8 +46,12 @@ LangGraph, OpenAI, MCP Python SDK 2.x. Ticket 154.
   for anyone with a recent report.
 - **MCP** at `/mcp` (Streamable HTTP, stateless, JSON): `bibo_find_employee`,
   `bibo_employee_now`, `bibo_employee_day`, `bibo_employee_profile`,
-  `bibo_employee_period`, `bibo_team_day` (prefixed so Qodo's MCP gateway can scope
+  `bibo_employee_period`, `bibo_team_day`, `bibo_employee_recap_evidence` (prefixed so Qodo's MCP gateway can scope
   them as the `bibo` dashboard).
+  The recap evidence tool takes `employee` and an optional `date` in
+  `AI_TIMEZONE`. It returns measured activity, no-input intervals, redacted
+  page evidence, and logged task sessions. Screen lookup references contain
+  the device and event time. The dashboard resolves access to the recording.
 - **HTTP** at `/api/v1` (`rest.py`): the same answers as plain JSON, same bearer key,
   same audit (tool `rest:<name>`). `employee` = user_id or URL-encoded name;
   404 no match, 409 several matches, 400 bad date.

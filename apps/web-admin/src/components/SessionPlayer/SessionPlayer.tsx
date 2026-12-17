@@ -23,10 +23,12 @@ export function SessionPlayer({
   recordings,
   seek,
   samples,
+  autoPlay = true,
 }: {
   recordings: RecordingAsset[];
   seek: SeekRequest | null;
   samples: ActivitySample[];
+  autoPlay?: boolean;
 }) {
   const { t } = useTranslation("app");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -46,7 +48,7 @@ export function SessionPlayer({
     const video = videoRef.current;
     if (currentRef.current?.id === recording.id && video && video.readyState > 0) {
       video.currentTime = Math.max(0, at - recordingSpan(recording).start);
-      void video.play().catch(() => {});
+      if (autoPlay) void video.play().catch(() => {});
       pendingAt.current = null;
       return;
     }
@@ -112,19 +114,24 @@ export function SessionPlayer({
   return (
     <div className="player">
       <div className="player-frame">
-        {url && current ? (
+        {url && current && !failed ? (
           <video
             key={current.id}
             ref={videoRef}
             src={url}
             controls
-            autoPlay
+            autoPlay={autoPlay}
             playsInline
             muted
             aria-label={t("video.label")}
             onLoadedMetadata={(e) => {
               const at = pendingAt.current ?? recordingSpan(current).start;
-              e.currentTarget.currentTime = Math.max(0, at - recordingSpan(current).start);
+              const offset = Math.max(0, at - recordingSpan(current).start);
+              if (!autoPlay && Number.isFinite(e.currentTarget.duration) && offset >= e.currentTarget.duration) {
+                setFailed(true);
+                return;
+              }
+              e.currentTarget.currentTime = offset;
               e.currentTarget.playbackRate = speed;
               pendingAt.current = null;
             }}

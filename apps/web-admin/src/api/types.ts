@@ -435,9 +435,36 @@ export type MonitoringProfileInput = Omit<MonitoringProfile, "id" | "created_at"
 
 /** One device-state interval, clipped to the requested window. */
 export interface OsStateInterval {
+  device_id?: string;
   state: "active" | "idle" | "suspended";
   ts: number;
   duration_s: number;
+}
+
+export interface DayTaskSession {
+  id: string;
+  task_id: string;
+  title: string;
+  device_id?: string;
+  start: number;
+  end: number;
+  end_reason?: "paused" | "completed" | "cancelled" | "switched";
+}
+
+export interface DisplayContext {
+  device_id: string;
+  ts: number;
+  duration_s: number;
+  display_index: number;
+  app_name: string;
+  window_title: string | null;
+}
+
+export interface BackgroundContext {
+  device_id: string;
+  ts: number;
+  duration_s: number;
+  process: string;
 }
 
 /**

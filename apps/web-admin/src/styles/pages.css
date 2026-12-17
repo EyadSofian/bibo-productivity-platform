@@ -1108,3 +1108,45 @@ html[lang="ar"] .overview-hero-title {
 .timelapse-explain svg { width: 18px; height: 18px; flex: none; color: var(--brand); margin-top: 2px; }
 .timelapse-explain strong { display: block; margin-bottom: 4px; }
 .timelapse-explain p { margin: 0 0 4px; font-size: var(--fs-sm); line-height: 1.7; }
+
+/* Employee-day recap and idle evidence */
+.day-feature, .day-recap-result { display: grid; gap: 16px; }
+.day-feature-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding-block: 6px 12px;
+}
+.day-feature-head h3 { margin: 0 0 5px; font-size: 1.1rem; }
+.day-feature-head p { max-width: 58ch; margin: 0; }
+.day-feature-total { font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1.2; }
+.day-recap-result { justify-items: start; }
+.day-recap-result video { display: block; width: min(100%, 900px); border-radius: 12px; background: #101a35; }
+.idle-periods { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.idle-period { border: 1px solid var(--line); border-radius: 10px; }
+.idle-period-toggle {
+  display: grid;
+  grid-template-columns: 20px 1fr auto 16px;
+  align-items: center;
+  justify-items: start;
+  gap: 12px;
+  padding: 12px 16px;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.idle-period-toggle:hover, .idle-period-toggle[aria-expanded="true"] { background: var(--fill-1); }
+.idle-period-toggle svg { width: 16px; height: 16px; }
+.idle-period-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.idle-evidence { display: grid; gap: 12px; padding: 14px 16px; }
+.idle-evidence dl { display: grid; grid-template-columns: minmax(110px, 200px) 1fr; gap: 6px 14px; margin: 0; }
+.idle-evidence dt { font-weight: 600; }
+.idle-evidence dd { margin: 0; overflow-wrap: anywhere; }
+.idle-preview { max-width: 900px; }
+.idle-preview p { margin: 0 0 8px; }

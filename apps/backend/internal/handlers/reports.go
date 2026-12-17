@@ -11,6 +11,7 @@ import (
 	"ctracking/backend/internal/store"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // ReportsHandler serves the owner read path (roster, per-employee data, images).
@@ -276,6 +277,29 @@ func (h *ReportsHandler) Background(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"samples": samples})
+}
+
+// DayTasks returns logged task sessions overlapping the selected employee-day.
+func (h *ReportsHandler) DayTasks(c *gin.Context) {
+	from, to, ok := boundedWindow(c, maxRosterWindow)
+	if !ok {
+		return
+	}
+	ownerID, empID, _, _, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	businessID := c.Query("business_id")
+	if _, err := uuid.Parse(businessID); err != nil {
+		badRequest(c, "business_id must be a uuid")
+		return
+	}
+	items, err := h.store.DayTaskSessions(c.Request.Context(), empID, ownerID, businessID, from, to)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"sessions": items})
 }
 
 func (h *ReportsHandler) scope(c *gin.Context) (ownerID, empID string, from, to int64, ok bool) {
