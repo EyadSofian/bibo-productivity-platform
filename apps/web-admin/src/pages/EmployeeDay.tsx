@@ -23,6 +23,7 @@ import { pageShotIndex } from "../lib/aiReport";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
 import { firstRecordedMoment, safeHref, uniqueVisits, workingWindow } from "../lib/dayModel";
+import { idlePeriods } from "../lib/idlePeriods";
 import { activityLog, hasMouseData, inputByHour, inputTotals, windowTitles, type InputMetric } from "../lib/employeeDay";
 import {
   fmtBytes,
@@ -60,12 +61,13 @@ type Tab = "apps" | "sites" | "input" | "log" | "screenshots" | "video" | "recap
 type DayData = {
   activity: ActivityResponse;
   visits: BrowserVisit[];
+  rawVisits: BrowserVisit[];
   buckets: KeystrokeBucket[];
   states: OsStateReport | null;
   recordings: RecordingAsset[];
 };
 
-const EMPTY_DAY: DayData = { activity: { samples: [], breakdown: [] }, visits: [], buckets: [], states: null, recordings: [] };
+const EMPTY_DAY: DayData = { activity: { samples: [], breakdown: [] }, visits: [], rawVisits: [], buckets: [], states: null, recordings: [] };
 
 export default function EmployeeDay() {
   const { id = "" } = useParams();
@@ -126,6 +128,7 @@ function EmployeeDayContent({ id, day, params, setParams }: {
       return {
         activity,
         visits: uniqueVisits(browser.visits),
+        rawVisits: browser.visits,
         buckets: keys.buckets,
         states,
         recordings: recordings.recordings,
@@ -150,6 +153,7 @@ function EmployeeDayContent({ id, day, params, setParams }: {
   const mouseReported = hasMouseData(d.buckets);
   const appSeconds = d.activity.breakdown.reduce((s, b) => s + b.duration_s, 0);
   const totals = d.states?.totals;
+  const verifiedIdle = useMemo(() => idlePeriods(d.states?.intervals ?? [], range).seconds, [d.states, range]);
   const worked = totals && totals.active_s > 0 ? totals.active_s : appSeconds;
   const first = d.states?.first_activity ?? d.activity.samples[0]?.ts ?? null;
   const lastSample = d.activity.samples[d.activity.samples.length - 1];
@@ -173,6 +177,7 @@ function EmployeeDayContent({ id, day, params, setParams }: {
   // The AI card's evidence opens a tab below; bring it into view.
   const showTab = (v: Tab) => {
     selectTab(v);
+    detail.current?.focus({ preventScroll: true });
     detail.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
@@ -255,6 +260,8 @@ function EmployeeDayContent({ id, day, params, setParams }: {
         <Kpi
           icon="clock"
           label={t("employee.worked")}
+          onClick={() => showTab("apps")}
+          controls="employee-day-detail"
           value={fmtDuration(worked)}
           foot={first && last ? t("employee.span", { from: fmtClock(first), to: fmtClock(last) }) : t("employee.noActivity")}
           loading={loading}
@@ -262,7 +269,9 @@ function EmployeeDayContent({ id, day, params, setParams }: {
         <Kpi
           icon="coffee"
           label={t("employee.idle")}
-          value={fmtDuration(totals?.idle_s ?? 0)}
+          onClick={() => showTab("idle")}
+          controls="employee-day-detail"
+          value={d.states?.intervals.length ? fmtDuration(verifiedIdle) : "—"}
           foot={totals ? t("employee.away", { time: fmtDuration(totals.suspended_s) }) : undefined}
           accent
           loading={loading}
@@ -270,6 +279,8 @@ function EmployeeDayContent({ id, day, params, setParams }: {
         <Kpi
           icon="keyboard"
           label={t("employee.keystrokes")}
+          onClick={() => showTab("input")}
+          controls="employee-day-detail"
           value={fmtCompact(input.keys)}
           foot={t("employee.activeMinutes", { count: input.activeMinutes })}
           loading={loading}
@@ -277,6 +288,8 @@ function EmployeeDayContent({ id, day, params, setParams }: {
         <Kpi
           icon="click"
           label={t("employee.clicks")}
+          onClick={() => showTab("input")}
+          controls="employee-day-detail"
           value={mouseReported ? fmtCompact(input.clicks) : "—"}
           foot={mouseReported ? t("employee.mouseFoot", { distance: fmtDistance(input.mousePx), scrolls: fmtNumber(input.scrolls) }) : t("employee.mouseNotReported")}
           loading={loading}
@@ -304,7 +317,7 @@ function EmployeeDayContent({ id, day, params, setParams }: {
       </Card>
 
       {/* ---------- detail ---------- */}
-      <section className="glass card employee-detail" ref={detail}>
+      <section className="glass card employee-detail" id="employee-day-detail" tabIndex={-1} ref={detail}>
         <Tabs<Tab>
           value={tab}
           onChange={selectTab}
@@ -323,13 +336,13 @@ function EmployeeDayContent({ id, day, params, setParams }: {
         {data.data ? (
           <div hidden={tab !== "recap"}>
             <DayRecapPanel key={selectedId} active={tab === "recap"} employeeId={id} businessId={selectedId} name={name} day={range}
-              activity={d.activity} visits={d.visits} states={d.states} recordings={d.recordings} />
+              activity={d.activity} visits={d.rawVisits} states={d.states} recordings={d.recordings} />
           </div>
         ) : null}
         {loading ? (
           <LoadingRows rows={6} />
         ) : tab === "recap" ? null : tab === "idle" ? (
-          <IdlePeriodsPanel employeeId={id} businessId={selectedId} day={range} states={d.states} recordings={d.recordings} />
+          <IdlePeriodsPanel employeeId={id} businessId={selectedId} day={range} states={d.states} recordings={d.recordings} visits={d.rawVisits} />
         ) : tab === "apps" ? (
           <AppsPanel data={d} onWatch={(ts) => { setSeek({ ts, n: Date.now() }); selectTab("video"); }} />
         ) : tab === "sites" ? (

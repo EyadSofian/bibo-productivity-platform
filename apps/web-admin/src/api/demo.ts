@@ -361,6 +361,7 @@ export function demoBrowser(employeeId: string): { visits: BrowserVisit[] } {
   const browsers = ["Chrome", "Arc"];
   // one visit per distinct domain
   const visits: BrowserVisit[] = SITES.map(([host, title]) => ({
+    device_id: "demo",
     ts: dayStart() + (8 + Math.floor(r() * 9)) * HOUR + Math.floor(r() * HOUR),
     url: `https://${host}`,
     domain: host,
@@ -371,6 +372,7 @@ export function demoBrowser(employeeId: string): { visits: BrowserVisit[] } {
   DEMO_PAGE_VISITS.forEach((page, i) => {
     const [h, m] = page.at.split(":").map(Number);
     visits.push({
+      device_id: "demo",
       ts: dayStart() + h * HOUR + m * 60,
       url: page.url,
       domain: new URL(page.url).hostname,
@@ -395,6 +397,7 @@ export function demoScreenshots(employeeId: string): ScreenshotsResponse {
   // app carried alongside the meta so the gallery can badge each card
   const screenshots: (ScreenshotMeta & { app: string })[] = Array.from({ length: n }, (_, i) => ({
     client_uuid: `demo-${employeeId}-${i}`,
+    device_id: "demo",
     ts: start + i * (10 * 60 + 7),
     byte_size: 120000 + Math.round(r() * 400000),
     width: 2560,

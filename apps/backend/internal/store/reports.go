@@ -238,6 +238,7 @@ func (s *Store) KeystrokesReport(ctx context.Context, employeeID, ownerID string
 
 // BrowserVisit is one page visit in a report.
 type BrowserVisit struct {
+	DeviceID  string  `json:"device_id"`
 	Ts        int64   `json:"ts"`
 	URL       string  `json:"url"`
 	Domain    *string `json:"domain"`
@@ -258,12 +259,12 @@ const pageShotSlackS = 120
 // trigger 'page', the exact same URL, taken within pageShotSlackS of the visit.
 func (s *Store) BrowserReport(ctx context.Context, employeeID, ownerID string, from, to int64) ([]BrowserVisit, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT v.ts, v.url, v.domain, v.page_title, v.browser, v.duration_s, shot.client_uuid::text
+		`SELECT v.device_id, v.ts, v.url, v.domain, v.page_title, v.browser, v.duration_s, shot.client_uuid::text
 		   FROM browser_visits v
 		   LEFT JOIN LATERAL (
 		     SELECT sc.client_uuid FROM screenshots sc
 		      WHERE sc.user_id = v.user_id AND sc.business_id = v.business_id
-		        AND sc.trigger = 'page' AND sc.page_url = v.url
+		        AND sc.device_id = v.device_id AND sc.trigger = 'page' AND sc.page_url = v.url
 		        AND sc.ts BETWEEN v.ts - $5 AND v.ts + v.duration_s + $5
 		      ORDER BY abs(sc.ts - v.ts), sc.ts, sc.id
 		      LIMIT 1
@@ -280,7 +281,7 @@ func (s *Store) BrowserReport(ctx context.Context, employeeID, ownerID string, f
 	out := []BrowserVisit{}
 	for rows.Next() {
 		var v BrowserVisit
-		if err := rows.Scan(&v.Ts, &v.URL, &v.Domain, &v.PageTitle, &v.Browser, &v.DurationS, &v.ShotID); err != nil {
+		if err := rows.Scan(&v.DeviceID, &v.Ts, &v.URL, &v.Domain, &v.PageTitle, &v.Browser, &v.DurationS, &v.ShotID); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -306,12 +307,13 @@ type ScreenshotMeta struct {
 }
 
 // ScreenshotsReport returns paginated screenshot metadata, most recent first.
-func (s *Store) ScreenshotsReport(ctx context.Context, employeeID, ownerID string, from, to int64, limit, offset int) ([]ScreenshotMeta, error) {
+func (s *Store) ScreenshotsReport(ctx context.Context, employeeID, ownerID, deviceID string, from, to int64, limit, offset int) ([]ScreenshotMeta, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT client_uuid, device_id, ts, extract(epoch FROM received_at)::bigint,
 		        byte_size, width, height, display_id, trigger, page_url, page_title FROM screenshots
 		  WHERE user_id = $1 AND `+ownedFilter+` AND ts >= $3 AND ts < $4
-		  ORDER BY ts DESC LIMIT $5 OFFSET $6`, employeeID, ownerID, from, to, limit, offset)
+		    AND (NULLIF($7, '') IS NULL OR device_id = NULLIF($7, '')::uuid)
+		  ORDER BY ts DESC, id DESC LIMIT $5 OFFSET $6`, employeeID, ownerID, from, to, limit, offset, deviceID)
 	if err != nil {
 		return nil, err
 	}

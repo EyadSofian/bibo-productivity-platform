@@ -10,6 +10,8 @@ vi.mock("../api/endpoints", () => ({
   reportBrowser: vi.fn(),
   reportKeystrokes: vi.fn(),
   reportStates: vi.fn(),
+  reportIdleContext: vi.fn(),
+  reportDayTasks: vi.fn(),
   reportAiSummary: vi.fn(),
   reportTimelapses: vi.fn(),
   rebuildTimelapse: vi.fn(),
@@ -77,6 +79,8 @@ beforeEach(() => {
     intervals: [{ state: "active", ts: T, duration_s: 5400 }, { state: "idle", ts: T + 5400, duration_s: 600 }],
   });
   vi.mocked(media.listEmployeeRecordings).mockResolvedValue({ recordings: [] });
+  vi.mocked(api.reportIdleContext).mockResolvedValue({ displays: [], background: [] });
+  vi.mocked(api.reportDayTasks).mockResolvedValue({ sessions: [] });
   vi.mocked(api.reportAiSummary).mockResolvedValue({ summaries: [] });
   vi.mocked(client.fetchImageObjectUrl).mockResolvedValue("blob:page-shot");
   vi.mocked(client.fetchTimelapseObjectUrl).mockResolvedValue("blob:video");
@@ -95,6 +99,40 @@ describe("EmployeeDay", () => {
     expect(screen.getAllByText("10m").length).toBeGreaterThan(0);
     expect(screen.getByText("1.5K")).toBeTruthy(); // keystrokes
     expect(screen.getByText("400")).toBeTruthy(); // clicks
+  });
+
+  it("opens idle evidence from the headline tile and shows only matching screenshots and links", async () => {
+    const start = T + 5400;
+    const end = start + 600;
+    const state = await api.reportStates("e1", T, end);
+    vi.mocked(api.reportStates).mockResolvedValue({
+      ...state, intervals: state.intervals.map((row) => ({ ...row, device_id: "d1" })),
+    });
+    const visit = { url: "https://example.com/evidence", page_title: "Evidence page", domain: "example.com", browser: "chrome", duration_s: 40 };
+    vi.mocked(api.reportBrowser).mockResolvedValue({ visits: [
+      { ...visit, device_id: "d1", ts: start + 4 },
+      { ...visit, device_id: "d2", ts: start + 5, page_title: "Another device" },
+      { ...visit, device_id: "d1", ts: end, page_title: "After the interval" },
+      { ...visit, url: "javascript:alert(1)", device_id: "d1", ts: start + 6, page_title: "Unsafe link" },
+    ] });
+    const shot = { ts: start + 15, byte_size: 1000, width: 800, height: 600, display_id: 0 };
+    vi.mocked(api.reportScreenshots).mockResolvedValue({ limit: 7, offset: 0, screenshots: [
+      { ...shot, client_uuid: "matching-shot", device_id: "d1" },
+      { ...shot, client_uuid: "another-device-shot", device_id: "d2" },
+      { ...shot, client_uuid: "after-interval-shot", device_id: "d1", ts: end },
+    ] });
+
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /^Idle.*10m/ }));
+    expect(screen.getByRole("tab", { name: "Idle periods" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("link", { name: "Evidence page" }).getAttribute("href")).toBe(visit.url);
+    expect(screen.queryByText(/Another device|After the interval|Unsafe link/)).toBeNull();
+    const capture = await screen.findByRole("button", { name: /Screenshot at/ });
+    expect(api.reportScreenshots).toHaveBeenCalledWith("e1", start, end, 7, 0, "d1");
+    expect(client.fetchImageObjectUrl).not.toHaveBeenCalledWith("another-device-shot");
+    expect(client.fetchImageObjectUrl).not.toHaveBeenCalledWith("after-interval-shot");
+    fireEvent.click(capture);
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("lists every app used, and opens an app to show its windows", async () => {

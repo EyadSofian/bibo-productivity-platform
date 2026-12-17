@@ -192,7 +192,14 @@ func (h *ReportsHandler) Screenshots(c *gin.Context) {
 	}
 	limit := clampInt(c.Query("limit"), 50, 1, 200)
 	offset := clampInt(c.Query("offset"), 0, 0, 1<<31)
-	shots, err := h.store.ScreenshotsReport(c.Request.Context(), empID, ownerID, from, to, limit, offset)
+	deviceID := c.Query("device_id")
+	if deviceID != "" {
+		if _, err := uuid.Parse(deviceID); err != nil {
+			badRequest(c, "device_id must be a uuid")
+			return
+		}
+	}
+	shots, err := h.store.ScreenshotsReport(c.Request.Context(), empID, ownerID, deviceID, from, to, limit, offset)
 	if err != nil {
 		serverError(c, err)
 		return

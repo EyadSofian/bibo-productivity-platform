@@ -218,7 +218,7 @@ func TestScreenshotReportIdentifiesFreshDeviceFrame(t *testing.T) {
 	}
 
 	shots, err := f.store.ScreenshotsReport(
-		f.ctx, f.userID, f.userID, 1_699_999_999, 1_700_000_001, 10, 0,
+		f.ctx, f.userID, f.userID, "", 1_699_999_999, 1_700_000_001, 10, 0,
 	)
 	if err != nil {
 		t.Fatalf("screenshot report: %v", err)
