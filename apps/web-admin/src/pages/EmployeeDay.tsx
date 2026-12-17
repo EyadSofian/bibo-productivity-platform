@@ -17,6 +17,8 @@ import { SessionPlayer, type SeekRequest } from "../components/SessionPlayer/Ses
 import { ScreenshotsPanel, ShotImage } from "../components/ScreenshotsPanel";
 import { TimelapsePlayer, type VideoAt } from "../components/TimelapsePlayer";
 import { AiSummaryCard } from "../components/AiSummaryCard";
+import { DayRecapPanel } from "../components/DayRecapPanel";
+import { IdlePeriodsPanel } from "../components/IdlePeriodsPanel";
 import { pageShotIndex } from "../lib/aiReport";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
@@ -53,7 +55,7 @@ import {
 
 const DeviceLiveVideo = lazy(() => import("../components/LivePlayer/DeviceLiveVideo"));
 
-type Tab = "apps" | "sites" | "input" | "log" | "screenshots" | "video";
+type Tab = "apps" | "sites" | "input" | "log" | "screenshots" | "video" | "recap" | "idle";
 
 type DayData = {
   activity: ActivityResponse;
@@ -67,13 +69,22 @@ const EMPTY_DAY: DayData = { activity: { samples: [], breakdown: [] }, visits: [
 
 export default function EmployeeDay() {
   const { id = "" } = useParams();
-  const { t } = useTranslation("app");
-  const { selectedId } = useBusinesses();
   const [params, setParams] = useSearchParams();
   const day = parseIsoDate(params.get("day"));
+  return <EmployeeDayContent key={`${id}:${isoDate(day)}`} id={id} day={day} params={params} setParams={setParams} />;
+}
+
+function EmployeeDayContent({ id, day, params, setParams }: {
+  id: string;
+  day: Date;
+  params: URLSearchParams;
+  setParams: ReturnType<typeof useSearchParams>[1];
+}) {
+  const { t } = useTranslation("app");
+  const { selectedId } = useBusinesses();
   const range = useMemo(() => dayRange(day), [day.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const isToday = isSameDay(day, new Date());
-  const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "apps");
+  const tab = (params.get("tab") as Tab) || "apps";
   const [seek, setSeek] = useState<SeekRequest | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
   // A clock time the AI card asked the day video to show.
@@ -87,7 +98,6 @@ export default function EmployeeDay() {
     setParams(next, { replace: true });
   };
   const selectTab = (v: Tab) => {
-    setTab(v);
     const next = new URLSearchParams(params);
     next.set("tab", v);
     setParams(next, { replace: true });
@@ -306,10 +316,20 @@ export default function EmployeeDay() {
             { value: "log", label: t("employee.tabLog"), icon: "activity" },
             { value: "screenshots", label: t("employee.tabScreenshots"), icon: "monitor" },
             { value: "video", label: t("employee.tabVideo"), icon: "live" },
+            { value: "recap", label: t("dayRecap.title"), icon: "play" },
+            { value: "idle", label: t("idleReview.tab"), icon: "coffee" },
           ]}
         />
+        {data.data ? (
+          <div hidden={tab !== "recap"}>
+            <DayRecapPanel key={selectedId} active={tab === "recap"} employeeId={id} businessId={selectedId} name={name} day={range}
+              activity={d.activity} visits={d.visits} states={d.states} recordings={d.recordings} />
+          </div>
+        ) : null}
         {loading ? (
           <LoadingRows rows={6} />
+        ) : tab === "recap" ? null : tab === "idle" ? (
+          <IdlePeriodsPanel employeeId={id} businessId={selectedId} day={range} states={d.states} recordings={d.recordings} />
         ) : tab === "apps" ? (
           <AppsPanel data={d} onWatch={(ts) => { setSeek({ ts, n: Date.now() }); selectTab("video"); }} />
         ) : tab === "sites" ? (

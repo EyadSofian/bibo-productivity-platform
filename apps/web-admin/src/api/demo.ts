@@ -473,7 +473,7 @@ export function demoStates(): OsStateReport {
   const intervals: OsStateInterval[] = [];
   let ts = from;
   for (const [state, duration_s] of plan) {
-    intervals.push({ state, ts, duration_s });
+    intervals.push({ device_id: "demo", state, ts, duration_s });
     ts += duration_s;
   }
   const sum = (state: OsStateInterval["state"]) =>

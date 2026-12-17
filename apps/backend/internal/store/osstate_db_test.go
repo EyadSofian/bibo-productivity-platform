@@ -59,7 +59,10 @@ func TestOsStateReportSplitsAnHourIntoActiveAndIdle(t *testing.T) {
 		t.Errorf("covered = %d, want 3600", got.Totals.CoveredS)
 	}
 	if len(got.Intervals) != 3 {
-		t.Errorf("intervals = %d, want 3", len(got.Intervals))
+		t.Fatalf("intervals = %d, want 3", len(got.Intervals))
+	}
+	if got.Intervals[1].DeviceID != f.deviceID {
+		t.Errorf("idle device = %q, want %q", got.Intervals[1].DeviceID, f.deviceID)
 	}
 }
 

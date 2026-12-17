@@ -10,6 +10,7 @@ import (
 // days' reports.
 type OsStateInterval struct {
 	State     string `json:"state"`
+	DeviceID  string `json:"device_id"`
 	Ts        int64  `json:"ts"`
 	DurationS int64  `json:"duration_s"`
 }
@@ -67,7 +68,7 @@ func (s *Store) OsStateReportFor(
 	}
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT state, GREATEST(ts, $3) AS start_ts, `+clippedDuration+` AS duration_s
+		`SELECT state, device_id::text, GREATEST(ts, $3) AS start_ts, `+clippedDuration+` AS duration_s
 		   FROM os_states
 		  WHERE user_id = $1 AND `+ownedFilter+` AND `+overlapsWindow+`
 		  ORDER BY start_ts`,
@@ -79,7 +80,7 @@ func (s *Store) OsStateReportFor(
 
 	for rows.Next() {
 		var iv OsStateInterval
-		if err := rows.Scan(&iv.State, &iv.Ts, &iv.DurationS); err != nil {
+		if err := rows.Scan(&iv.State, &iv.DeviceID, &iv.Ts, &iv.DurationS); err != nil {
 			return report, err
 		}
 		// A zero-width clip means the interval only touched the boundary.

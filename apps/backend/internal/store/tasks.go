@@ -123,6 +123,47 @@ func (s *Store) ListTasksForOwner(ctx context.Context, ownerID, businessID strin
 	return out, rows.Err()
 }
 
+// DayTaskSession describes only the part of a task session inside the requested day.
+type DayTaskSession struct {
+	ID        string `json:"id"`
+	TaskID    string `json:"task_id"`
+	Title     string `json:"title"`
+	DeviceID  string `json:"device_id,omitempty"`
+	Start     int64  `json:"start"`
+	End       int64  `json:"end"`
+	EndReason string `json:"end_reason,omitempty"`
+}
+
+func (s *Store) DayTaskSessions(ctx context.Context, employeeID, ownerID, businessID string, from, to int64) ([]DayTaskSession, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT w.id, w.task_id, t.title, COALESCE(w.device_id::text, ''),
+		       floor(EXTRACT(EPOCH FROM GREATEST(w.started_at, to_timestamp($4))))::bigint,
+		       floor(EXTRACT(EPOCH FROM LEAST(COALESCE(w.ended_at, now()), to_timestamp($5))))::bigint,
+		       CASE WHEN w.ended_at <= to_timestamp($5) THEN COALESCE(w.end_reason, '') ELSE '' END
+		  FROM task_work_sessions w
+		  JOIN tasks t ON t.id=w.task_id AND t.business_id=w.business_id
+		  JOIN businesses b ON b.id=w.business_id AND b.owner_user_id=$2
+		 WHERE w.employee_user_id=$1 AND w.business_id=$3
+		   AND w.started_at < LEAST(now(), to_timestamp($5))
+		   AND COALESCE(w.ended_at, now()) > GREATEST(w.started_at, to_timestamp($4))
+		 ORDER BY w.started_at, w.id`, employeeID, ownerID, businessID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DayTaskSession{}
+	for rows.Next() {
+		var item DayTaskSession
+		if err := rows.Scan(&item.ID, &item.TaskID, &item.Title, &item.DeviceID, &item.Start, &item.End, &item.EndReason); err != nil {
+			return nil, err
+		}
+		if item.End > item.Start {
+			out = append(out, item)
+		}
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListTasksForEmployee(ctx context.Context, employeeID string) ([]Task, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+taskColumns+` FROM tasks t `+taskJoins+`
 		JOIN memberships m ON m.business_id=t.business_id AND m.user_id=$1 AND m.role='employee'

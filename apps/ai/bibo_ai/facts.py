@@ -471,7 +471,7 @@ async def fetch_displays(db: Database, args: tuple) -> list[dict]:
     has no grant on it (an older backend, or grants.sql not run)."""
     try:
         return await db.fetch(
-            "SELECT ts, duration_s, display_index, is_primary, app_name, window_title FROM display_samples "
+            "SELECT ts, duration_s, display_index, is_primary, app_name, window_title, device_id::text FROM display_samples "
             "WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s AND duration_s>0 ORDER BY ts, display_index",
             *args,
         )
@@ -489,7 +489,7 @@ async def fetch_background(db: Database, args: tuple) -> list[dict]:
     AI role has no grant on it (an older backend, or grants.sql not run)."""
     try:
         return await db.fetch(
-            "SELECT ts, duration_s, kind, process, cpu_pct FROM background_samples "
+            "SELECT ts, duration_s, kind, process, cpu_pct, device_id::text FROM background_samples "
             "WHERE business_id=%s AND user_id=%s AND ts>=%s AND ts<%s AND duration_s>0 ORDER BY ts",
             *args,
         )
@@ -596,7 +596,9 @@ def idle_stretches(
     return out
 
 
-async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz: ZoneInfo) -> dict:
+async def day_facts(
+    db: Database, business_id: str, user_id: str, day: date, tz: ZoneInfo, *, include_device_context: bool = False,
+) -> dict:
     start, end = day_window(day, tz)
     args = (business_id, user_id, start, end)
 
@@ -722,6 +724,7 @@ async def day_facts(db: Database, business_id: str, user_id: str, day: date, tz:
         "longest_idle_s": longest_idle_s(states),
         "idle_stretches": idle_stretches(states, samples, visits, tz, displays, background),
         "screens": screens_summary(displays, tz),
+        **({"device_context": {"displays": displays, "background": background}} if include_device_context else {}),
         "data_received_at": received["at"].isoformat() if received and received["at"] else None,
     }
 

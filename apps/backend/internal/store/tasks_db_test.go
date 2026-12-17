@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestMedianSeconds(t *testing.T) {
@@ -122,5 +123,38 @@ func TestTaskTenantAndAssigneeIsolation(t *testing.T) {
 	foreign, err := s.ListTasksForOwner(ctx, ownerB.ID, bizA.ID)
 	if err != nil || len(foreign) != 0 {
 		t.Fatalf("foreign owner tasks=%#v err=%v", foreign, err)
+	}
+}
+
+func TestDayTaskSessionsClipMidnightAndScopeBusiness(t *testing.T) {
+	s, ctx := newStore(t)
+	owner := mustUser(t, ctx, s, "day-owner@example.com", "")
+	employee := mustUser(t, ctx, s, "day-employee@example.com", "")
+	other := mustUser(t, ctx, s, "day-other@example.com", "")
+	biz, err := s.CreateBusiness(ctx, owner.ID, "Day Company", "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO memberships (user_id,business_id,role) VALUES ($1,$2,'employee')`, employee.ID, biz.ID); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask(ctx, owner.ID, NewTask{BusinessID: biz.ID, AssigneeUserID: employee.ID, Title: "Midnight review", Priority: "normal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Now().Unix() - 86400
+	to := from + 3600
+	if _, err := s.pool.Exec(ctx, `INSERT INTO task_work_sessions
+		(task_id,business_id,employee_user_id,started_at,ended_at,end_reason)
+		VALUES ($1,$2,$3,to_timestamp($4),to_timestamp($5),'completed')`, task.ID, biz.ID, employee.ID, from-120, to+120); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.DayTaskSessions(ctx, employee.ID, owner.ID, biz.ID, from, to)
+	if err != nil || len(got) != 1 || got[0].Start != from || got[0].End != to || got[0].EndReason != "" {
+		t.Fatalf("day sessions = %#v, %v", got, err)
+	}
+	got, err = s.DayTaskSessions(ctx, employee.ID, other.ID, biz.ID, from, to)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("foreign owner sessions = %#v, %v", got, err)
 	}
 }

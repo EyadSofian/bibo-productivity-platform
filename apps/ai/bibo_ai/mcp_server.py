@@ -20,6 +20,7 @@ from starlette.responses import JSONResponse
 
 from . import shared
 from .db import Database
+from .recap import employee_recap_evidence
 from .service import Service
 from .shared import MAX_PERIOD_DAYS, UserError
 
@@ -137,6 +138,15 @@ def build(service: Service) -> MCPServer:
     @audited
     async def bibo_employee_day(employee: str, ctx: Context, key: dict, user_message: str = "", date: str | None = None, language: str | None = None) -> dict:
         return await shared.employee_day(service, key["business_id"], employee, date, language)
+
+    @mcp.tool(description=(
+        "Measured evidence for a daily recap video script: active and no-input totals, timestamped idle "
+        "periods and classification reason, app and site usage, redacted page paths and logged task "
+        "sessions. Screen evidence is a dashboard lookup reference. date: YYYY-MM-DD, empty for today."
+    ))
+    @audited
+    async def bibo_employee_recap_evidence(employee: str, ctx: Context, key: dict, user_message: str = "", date: str | None = None) -> dict:
+        return await employee_recap_evidence(service, key["business_id"], employee, date)
 
     @mcp.tool(
         description=(
