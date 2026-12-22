@@ -17,5 +17,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "link-args=-ObjC"]
 
+# The Intel build targets a macOS older than the system Swift runtime, so its
+# Swift libraries are linked as @rpath/libswift*.dylib. Without this path dyld
+# finds none of them and the publisher exits before main().
 [target.x86_64-apple-darwin]
-rustflags = ["-C", "link-args=-ObjC"]
+rustflags = ["-C", "link-args=-ObjC -Wl,-rpath,/usr/lib/swift"]

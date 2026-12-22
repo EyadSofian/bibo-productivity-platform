@@ -1,6 +1,6 @@
 # 173 — Employees see a summary of their own day
 
-**Status:** Built, not released. Needs the backend deployed first, then a new desktop version.
+**Status:** Backend deployed 2026-12-22. Windows installer 1.6.17 published for manual download (not in the auto-update manifest); Mac ships with 1.6.18.
 
 The desktop app's first page is now **My day** (it replaces Dashboard):
 

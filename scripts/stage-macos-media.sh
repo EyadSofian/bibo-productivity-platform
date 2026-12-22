@@ -55,4 +55,13 @@ esac
 
 # A publisher that cannot start is worse than none: fail the build here.
 "$staged" --version
+# --version above only runs this Mac's architecture, so check how the others
+# find the Swift libraries.
+for arch in $(lipo -archs "$staged"); do
+  if otool -arch "$arch" -L "$staged" | grep '@rpath/libswift' >/dev/null &&
+    ! otool -arch "$arch" -l "$staged" | grep 'path /usr/lib/swift ' >/dev/null; then
+    echo "error: the $arch publisher cannot find the Swift libraries" >&2
+    exit 1
+  fi
+done
 echo "staged $staged ($(lipo -archs "$staged"))"
