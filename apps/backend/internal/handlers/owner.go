@@ -16,6 +16,7 @@ import (
 // OwnerHandler serves business + employee management for owners.
 type OwnerHandler struct {
 	store *store.Store
+	tok   *auth.Manager
 	// legacyStillCapture is published to agents through GET /v1/policy so a
 	// managed device stops capturing stills on its next policy fetch. See
 	// config.LegacyStillCaptureEnabled.
@@ -23,8 +24,8 @@ type OwnerHandler struct {
 }
 
 // NewOwnerHandler wires the owner handler.
-func NewOwnerHandler(s *store.Store, legacyStillCapture bool) *OwnerHandler {
-	return &OwnerHandler{store: s, legacyStillCapture: legacyStillCapture}
+func NewOwnerHandler(s *store.Store, tok *auth.Manager, legacyStillCapture bool) *OwnerHandler {
+	return &OwnerHandler{store: s, tok: tok, legacyStillCapture: legacyStillCapture}
 }
 
 type createBusinessReq struct {

@@ -1,6 +1,6 @@
 # 171 — A lost refresh response no longer signs a working device out
 
-**Status:** Built, not deployed. The backend part needs no agent update; the desktop part ships with the next desktop release.
+**Status:** Backend deployed 2026-12-22, no agent update needed; the desktop part ships with the next desktop release.
 
 ## Symptom
 An employee's app was open and looked normal, but the dashboard showed them offline for hours (2026-12-22).

@@ -197,6 +197,14 @@ export function createEmployee(input: {
   });
 }
 
+/** Replaces the employee's password and ends their sessions. The new password is
+ *  returned once and cannot be read again. */
+export function resetEmployeePassword(businessId: string, employeeId: string) {
+  return request<{ password: string }>(`/v1/businesses/${businessId}/employees/${employeeId}/password-reset`, {
+    method: "POST",
+  });
+}
+
 export function listBusinessEmployees(businessId: string) {
   if (isDemo()) return Promise.resolve({ employees: demoEmployees() });
   return request<{ employees: Employee[] }>(`/v1/businesses/${businessId}/employees`);

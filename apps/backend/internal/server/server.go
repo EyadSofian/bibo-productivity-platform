@@ -69,7 +69,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	// the checker's cache window. Legacy tokens are unaffected.
 	tok.SetSessionChecker(st)
 	authH := handlers.NewAuthHandler(st, tok)
-	ownerH := handlers.NewOwnerHandler(st, cfg.LegacyStillCaptureEnabled)
+	ownerH := handlers.NewOwnerHandler(st, tok, cfg.LegacyStillCaptureEnabled)
 	syncH := handlers.NewSyncHandler(st)
 	shotH := handlers.NewScreenshotHandler(st, files, cfg.LegacyStillCaptureEnabled)
 	reportsH := handlers.NewReportsHandler(st, files)
@@ -159,6 +159,8 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.PATCH("/businesses/:id/settings", ownerH.UpdateSettings)
 	authed.POST("/businesses/:id/screenshots/cleanup", retentionH.Cleanup)
 	authed.POST("/employees", ownerH.CreateEmployee)
+	// Its own limiter: each reset hashes a password.
+	authed.POST("/businesses/:id/employees/:employee_id/password-reset", middleware.LoginRateLimit(), ownerH.ResetEmployeePassword)
 
 	// Device fleet inventory & per-machine monitoring control (F40).
 	authed.GET("/businesses/:id/devices", deviceH.List)

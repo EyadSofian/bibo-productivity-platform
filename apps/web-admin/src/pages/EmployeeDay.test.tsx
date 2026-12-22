@@ -16,6 +16,7 @@ vi.mock("../api/endpoints", () => ({
   reportTimelapses: vi.fn(),
   rebuildTimelapse: vi.fn(),
   reportScreenshots: vi.fn(),
+  resetEmployeePassword: vi.fn(),
 }));
 vi.mock("../api/media", () => ({ listEmployeeRecordings: vi.fn(), mintPlaybackToken: vi.fn() }));
 vi.mock("../api/client", async (importOriginal) => ({
@@ -26,6 +27,7 @@ vi.mock("../api/client", async (importOriginal) => ({
 
 import * as api from "../api/endpoints";
 import * as client from "../api/client";
+import { ApiError } from "../api/types";
 import * as media from "../api/media";
 import { fmtClock } from "../lib/format";
 import EmployeeDay from "./EmployeeDay";
@@ -229,6 +231,29 @@ describe("EmployeeDay cockpit", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /^Tasks & Evidence/ }));
     fireEvent.click(screen.getByRole("button", { name: "Activity log: Conversations" }));
     expect(screen.getByRole("tab", { name: "Activity & Input" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("resets the password only after confirming, and shows it once", async () => {
+    vi.mocked(api.resetEmployeePassword).mockResolvedValue({ password: "abcd-efgh-2345" });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Reset password" }));
+    expect(api.resetEmployeePassword).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Create new password" }));
+    expect(await screen.findByText("abcd-efgh-2345")).toBeTruthy();
+    expect(api.resetEmployeePassword).toHaveBeenCalledWith("biz-1", "e1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText("abcd-efgh-2345")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    expect(screen.queryByText("abcd-efgh-2345")).toBeNull();
+  });
+
+  it("explains why a company-directory password cannot be reset here", async () => {
+    vi.mocked(api.resetEmployeePassword).mockRejectedValue(new ApiError(409, "raw", { code: "DIRECTORY_ACCOUNT" }));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Reset password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create new password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("company directory");
   });
 });
 

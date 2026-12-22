@@ -364,22 +364,24 @@ func (s *Store) LocalLoginPolicy(ctx context.Context, userID string, businessID 
 
 // LegacyRefreshAllowed decides whether a pre-session refresh token may be
 // upgraded. Directory users never held one; anyone with only inactive
-// memberships is refused.
+// memberships is refused, and so is anyone whose password was reset since.
 func (s *Store) LegacyRefreshAllowed(ctx context.Context, userID string) error {
 	var source string
 	var total, active int
+	var reset bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.auth_source,
 		       (SELECT count(*) FROM memberships m WHERE m.user_id = u.id),
-		       (SELECT count(*) FROM memberships m WHERE m.user_id = u.id AND m.status = 'active')
-		  FROM users u WHERE u.id = $1`, userID).Scan(&source, &total, &active)
+		       (SELECT count(*) FROM memberships m WHERE m.user_id = u.id AND m.status = 'active'),
+		       u.password_reset_at IS NOT NULL
+		  FROM users u WHERE u.id = $1`, userID).Scan(&source, &total, &active, &reset)
 	if errors.Is(err, pgx.ErrNoRows) || invalidUUID(err) {
 		return ErrSessionInvalid
 	}
 	if err != nil {
 		return err
 	}
-	if source != "local" {
+	if source != "local" || reset {
 		return ErrSessionInvalid
 	}
 	if total > 0 && active == 0 {

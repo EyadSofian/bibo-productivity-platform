@@ -20,6 +20,7 @@ import { TimelapsePlayer, type VideoAt } from "../components/TimelapsePlayer";
 import { AiSummaryCard } from "../components/AiSummaryCard";
 import { DayRecapPanel } from "../components/DayRecapPanel";
 import { IdlePeriodsPanel } from "../components/IdlePeriodsPanel";
+import { ResetPasswordDialog } from "../components/ResetPasswordDialog";
 import { pageShotIndex } from "../lib/aiReport";
 import { deriveCommunicationSessions } from "../lib/communicationEvidence";
 import { dayRange, elapsedEnd, isoDate, isSameDay, localDayWindow, parseIsoDate } from "../lib/day";
@@ -129,6 +130,7 @@ function EmployeeDayContent({
   const [mediaSub, setMediaSub] = useState<MediaSubMode>(initial.mediaSub);
   const [seek, setSeek] = useState<SeekRequest | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [videoAt, setVideoAt] = useState<VideoAt | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
 
@@ -264,6 +266,16 @@ function EmployeeDayContent({
 
             <div className="flex flex-wrap items-center gap-2.5">
               <DayNav value={day} onChange={setDay} />
+              {person?.role === "employee" && selectedId ? (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-bold text-white transition-colors"
+                  onClick={() => setResetOpen(true)}
+                >
+                  <Icon name="key" size={15} />
+                  {t("resetPassword.open")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-[#1E40AF] hover:bg-blue-50 disabled:opacity-45 disabled:cursor-not-allowed font-extrabold text-xs sm:text-sm shadow-md transition-all"
@@ -750,6 +762,14 @@ function EmployeeDayContent({
           </div>
         </div>
       </div>
+
+      {resetOpen && person && selectedId ? (
+        <ResetPasswordDialog
+          businessId={selectedId}
+          employee={{ id, name, login: person.email || person.username || "" }}
+          onClose={() => setResetOpen(false)}
+        />
+      ) : null}
 
       <Dialog open={liveOpen} onClose={() => setLiveOpen(false)} title={t("employee.liveTitle", { name })} wide>
         {liveOpen && deviceId ? (

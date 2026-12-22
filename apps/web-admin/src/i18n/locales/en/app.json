@@ -63,6 +63,17 @@
     "actions": "Actions",
     "you": "You"
   },
+  "resetPassword": {
+    "open": "Reset password",
+    "title": "Reset password",
+    "body": "{{name}} gets a new password and is signed out everywhere. Their device stops sending activity until they sign in with it.",
+    "confirm": "Create new password",
+    "doneTitle": "New password ready",
+    "doneBody": "Send these sign-in details to {{name}}. The password is shown only once.",
+    "directory": "This account uses its company directory password. Ask IT to change it.",
+    "shared": "This account also belongs to another company, so its password cannot be reset from here.",
+    "inactive": "This account is not active. Activate it first."
+  },
   "employee": {
     "unknown": "Employee",
     "back": "All employees",

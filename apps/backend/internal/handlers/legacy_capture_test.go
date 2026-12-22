@@ -201,7 +201,7 @@ func TestRequestLiveCaptureValidatesDeviceIDBeforeKillSwitch(t *testing.T) {
 // exactly where a standalone device reads it.
 func TestPolicyPublishesStillCaptureFlag(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		h := NewOwnerHandler(nil, enabled)
+		h := NewOwnerHandler(nil, nil, enabled)
 		if got := h.stillCaptureEnabled(); got != enabled {
 			t.Errorf("stillCaptureEnabled() = %v, want %v", got, enabled)
 		}
