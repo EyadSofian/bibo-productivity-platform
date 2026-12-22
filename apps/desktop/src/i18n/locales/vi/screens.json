@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "Thời gian hoạt động hôm nay",
     "topApp": "Ứng dụng hàng đầu",
-    "keypresses": "Số lần gõ phím",
-    "screenshots": "Ảnh chụp màn hình",
     "timelineTitle": "Dòng thời gian hôm nay",
     "timelineSub": "Ứng dụng hoạt động trong ngày",
     "live": "Trực tiếp · cập nhật mỗi 3 giây",
@@ -16,11 +14,22 @@
     "loadFailed": "Tải thất bại: {{error}}",
     "greeting": "Đây là ngày của bạn",
     "vsYesterday": "so với hôm qua",
-    "today": "hôm nay"
+    "today": "hôm nay",
+    "idleTime": "Thời gian nhàn rỗi hôm nay",
+    "shareOfDay": "{{pct}}% thời gian hôm nay",
+    "workTitle": "Bạn đã làm gì",
+    "workEmpty": "Chưa có gì. Mục này cập nhật vài giờ một lần khi bạn làm việc.",
+    "workFailed": "Hiện chưa tải được. Ứng dụng sẽ thử lại.",
+    "doneTitle": "Hoàn thành hôm nay",
+    "doneEmpty": "Hôm nay chưa hoàn thành công việc nào.",
+    "doneLeft": "Còn {{count}} việc",
+    "tasksDone": "Việc đã xong",
+    "opened": "Đã mở",
+    "updatedAt": "Cập nhật lúc {{time}}"
   },
   "activity": {
     "title": "Hoạt động bàn phím",
-    "empty": "Chưa có lần gõ phím nào được ghi lại hôm nay. (Cần Giám sát đầu vào — hãy cấp quyền ở tab Quyền, rồi gõ phím.)",
+    "empty": "Chưa có lần gõ phím nào được ghi lại hôm nay.",
     "keysTooltip": "{{count}} phím",
     "totalToday": "Tổng {{formattedCount}} hôm nay · 🔒 Chỉ đếm số lần — phím thực tế không bao giờ được ghi lại.",
     "chartTitle": "Hoạt động gõ phím",
@@ -31,5 +40,33 @@
     "slotDetail": "{{time}} · {{formattedCount}} lần gõ phím",
     "privacy": "🔒 Chỉ đếm số lần — phím thực tế không bao giờ được ghi lại."
   },
-  "tasks": { "loading": "Đang tải công việc…", "eyebrow": "Phiên làm việc hiện tại", "noActiveTitle": "Chọn công việc đang thực hiện", "noActiveHelp": "Bắt đầu công việc sẽ mở phiên đo lường và liên kết hoạt động cùng video.", "activeHelp": "Hoạt động và video được liên kết với công việc này cho đến khi tạm dừng hoặc hoàn tất.", "tracked": "đã ghi cho công việc", "empty": "Chưa có công việc nào được giao.", "actual": "Đã ghi", "estimate": "Ước tính", "due": "Hạn", "start": "Bắt đầu", "resume": "Tiếp tục", "pause": "Tạm dừng", "complete": "Hoàn tất", "done": "Đã hoàn tất", "priority": { "low": "Thấp", "normal": "Bình thường", "high": "Cao", "urgent": "Khẩn cấp" }, "status": { "assigned": "Đã giao", "in_progress": "Đang làm", "paused": "Tạm dừng", "completed": "Đã hoàn tất" } }
+  "tasks": {
+    "loading": "Đang tải công việc…",
+    "eyebrow": "Phiên làm việc hiện tại",
+    "noActiveTitle": "Chọn công việc đang thực hiện",
+    "noActiveHelp": "Bắt đầu công việc sẽ mở phiên đo lường và liên kết hoạt động cùng video.",
+    "activeHelp": "Hoạt động và video được liên kết với công việc này cho đến khi tạm dừng hoặc hoàn tất.",
+    "tracked": "đã ghi cho công việc",
+    "empty": "Chưa có công việc nào được giao.",
+    "actual": "Đã ghi",
+    "estimate": "Ước tính",
+    "due": "Hạn",
+    "start": "Bắt đầu",
+    "resume": "Tiếp tục",
+    "pause": "Tạm dừng",
+    "complete": "Hoàn tất",
+    "done": "Đã hoàn tất",
+    "priority": {
+      "low": "Thấp",
+      "normal": "Bình thường",
+      "high": "Cao",
+      "urgent": "Khẩn cấp"
+    },
+    "status": {
+      "assigned": "Đã giao",
+      "in_progress": "Đang làm",
+      "paused": "Tạm dừng",
+      "completed": "Đã hoàn tất"
+    }
+  }
 }

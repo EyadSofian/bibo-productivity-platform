@@ -244,3 +244,4 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 170. Employee-day recap and idle evidence — **Implemented** (manual video, per-device recording previews, business-scoped MCP evidence)
 171. Lost refresh response no longer signs a working device out; the desktop asks for sign-in when the server ends a session — **Backend deployed 2026-12-22; desktop part waits for the next release**
 172. Owner can reset an employee's password from the employee page (shown once, ends all sessions, audited) — **Deployed 2026-12-22**
+173. Employees see their own day in the desktop app (active, idle, what they worked on, finished tasks); Settings, Permissions and Browser tabs removed — **Built, not released**

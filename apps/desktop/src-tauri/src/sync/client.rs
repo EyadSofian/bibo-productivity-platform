@@ -165,6 +165,31 @@ pub struct EmployeeTask {
     pub active_session_id: String,
 }
 
+/// One piece of work recognised in the person's own day.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkItem {
+    pub title: String,
+    pub detail: String,
+    pub minutes: i64,
+    pub first: String,
+    pub last: String,
+    /// The files, pages and conversations it was seen in.
+    pub evidence: Vec<WorkSource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkSource {
+    pub source: String,
+    pub title: String,
+    pub minutes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyWork {
+    pub items: Vec<WorkItem>,
+    pub built_at: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct TasksResp {
     tasks: Vec<EmployeeTask>,
@@ -650,6 +675,34 @@ impl BackendClient {
             return Ok(parsed.tasks);
         }
         Err("tasks_mine: unreachable retry exhaustion".into())
+    }
+
+    /// `GET /v1/me/work`: only ever about the signed-in person.
+    pub async fn my_work(&self, from_ts: i64, to_ts: i64, lang: &str) -> Result<MyWork, String> {
+        let mut token = self.access_token()?;
+        for attempt in 0..2 {
+            let resp = self
+                .http
+                .get(self.url("/v1/me/work"))
+                .query(&[
+                    ("from", from_ts.to_string()),
+                    ("to", to_ts.to_string()),
+                    ("lang", lang.to_string()),
+                ])
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(net_err)?;
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                token = self.refresh(&token).await?;
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(status_err(resp).await);
+            }
+            return resp.json().await.map_err(|e| e.to_string());
+        }
+        Err("my_work: unreachable retry exhaustion".into())
     }
 
     pub async fn task_action(

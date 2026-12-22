@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "Waktu aktif hari ini",
     "topApp": "Aplikasi teratas",
-    "keypresses": "Jumlah ketikan",
-    "screenshots": "Tangkapan layar",
     "timelineTitle": "Linimasa hari ini",
     "timelineSub": "Aplikasi aktif sepanjang hari",
     "live": "Langsung · diperbarui tiap 3 dtk",
@@ -16,11 +14,22 @@
     "loadFailed": "Gagal memuat: {{error}}",
     "greeting": "Inilah harimu",
     "vsYesterday": "vs kemarin",
-    "today": "hari ini"
+    "today": "hari ini",
+    "idleTime": "Waktu menganggur hari ini",
+    "shareOfDay": "{{pct}}% dari waktu Anda hari ini",
+    "workTitle": "Yang Anda kerjakan",
+    "workEmpty": "Belum ada isi. Bagian ini diperbarui setiap beberapa jam saat Anda bekerja.",
+    "workFailed": "Belum bisa dimuat. Aplikasi akan mencoba lagi.",
+    "doneTitle": "Selesai hari ini",
+    "doneEmpty": "Belum ada tugas yang selesai hari ini.",
+    "doneLeft": "{{count}} belum selesai",
+    "tasksDone": "Tugas selesai",
+    "opened": "Yang dibuka",
+    "updatedAt": "Diperbarui {{time}}"
   },
   "activity": {
     "title": "Aktivitas keyboard",
-    "empty": "Belum ada ketikan yang tercatat hari ini. (Memerlukan Pemantauan Masukan — berikan izin di tab Izin, lalu mulai mengetik.)",
+    "empty": "Belum ada ketikan yang tercatat hari ini.",
     "keysTooltip": "{{count}} tombol",
     "totalToday": "Total {{formattedCount}} hari ini · 🔒 Hanya menghitung jumlah — tombol sebenarnya tidak pernah direkam.",
     "chartTitle": "Aktivitas ketikan",
@@ -31,5 +40,33 @@
     "slotDetail": "{{time}} · {{formattedCount}} ketikan",
     "privacy": "🔒 Hanya menghitung jumlah — tombol sebenarnya tidak pernah direkam."
   },
-  "tasks": { "loading": "Memuat tugas…", "eyebrow": "Sesi kerja saat ini", "noActiveTitle": "Pilih tugas yang sedang dikerjakan", "noActiveHelp": "Memulai tugas membuka sesi terukur dan menghubungkan aktivitas serta video.", "activeHelp": "Aktivitas dan video tertaut ke tugas ini sampai dijeda atau diselesaikan.", "tracked": "tercatat pada tugas", "empty": "Belum ada tugas yang diberikan.", "actual": "Tercatat", "estimate": "Estimasi", "due": "Tenggat", "start": "Mulai tugas", "resume": "Lanjutkan", "pause": "Jeda", "complete": "Selesaikan", "done": "Selesai", "priority": { "low": "Rendah", "normal": "Normal", "high": "Tinggi", "urgent": "Mendesak" }, "status": { "assigned": "Ditugaskan", "in_progress": "Dikerjakan", "paused": "Dijeda", "completed": "Selesai" } }
+  "tasks": {
+    "loading": "Memuat tugas…",
+    "eyebrow": "Sesi kerja saat ini",
+    "noActiveTitle": "Pilih tugas yang sedang dikerjakan",
+    "noActiveHelp": "Memulai tugas membuka sesi terukur dan menghubungkan aktivitas serta video.",
+    "activeHelp": "Aktivitas dan video tertaut ke tugas ini sampai dijeda atau diselesaikan.",
+    "tracked": "tercatat pada tugas",
+    "empty": "Belum ada tugas yang diberikan.",
+    "actual": "Tercatat",
+    "estimate": "Estimasi",
+    "due": "Tenggat",
+    "start": "Mulai tugas",
+    "resume": "Lanjutkan",
+    "pause": "Jeda",
+    "complete": "Selesaikan",
+    "done": "Selesai",
+    "priority": {
+      "low": "Rendah",
+      "normal": "Normal",
+      "high": "Tinggi",
+      "urgent": "Mendesak"
+    },
+    "status": {
+      "assigned": "Ditugaskan",
+      "in_progress": "Dikerjakan",
+      "paused": "Dijeda",
+      "completed": "Selesai"
+    }
+  }
 }

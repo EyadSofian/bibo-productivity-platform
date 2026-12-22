@@ -11,10 +11,9 @@ import { dragWindow } from "./components/dragWindow";
 import { Dashboard } from "./screens/Dashboard";
 import { Permissions } from "./screens/Permissions";
 import { Screenshots } from "./screens/Screenshots";
-import { Browser } from "./screens/Browser";
 import { Activity } from "./screens/Activity";
 import { Tasks } from "./screens/Tasks";
-import { Settings, type AppSettings, type CaptureManaged } from "./screens/Settings";
+import type { AppSettings, CaptureManaged } from "./settings";
 import { Login, type ManagedConfig, type Session } from "./screens/Login";
 import { Welcome } from "./screens/Welcome";
 import { Onboarding } from "./screens/Onboarding";
@@ -27,18 +26,15 @@ type Screen =
   | "Activity"
   | "Tasks"
   | "Screenshots"
-  | "Browser"
-  | "Permissions"
-  | "Settings";
+  | "Permissions";
 
+// Permissions has no tab: the app opens it by itself while a required permission
+// is missing, and leaves it once everything is granted.
 const NAV: Screen[] = [
   "Dashboard",
   "Tasks",
   "Activity",
   "Screenshots",
-  "Browser",
-  "Permissions",
-  "Settings",
 ];
 
 /* ---- sidebar icons (stroke = currentColor, so they follow the nav item color) ---- */
@@ -67,20 +63,6 @@ const CameraNavIcon = () => (
     <path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4z" /><circle cx="12" cy="13" r="3.2" />
   </svg>
 );
-const GlobeNavIcon = () => (
-  <svg {...svgProps} aria-hidden>
-    <circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a13 13 0 0 1 0 18 13 13 0 0 1 0-18" />
-  </svg>
-);
-const ShieldNavIcon = () => (
-  <svg {...svgProps} aria-hidden><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
-);
-const GearIcon = () => (
-  <svg {...svgProps} aria-hidden>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-  </svg>
-);
 const HardDriveIcon = () => (
   <svg {...svgProps} aria-hidden>
     <path d="M10 16h.01" />
@@ -92,14 +74,11 @@ const HardDriveIcon = () => (
 const UserIcon = () => (
   <svg {...svgProps} aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
 );
-const NAV_ICON: Record<Screen, () => ReactElement> = {
+const NAV_ICON: Partial<Record<Screen, () => ReactElement>> = {
   Dashboard: GridIcon,
   Tasks: TasksIcon,
   Activity: ActivityIcon,
   Screenshots: CameraNavIcon,
-  Browser: GlobeNavIcon,
-  Permissions: ShieldNavIcon,
-  Settings: GearIcon,
 };
 
 /* pause glyph shown inside the header tracking pill when paused ("❚❚ Paused") */
@@ -236,6 +215,11 @@ function App() {
       .catch(() => {});
   }, [pastAuthGate, settings]);
 
+  const closePermissions = useCallback(() => {
+    setPermNotice(false);
+    setScreen((current) => (current === "Permissions" ? "Dashboard" : current));
+  }, []);
+
   // While the notice is up, keep re-checking (same cadence as the Permissions
   // screen) and auto-dismiss it once every required permission is granted.
   useEffect(() => {
@@ -243,12 +227,12 @@ function App() {
     const check = () =>
       invoke<{ required: boolean; state: string }[]>("permissions_status")
         .then((caps) => {
-          if (!caps.some((c) => c.required && c.state !== "granted")) setPermNotice(false);
+          if (!caps.some((c) => c.required && c.state !== "granted")) closePermissions();
         })
         .catch(() => {});
     const id = setInterval(check, 1500);
     return () => clearInterval(id);
-  }, [permNotice]);
+  }, [permNotice, closePermissions]);
 
   // Re-apply the org capture policy and reload settings. Run on login AND whenever
   // the window regains focus, so admin changes show up next time it's reopened
@@ -425,7 +409,7 @@ function App() {
         </div>
         <nav className="nav">
           {NAV.map((n) => {
-            const Ic = NAV_ICON[n];
+            const Ic = NAV_ICON[n]!;
             return (
               <div
                 key={n}
@@ -445,6 +429,15 @@ function App() {
           >
             <span className="dot" /> {t(`status.${status}`)}
           </div>
+          {/* Consent given on this computer must stay easy to withdraw. */}
+          {settings.remote_assist_preapproved && (
+            <div className="account-box">
+              <span>{t("remoteAssist.unattendedOn")}</span>
+              <button className="account-link" onClick={() => updateSettings({ remote_assist_preapproved: false })}>
+                {t("remoteAssist.turnOff")}
+              </button>
+            </div>
+          )}
           {session ? (
             <div className="account-box">
               <div className="account-row">
@@ -521,28 +514,19 @@ function App() {
               <button
                 className="perm-notice__close"
                 aria-label={t("permissions:startupNotice.dismiss")}
-                onClick={() => setPermNotice(false)}
+                onClick={closePermissions}
               >
                 ×
               </button>
             </div>
           )}
-          {screen === "Dashboard" && <Dashboard />}
+          {screen === "Dashboard" && <Dashboard signedIn={session != null} />}
           {screen === "Tasks" && <Tasks />}
           {screen === "Activity" && <Activity />}
           {screen === "Screenshots" && (
             <Screenshots stillCaptureEnabled={settings?.still_capture_enabled ?? false} />
           )}
-          {screen === "Browser" && <Browser />}
           {screen === "Permissions" && <Permissions />}
-          {screen === "Settings" && (
-            <Settings
-              settings={settings}
-              captureManaged={captureManaged}
-              onChange={updateSettings}
-              onOpenPermissions={() => setScreen("Permissions")}
-            />
-          )}
         </main>
       </div>
       </div>

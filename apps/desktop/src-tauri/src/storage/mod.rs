@@ -805,6 +805,20 @@ impl Db {
         Ok(())
     }
 
+    /// Seconds spent `(active, idle)` inside `[from_ts, to_ts)`. Intervals that
+    /// straddle an edge count only for the part inside, as on the dashboard.
+    pub fn os_state_totals(&self, from_ts: i64, to_ts: i64) -> Result<(i64, i64)> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN d END), 0),
+                    COALESCE(SUM(CASE WHEN state = 'idle' THEN d END), 0)
+             FROM (SELECT state, MIN(ts + duration_s, ?2) - MAX(ts, ?1) AS d
+                   FROM os_state WHERE ts < ?2 AND ts + duration_s > ?1)",
+            params![from_ts, to_ts],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     pub fn pending_os_states(&self, limit: i64) -> Result<Vec<PendingOsState>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -1612,5 +1626,25 @@ mod tests {
             .unwrap();
         }
         assert_eq!(db.activity_between(50, 500).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn os_state_totals_clip_to_the_window_and_ignore_sleep() {
+        let db = Db::open_in_memory().unwrap();
+        let row = |ts, state: &str, duration_s| OsStateRow {
+            ts,
+            state: state.into(),
+            duration_s,
+        };
+        assert_eq!(db.os_state_totals(1000, 2000).unwrap(), (0, 0));
+        db.insert_os_states(&[
+            row(900, "active", 200),     // 100 s inside
+            row(1100, "idle", 300),      // all inside
+            row(1400, "suspended", 100), // neither active nor idle
+            row(1900, "active", 500),    // 100 s inside
+            row(2000, "idle", 50),       // starts at the end: outside
+        ])
+        .unwrap();
+        assert_eq!(db.os_state_totals(1000, 2000).unwrap(), (200, 300));
     }
 }

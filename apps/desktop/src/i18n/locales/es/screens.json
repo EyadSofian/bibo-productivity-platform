@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "Tiempo activo hoy",
     "topApp": "Aplicación principal",
-    "keypresses": "Pulsaciones de teclas",
-    "screenshots": "Capturas de pantalla",
     "timelineTitle": "Cronología de hoy",
     "timelineSub": "Aplicaciones activas durante el día",
     "live": "En vivo · se actualiza cada 3 s",
@@ -16,11 +14,22 @@
     "loadFailed": "Error al cargar: {{error}}",
     "greeting": "Aquí está tu día",
     "vsYesterday": "vs ayer",
-    "today": "hoy"
+    "today": "hoy",
+    "idleTime": "Tiempo inactivo hoy",
+    "shareOfDay": "{{pct}} % de tu tiempo de hoy",
+    "workTitle": "En qué trabajaste",
+    "workEmpty": "Todavía no hay nada. Se actualiza cada pocas horas mientras trabajas.",
+    "workFailed": "No se pudo cargar ahora. Se volverá a intentar.",
+    "doneTitle": "Terminado hoy",
+    "doneEmpty": "Aún no has terminado tareas hoy.",
+    "doneLeft": "{{count}} pendientes",
+    "tasksDone": "Tareas terminadas",
+    "opened": "Abierto para esto",
+    "updatedAt": "Actualizado a las {{time}}"
   },
   "activity": {
     "title": "Actividad del teclado",
-    "empty": "Aún no se han registrado pulsaciones hoy. (Requiere Monitoreo de entrada — concédalo en la pestaña Permisos y luego escriba.)",
+    "empty": "Aún no se han registrado pulsaciones hoy.",
     "keysTooltip": "{{count}} teclas",
     "totalToday": "{{formattedCount}} en total hoy · 🔒 Solo cuenta — las teclas reales nunca se registran.",
     "chartTitle": "Actividad de tecleo",
@@ -31,5 +40,33 @@
     "slotDetail": "{{time}} · {{formattedCount}} pulsaciones",
     "privacy": "🔒 Solo cuenta — las teclas reales nunca se registran."
   },
-  "tasks": { "loading": "Cargando tareas…", "eyebrow": "Sesión de trabajo actual", "noActiveTitle": "Elige en qué estás trabajando", "noActiveHelp": "Iniciar una tarea abre una sesión medida y vincula la actividad y el vídeo.", "activeHelp": "La actividad y el vídeo están vinculados a esta tarea hasta pausarla o completarla.", "tracked": "registrado en esta tarea", "empty": "Todavía no tienes tareas asignadas.", "actual": "Registrado", "estimate": "Estimación", "due": "Vence", "start": "Iniciar tarea", "resume": "Reanudar", "pause": "Pausar", "complete": "Completar", "done": "Completada", "priority": { "low": "Baja", "normal": "Normal", "high": "Alta", "urgent": "Urgente" }, "status": { "assigned": "Asignada", "in_progress": "En curso", "paused": "Pausada", "completed": "Completada" } }
+  "tasks": {
+    "loading": "Cargando tareas…",
+    "eyebrow": "Sesión de trabajo actual",
+    "noActiveTitle": "Elige en qué estás trabajando",
+    "noActiveHelp": "Iniciar una tarea abre una sesión medida y vincula la actividad y el vídeo.",
+    "activeHelp": "La actividad y el vídeo están vinculados a esta tarea hasta pausarla o completarla.",
+    "tracked": "registrado en esta tarea",
+    "empty": "Todavía no tienes tareas asignadas.",
+    "actual": "Registrado",
+    "estimate": "Estimación",
+    "due": "Vence",
+    "start": "Iniciar tarea",
+    "resume": "Reanudar",
+    "pause": "Pausar",
+    "complete": "Completar",
+    "done": "Completada",
+    "priority": {
+      "low": "Baja",
+      "normal": "Normal",
+      "high": "Alta",
+      "urgent": "Urgente"
+    },
+    "status": {
+      "assigned": "Asignada",
+      "in_progress": "En curso",
+      "paused": "Pausada",
+      "completed": "Completada"
+    }
+  }
 }

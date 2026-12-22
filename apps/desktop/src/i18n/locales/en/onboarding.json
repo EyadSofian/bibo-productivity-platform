@@ -41,9 +41,8 @@
       "title": "Domain-only URLs",
       "desc": "Store just the site (example.com), not the full address"
     },
-    "changeLater": "You can change these any time in Settings.",
     "title": "Configure capture",
-    "subtitle": "Set how Bebo Productivity records. Change these anytime in Settings."
+    "subtitle": "Set how Bebo Productivity records."
   },
   "step3": {
     "heading": "Grant permissions",

@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "Active time today",
     "topApp": "Top app",
-    "keypresses": "Keypresses",
-    "screenshots": "Screenshots",
     "timelineTitle": "Today's timeline",
     "timelineSub": "Active apps through the day",
     "live": "Live · updates every 3s",
@@ -16,11 +14,22 @@
     "loadFailed": "Failed to load: {{error}}",
     "greeting": "Here is your day",
     "vsYesterday": "vs yesterday",
-    "today": "today"
+    "today": "today",
+    "idleTime": "Idle time today",
+    "shareOfDay": "{{pct}}% of your time today",
+    "workTitle": "What you worked on",
+    "workEmpty": "Nothing here yet. It fills in every couple of hours as you work.",
+    "workFailed": "Could not load this right now. It will try again.",
+    "doneTitle": "Finished today",
+    "doneEmpty": "No tasks finished yet today.",
+    "doneLeft": "{{count}} still open",
+    "tasksDone": "Tasks finished",
+    "opened": "Opened for this",
+    "updatedAt": "Updated {{time}}"
   },
   "activity": {
     "title": "Keyboard activity",
-    "empty": "No keypresses recorded yet today. (Needs Input Monitoring — grant it on the Permissions tab, then type.)",
+    "empty": "No keypresses recorded yet today.",
     "keysTooltip": "{{count}} keys",
     "totalToday": "{{formattedCount}} total today · 🔒 Counts only — actual keys are never recorded.",
     "chartTitle": "Keystroke activity",
@@ -47,7 +56,17 @@
     "pause": "Pause",
     "complete": "Complete",
     "done": "Completed",
-    "priority": { "low": "Low", "normal": "Normal", "high": "High", "urgent": "Urgent" },
-    "status": { "assigned": "Assigned", "in_progress": "In progress", "paused": "Paused", "completed": "Completed" }
+    "priority": {
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "status": {
+      "assigned": "Assigned",
+      "in_progress": "In progress",
+      "paused": "Paused",
+      "completed": "Completed"
+    }
   }
 }

@@ -234,6 +234,7 @@ pub fn run() {
             commands::current_session,
             commands::expired_session,
             commands::tasks_mine,
+            commands::my_work,
             commands::task_action,
             commands::sync_status,
             commands::apply_org_policy,

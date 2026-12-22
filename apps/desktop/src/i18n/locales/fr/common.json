@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — Suivi de l’activité professionnelle",
-  "employeeStatus": {"description": "L’activité professionnelle est enregistrée selon la politique de l’entreprise. Les administrateurs peuvent consulter les détails. L’état reste visible dans la zone de notification.", "background": "Continuer en arrière-plan"},
+  "employeeStatus": {
+    "description": "L’activité professionnelle est enregistrée selon la politique de l’entreprise. Les administrateurs peuvent consulter les détails. L’état reste visible dans la zone de notification.",
+    "background": "Continuer en arrière-plan"
+  },
   "language": "Langue",
   "loading": "Chargement…",
-  "remoteAssist": { "title": "Assistance à distance active", "subtitle": "{{owner}} peut voir et contrôler cet écran", "stop": "Arrêter l’accès", "stopping": "Arrêt…" },
+  "remoteAssist": {
+    "title": "Assistance à distance active",
+    "subtitle": "{{owner}} peut voir et contrôler cet écran",
+    "stop": "Arrêter l’accès",
+    "stopping": "Arrêt…",
+    "unattendedOn": "Assistance sans surveillance activée",
+    "turnOff": "Désactiver"
+  },
   "nav": {
-    "Dashboard": "Tableau de bord",
+    "Dashboard": "Ma journée",
     "Tasks": "Tâches",
     "Activity": "Activité",
     "Screenshots": "Captures d'écran",
-    "Browser": "Navigateur",
-    "Permissions": "Autorisations",
-    "Settings": "Paramètres"
+    "Permissions": "Autorisations"
   },
   "status": {
     "tracking": "Suivi",

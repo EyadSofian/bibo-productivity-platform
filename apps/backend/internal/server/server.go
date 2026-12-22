@@ -148,6 +148,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	// later tasks.
 	authed := v1.Group("", tok.Required())
 	authed.GET("/me", authH.Me)
+	authed.GET("/me/work", reportsH.OwnWork)
 	authed.POST("/auth/logout", authH.Logout)
 
 	// Owner: business + employee management.

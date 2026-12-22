@@ -419,15 +419,20 @@ body:lang(ar) {
   gap: var(--sp-3);
 }
 
-/* stat-card grid: Active time & Keypresses (1st, 3rd) wider; Top app &
-   Screenshots (2nd, 4th) narrower. The cards' overflow:hidden + 2-line value
-   clamp keep everything contained even at the narrowest window (BRI-20). */
+/* stat-card grid: four cards signed in, three in personal mode. The cards'
+   overflow:hidden + 2-line value clamp keep everything contained even at the
+   narrowest window (BRI-20). */
 .bb-statgrid {
-  grid-template-columns: 1fr 0.8fr 1fr 0.72fr;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   /* don't stretch across the whole row on wide windows — cap the width so all four
-     cards stay compact (Top app & Screenshots narrowest), leaving space on the
-     right. Below this width the grid just fills, so it never overflows when narrow. */
+     cards stay compact, leaving space on the right. Below this width the grid just fills, so it never overflows when narrow. */
   max-width: 1040px;
+}
+/* four cards at the minimum window width leave no room for the sparkline */
+@media (max-width: 960px) {
+  .bb-statgrid .bibo-stat__chart {
+    display: none;
+  }
 }
 /* very narrow: drop to two columns so cards don't get unusably thin */
 @media (max-width: 620px) {
@@ -1116,6 +1121,84 @@ td {
   border-radius: 16px;
 }
 
+/* what the person worked on and finished today */
+.bb-daylist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.bb-daylist li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 13px;
+}
+.bb-daylist li + li {
+  border-top: 1px solid var(--border);
+}
+.bb-daylist__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bb-daylist--work {
+  max-height: none;
+}
+.bb-daylist__title p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.bb-opened {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.bb-daylist .bb-opened li {
+  gap: 8px;
+  padding: 3px 0;
+  border: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.bb-opened__src {
+  flex: none;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+}
+.bb-opened__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bb-row2.bb-myday {
+  grid-template-columns: 1fr;
+}
+.bb-daylist__time {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bb-daylist__empty {
+  margin: 0;
+  font-size: 12px;
+}
+/* taller than the window: start below the fixed title bar instead of centring */
+.welcome.employee-status {
+  justify-content: flex-start;
+  padding-top: 64px;
+}
+.employee-day {
+  width: 100%;
+  max-width: 1040px;
+}
+
 /* ---------- Activity screen (Keystroke activity) ---------- */
 /* match the rounded dashboard panels + their dark surface tone */
 .bb-act .card {
@@ -1293,6 +1376,11 @@ td {
   color: var(--text);
   overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bb-byapp__label {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .bb-byapp__dot {

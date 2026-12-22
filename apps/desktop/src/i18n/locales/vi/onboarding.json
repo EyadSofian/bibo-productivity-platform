@@ -41,9 +41,8 @@
       "title": "URL chỉ tên miền",
       "desc": "Chỉ lưu trang web (example.com), không lưu địa chỉ đầy đủ"
     },
-    "changeLater": "Bạn có thể thay đổi các tùy chọn này bất cứ lúc nào trong phần Cài đặt.",
     "title": "Cấu hình thu thập",
-    "subtitle": "Thiết lập cách Bebo Productivity ghi lại. Đổi bất cứ lúc nào trong Cài đặt."
+    "subtitle": "Thiết lập cách Bebo Productivity ghi lại."
   },
   "step3": {
     "heading": "Cấp quyền",

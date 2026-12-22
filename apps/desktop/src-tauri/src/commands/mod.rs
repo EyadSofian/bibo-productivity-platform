@@ -329,6 +329,8 @@ pub struct Seg {
 #[derive(Serialize)]
 pub struct DashboardData {
     pub total_active_s: i64,
+    /// From the device-state timeline, the source the owner's dashboard uses.
+    pub idle_s: i64,
     pub top_app: Option<String>,
     pub by_app: Vec<AppTotal>,
     pub timeline: Vec<Seg>,
@@ -365,6 +367,13 @@ pub fn dashboard_data(
     by_app.sort_by_key(|app| std::cmp::Reverse(app.total_s));
     let top_app = by_app.first().map(|a| a.app_name.clone());
 
+    // The timeline's active time once it has any; app time until then (it is
+    // written in chunks of up to five minutes).
+    let (active_s, idle_s) = db.os_state_totals(from_ts, to_ts).map_err(err)?;
+    if active_s > 0 {
+        total_active_s = active_s;
+    }
+
     let keypresses = db
         .keystrokes_between(from_ts, to_ts)
         .map_err(err)?
@@ -375,6 +384,7 @@ pub fn dashboard_data(
 
     Ok(DashboardData {
         total_active_s,
+        idle_s,
         top_app,
         by_app,
         timeline,
@@ -480,7 +490,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 // ---------- auth / session (task 51) ----------
 
 use crate::sync::auth::{AuthState, Session};
-use crate::sync::client::{BackendClient, EmployeeTask, PublicBusiness};
+use crate::sync::client::{BackendClient, EmployeeTask, MyWork, PublicBusiness};
 
 /// The backend base URL (compile-time default; env override for dev).
 fn backend_url() -> String {
@@ -744,6 +754,19 @@ pub fn expired_session(auth: State<Arc<AuthState>>) -> Option<String> {
 pub async fn tasks_mine(auth: State<'_, Arc<AuthState>>) -> Result<Vec<EmployeeTask>, String> {
     BackendClient::new(backend_url(), auth.inner().clone())
         .tasks_mine()
+        .await
+}
+
+/// What the signed-in person worked on, from the server's analysis of their day.
+#[tauri::command]
+pub async fn my_work(
+    from_ts: i64,
+    to_ts: i64,
+    lang: String,
+    auth: State<'_, Arc<AuthState>>,
+) -> Result<MyWork, String> {
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .my_work(from_ts, to_ts, &lang)
         .await
 }
 

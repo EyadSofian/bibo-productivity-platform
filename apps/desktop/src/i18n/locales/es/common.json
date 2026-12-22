@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — Registro de actividad laboral",
-  "employeeStatus": {"description": "La actividad laboral se registra según la política de la empresa. Los administradores pueden ver los detalles. El estado permanece visible en la bandeja del sistema.", "background": "Continuar en segundo plano"},
+  "employeeStatus": {
+    "description": "La actividad laboral se registra según la política de la empresa. Los administradores pueden ver los detalles. El estado permanece visible en la bandeja del sistema.",
+    "background": "Continuar en segundo plano"
+  },
   "language": "Idioma",
   "loading": "Cargando…",
-  "remoteAssist": { "title": "Asistencia remota activa", "subtitle": "{{owner}} puede ver y controlar esta pantalla", "stop": "Detener acceso", "stopping": "Deteniendo…" },
+  "remoteAssist": {
+    "title": "Asistencia remota activa",
+    "subtitle": "{{owner}} puede ver y controlar esta pantalla",
+    "stop": "Detener acceso",
+    "stopping": "Deteniendo…",
+    "unattendedOn": "Asistencia desatendida activada",
+    "turnOff": "Desactivar"
+  },
   "nav": {
-    "Dashboard": "Panel",
+    "Dashboard": "Mi día",
     "Tasks": "Tareas",
     "Activity": "Actividad",
     "Screenshots": "Capturas de pantalla",
-    "Browser": "Navegador",
-    "Permissions": "Permisos",
-    "Settings": "Ajustes"
+    "Permissions": "Permisos"
   },
   "status": {
     "tracking": "Seguimiento",

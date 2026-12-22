@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "今日活跃时间",
     "topApp": "常用应用",
-    "keypresses": "按键次数",
-    "screenshots": "截图",
     "timelineTitle": "今日时间线",
     "timelineSub": "全天活动应用",
     "live": "实时 · 每 3 秒更新",
@@ -16,11 +14,22 @@
     "loadFailed": "加载失败：{{error}}",
     "greeting": "这是你的一天",
     "vsYesterday": "对比昨天",
-    "today": "今天"
+    "today": "今天",
+    "idleTime": "今日空闲时间",
+    "shareOfDay": "占今日时间的 {{pct}}%",
+    "workTitle": "今天做了什么",
+    "workEmpty": "暂无内容。工作期间每隔几小时更新一次。",
+    "workFailed": "暂时无法加载，稍后会重试。",
+    "doneTitle": "今日完成",
+    "doneEmpty": "今天还没有完成的任务。",
+    "doneLeft": "还有 {{count}} 项未完成",
+    "tasksDone": "已完成任务",
+    "opened": "相关内容",
+    "updatedAt": "更新于 {{time}}"
   },
   "activity": {
     "title": "键盘活动",
-    "empty": "今天还没有记录到按键。（需要输入监控权限 — 请在“权限”选项卡中授予，然后开始输入。）",
+    "empty": "今天还没有记录到按键。",
     "keysTooltip": "{{count}} 次按键",
     "totalToday": "今日共 {{formattedCount}} 次 · 🔒 仅统计次数 — 绝不记录实际按键。",
     "chartTitle": "按键活动",
@@ -31,5 +40,33 @@
     "slotDetail": "{{time}} · {{formattedCount}} 次按键",
     "privacy": "🔒 仅统计次数 — 绝不记录实际按键。"
   },
-  "tasks": { "loading": "正在加载任务…", "eyebrow": "当前工作会话", "noActiveTitle": "选择正在处理的任务", "noActiveHelp": "开始任务会创建计时会话，并关联活动与视频。", "activeHelp": "在暂停或完成前，活动与视频将关联到此任务。", "tracked": "此任务已记录", "empty": "目前没有分配给你的任务。", "actual": "已记录", "estimate": "预计", "due": "截止", "start": "开始任务", "resume": "继续", "pause": "暂停", "complete": "完成", "done": "已完成", "priority": { "low": "低", "normal": "普通", "high": "高", "urgent": "紧急" }, "status": { "assigned": "已分配", "in_progress": "进行中", "paused": "已暂停", "completed": "已完成" } }
+  "tasks": {
+    "loading": "正在加载任务…",
+    "eyebrow": "当前工作会话",
+    "noActiveTitle": "选择正在处理的任务",
+    "noActiveHelp": "开始任务会创建计时会话，并关联活动与视频。",
+    "activeHelp": "在暂停或完成前，活动与视频将关联到此任务。",
+    "tracked": "此任务已记录",
+    "empty": "目前没有分配给你的任务。",
+    "actual": "已记录",
+    "estimate": "预计",
+    "due": "截止",
+    "start": "开始任务",
+    "resume": "继续",
+    "pause": "暂停",
+    "complete": "完成",
+    "done": "已完成",
+    "priority": {
+      "low": "低",
+      "normal": "普通",
+      "high": "高",
+      "urgent": "紧急"
+    },
+    "status": {
+      "assigned": "已分配",
+      "in_progress": "进行中",
+      "paused": "已暂停",
+      "completed": "已完成"
+    }
+  }
 }

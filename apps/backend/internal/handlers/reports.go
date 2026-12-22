@@ -184,6 +184,26 @@ func (h *ReportsHandler) AISummary(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"summaries": items})
 }
 
+// OwnWork is GET /v1/me/work: what the caller worked on, from their own analysed
+// day. It takes no user id, so it can only ever answer about the caller.
+func (h *ReportsHandler) OwnWork(c *gin.Context) {
+	from, to, ok := boundedWindow(c, maxRosterWindow)
+	if !ok {
+		return
+	}
+	userID, _ := auth.UserID(c)
+	lang := "en"
+	if c.Query("lang") == "ar" {
+		lang = "ar"
+	}
+	items, builtAt, err := h.store.OwnWork(c.Request.Context(), userID, from, to, lang)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "built_at": builtAt})
+}
+
 // Screenshots returns paginated screenshot metadata for an employee.
 func (h *ReportsHandler) Screenshots(c *gin.Context) {
 	ownerID, empID, from, to, ok := h.scope(c)

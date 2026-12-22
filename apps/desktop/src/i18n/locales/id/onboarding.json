@@ -41,9 +41,8 @@
       "title": "URL hanya domain",
       "desc": "Hanya menyimpan situs (example.com), bukan alamat lengkap"
     },
-    "changeLater": "Anda dapat mengubahnya kapan saja di Pengaturan.",
     "title": "Konfigurasi perekaman",
-    "subtitle": "Atur cara Bebo Productivity merekam. Ubah kapan saja di Pengaturan."
+    "subtitle": "Atur cara Bebo Productivity merekam."
   },
   "step3": {
     "heading": "Berikan izin",

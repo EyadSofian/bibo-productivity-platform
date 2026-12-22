@@ -18,11 +18,11 @@ const ClockIcon = () => (
 const AppWindowIcon = () => (
   <svg {...ico} aria-hidden><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 4v4" /><path d="M2 8h20" /><path d="M6 4v4" /></svg>
 );
-const KeyboardIcon = () => (
-  <svg {...ico} aria-hidden><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg>
+const PauseIcon = () => (
+  <svg {...ico} aria-hidden><circle cx="12" cy="12" r="10" /><path d="M10 9v6M14 9v6" /></svg>
 );
-const CameraIcon = () => (
-  <svg {...ico} aria-hidden><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /><circle cx="12" cy="13" r="3" /></svg>
+const CheckIcon = () => (
+  <svg {...ico} aria-hidden><circle cx="12" cy="12" r="10" /><path d="m8 12 3 3 5-6" /></svg>
 );
 
 // Real hourly active-seconds buckets for today (drives the card sparklines).
@@ -74,19 +74,28 @@ type AppTotal = { app_name: string; total_s: number };
 type Seg = { ts: number; app_name: string; duration_s: number };
 type DashboardData = {
   total_active_s: number;
+  idle_s: number;
   top_app: string | null;
   by_app: AppTotal[];
   timeline: Seg[];
-  keypresses: number;
-  screenshots: number;
 };
+type WorkItem = {
+  title: string;
+  detail: string;
+  minutes: number;
+  first: string;
+  last: string;
+  evidence: { source: string; title: string; minutes: number }[];
+};
+type MyWork = { items: WorkItem[]; built_at: string | null };
+type Task = { id: string; title: string; status: string; completed_at: string | null; tracked_seconds: number };
 
 function fmt(secs: number) {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = secs % 60;
   if (h) return `${h}h ${m}m`;
-  if (m) return `${m}m ${s}s`;
+  if (m) return s ? `${m}m ${s}s` : `${m}m`;
   return `${s}s`;
 }
 
@@ -169,11 +178,45 @@ function buildAxis(winStartRaw: number, winEndRaw: number) {
   return { start, end, ticks };
 }
 
-export function Dashboard() {
+/** What the person did today: recognised work, and the tasks they finished.
+ *  Null while loading; `failed` keeps the last good answer on screen. */
+function useMyDay(signedIn: boolean, lang: string | undefined) {
+  const [work, setWork] = useState<MyWork | null>(null);
+  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!signedIn) return;
+    let alive = true;
+    const load = async () => {
+      const [w, m] = await Promise.allSettled([
+        invoke<MyWork>("my_work", {
+          fromTs: startOfTodayTs(),
+          toTs: Math.floor(Date.now() / 1000) + 1,
+          lang: lang ?? "en",
+        }),
+        invoke<Task[]>("tasks_mine"),
+      ]);
+      if (!alive) return;
+      if (w.status === "fulfilled") setWork(w.value);
+      if (m.status === "fulfilled") setTasks(m.value);
+      setFailed(w.status === "rejected" || m.status === "rejected");
+    };
+    void load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [signedIn, lang]);
+  return { work, tasks, failed };
+}
+
+export function Dashboard({ signedIn }: { signedIn: boolean }) {
   const { t, i18n } = useTranslation("screens");
   const [data, setData] = useState<DashboardData | null>(null);
   const [yesterday, setYesterday] = useState<DashboardData | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const { work, tasks, failed } = useMyDay(signedIn, i18n.resolvedLanguage);
 
   useEffect(() => {
     let alive = true;
@@ -263,8 +306,14 @@ export function Dashboard() {
     return { text: `${Math.abs(pct)}%`, dir: (pct >= 0 ? "up" : "down") as "up" | "down" };
   };
   const activeDelta = pctDelta(data.total_active_s, yesterday?.total_active_s);
-  const keysDelta = pctDelta(data.keypresses, yesterday?.keypresses);
-  const shotsDiff = yesterday != null ? data.screenshots - yesterday.screenshots : null;
+  const measured = data.total_active_s + data.idle_s;
+  const share = (secs: number) =>
+    measured > 0 ? t("dashboard.shareOfDay", { pct: Math.round((secs / measured) * 100) }) : t("dashboard.today");
+
+  const doneToday = (tasks ?? []).filter(
+    (task) => task.status === "completed" && task.completed_at && Date.parse(task.completed_at) / 1000 >= dayStart,
+  );
+  const openTasks = (tasks ?? []).filter((task) => task.status !== "completed").length;
 
   // Top app's real time today, stacked ("3h" over "42m") like the design.
   const topSecs = data.by_app[0]?.total_s ?? 0;
@@ -286,6 +335,12 @@ export function Dashboard() {
           deltaDir={activeDelta?.dir}
           sub={activeDelta ? t("dashboard.vsYesterday") : t("dashboard.today")}
           chart={<Sparkline values={spark} color="#9d92f7" />}
+        />
+        <StatCard
+          icon={<PauseIcon />}
+          label={t("dashboard.idleTime")}
+          value={fmt(data.idle_s)}
+          sub={share(data.idle_s)}
         />
         <StatCard
           icon={<AppWindowIcon />}
@@ -310,25 +365,80 @@ export function Dashboard() {
           sub={topPct != null ? `${topPct}%` : undefined}
           chart={<Sparkline values={spark} color="#8b7cf0" />}
         />
-        <StatCard
-          icon={<KeyboardIcon />}
-          label={t("dashboard.keypresses")}
-          value={data.keypresses.toLocaleString()}
-          delta={keysDelta?.text}
-          deltaDir={keysDelta?.dir}
-          sub={keysDelta ? t("dashboard.vsYesterday") : t("dashboard.today")}
-          chart={<Sparkline values={spark} color="#38bdf8" />}
-        />
-        <StatCard
-          icon={<CameraIcon />}
-          label={t("dashboard.screenshots")}
-          value={String(data.screenshots)}
-          delta={shotsDiff != null && shotsDiff !== 0 ? `${shotsDiff > 0 ? "+" : "-"}${Math.abs(shotsDiff)}` : undefined}
-          deltaDir={shotsDiff != null && shotsDiff < 0 ? "down" : "up"}
-          sub={shotsDiff != null && shotsDiff !== 0 ? t("dashboard.vsYesterday") : t("dashboard.today")}
-          chart={<Sparkline values={spark} color="#34d399" />}
-        />
+        {signedIn && (
+          <StatCard
+            icon={<CheckIcon />}
+            label={t("dashboard.tasksDone")}
+            value={tasks ? String(doneToday.length) : "—"}
+            sub={openTasks > 0 ? t("dashboard.doneLeft", { count: openTasks }) : t("dashboard.today")}
+          />
+        )}
       </div>
+
+      {signedIn && (
+        <div className="bb-row2 bb-myday">
+          <Card>
+            <div className="bb-panel__head">
+              <div className="bb-panel__title">{t("dashboard.workTitle")}</div>
+              {work?.built_at && (
+                <span className="muted bb-daylist__time">
+                  {t("dashboard.updatedAt", { time: hhmm.format(new Date(work.built_at)) })}
+                </span>
+              )}
+            </div>
+            {work?.items.length ? (
+              <ul className="bb-daylist bb-daylist--work">
+                {work.items.map((item, i) => (
+                  <li key={i}>
+                    <div className="bb-daylist__title">
+                      <strong dir="auto">{item.title}</strong>
+                      {item.detail && <p dir="auto">{item.detail}</p>}
+                      {item.evidence.length > 0 && (
+                        <ul className="bb-opened" aria-label={t("dashboard.opened")}>
+                          {item.evidence.map((e, j) => (
+                            <li key={j}>
+                              <span className="bb-opened__src" dir="ltr">{e.source}</span>
+                              <span className="bb-opened__title" dir="auto">{e.title}</span>
+                              {e.minutes > 0 && <span className="num" dir="ltr">{fmt(e.minutes * 60)}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <span className="bb-daylist__time num" dir="ltr">
+                      {item.first && item.last ? `${item.first} – ${item.last}` : null}
+                    </span>
+                    <strong className="num" dir="ltr">{fmt(item.minutes * 60)}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted bb-daylist__empty">
+                {work ? t("dashboard.workEmpty") : failed ? t("dashboard.workFailed") : t("dashboard.loading")}
+              </p>
+            )}
+          </Card>
+          <Card>
+            <div className="bb-panel__head">
+              <div className="bb-panel__title">{t("dashboard.doneTitle")}</div>
+            </div>
+            {doneToday.length ? (
+              <ul className="bb-daylist">
+                {doneToday.map((task) => (
+                  <li key={task.id}>
+                    <span className="bb-daylist__title" dir="auto">{task.title}</span>
+                    <strong className="num" dir="ltr">{fmt(task.tracked_seconds)}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted bb-daylist__empty">
+                {tasks ? t("dashboard.doneEmpty") : failed ? t("dashboard.workFailed") : t("dashboard.loading")}
+              </p>
+            )}
+          </Card>
+        </div>
+      )}
 
       <div className="bb-row2">
         <Card>
@@ -408,7 +518,8 @@ export function Dashboard() {
                       className="bb-byapp__dot"
                       style={{ backgroundColor: dataVar(rank.get(a.app_name) ?? 0) }}
                     />
-                    {a.app_name}
+                    {/* ltr, so an Arabic page cuts the end of a long name, not its start */}
+                    <span className="bb-byapp__label" dir="ltr">{a.app_name}</span>
                   </span>
                   <span className="bb-byapp__track">
                     <span

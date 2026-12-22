@@ -2,8 +2,6 @@
   "dashboard": {
     "activeTimeToday": "Temps actif aujourd'hui",
     "topApp": "Application principale",
-    "keypresses": "Frappes au clavier",
-    "screenshots": "Captures d'écran",
     "timelineTitle": "Chronologie du jour",
     "timelineSub": "Applications actives au fil de la journée",
     "live": "En direct · actualisé toutes les 3 s",
@@ -16,11 +14,22 @@
     "loadFailed": "Échec du chargement : {{error}}",
     "greeting": "Voici votre journée",
     "vsYesterday": "vs hier",
-    "today": "aujourd'hui"
+    "today": "aujourd'hui",
+    "idleTime": "Temps d'inactivité aujourd'hui",
+    "shareOfDay": "{{pct}} % de votre temps aujourd'hui",
+    "workTitle": "Ce que vous avez fait",
+    "workEmpty": "Rien pour l'instant. Cette partie se met à jour toutes les quelques heures.",
+    "workFailed": "Chargement impossible pour le moment. Nouvel essai à venir.",
+    "doneTitle": "Terminé aujourd'hui",
+    "doneEmpty": "Aucune tâche terminée aujourd'hui.",
+    "doneLeft": "Encore {{count}} à faire",
+    "tasksDone": "Tâches terminées",
+    "opened": "Éléments ouverts",
+    "updatedAt": "Mis à jour à {{time}}"
   },
   "activity": {
     "title": "Activité du clavier",
-    "empty": "Aucune frappe enregistrée aujourd'hui. (Nécessite la surveillance des saisies — accordez-la dans l'onglet Autorisations, puis saisissez du texte.)",
+    "empty": "Aucune frappe enregistrée aujourd'hui.",
     "keysTooltip": "{{count}} touches",
     "totalToday": "{{formattedCount}} au total aujourd'hui · 🔒 Décompte uniquement — les touches réelles ne sont jamais enregistrées.",
     "chartTitle": "Activité de frappe",
@@ -31,5 +40,33 @@
     "slotDetail": "{{time}} · {{formattedCount}} frappes",
     "privacy": "🔒 Décompte uniquement — les touches réelles ne sont jamais enregistrées."
   },
-  "tasks": { "loading": "Chargement des tâches…", "eyebrow": "Session de travail actuelle", "noActiveTitle": "Choisissez votre tâche", "noActiveHelp": "Démarrer une tâche ouvre une session mesurée et relie l’activité et la vidéo.", "activeHelp": "L’activité et la vidéo sont liées à cette tâche jusqu’à sa pause ou sa fin.", "tracked": "suivi sur cette tâche", "empty": "Aucune tâche ne vous est encore assignée.", "actual": "Suivi", "estimate": "Estimation", "due": "Échéance", "start": "Démarrer", "resume": "Reprendre", "pause": "Pause", "complete": "Terminer", "done": "Terminée", "priority": { "low": "Basse", "normal": "Normale", "high": "Haute", "urgent": "Urgente" }, "status": { "assigned": "Assignée", "in_progress": "En cours", "paused": "En pause", "completed": "Terminée" } }
+  "tasks": {
+    "loading": "Chargement des tâches…",
+    "eyebrow": "Session de travail actuelle",
+    "noActiveTitle": "Choisissez votre tâche",
+    "noActiveHelp": "Démarrer une tâche ouvre une session mesurée et relie l’activité et la vidéo.",
+    "activeHelp": "L’activité et la vidéo sont liées à cette tâche jusqu’à sa pause ou sa fin.",
+    "tracked": "suivi sur cette tâche",
+    "empty": "Aucune tâche ne vous est encore assignée.",
+    "actual": "Suivi",
+    "estimate": "Estimation",
+    "due": "Échéance",
+    "start": "Démarrer",
+    "resume": "Reprendre",
+    "pause": "Pause",
+    "complete": "Terminer",
+    "done": "Terminée",
+    "priority": {
+      "low": "Basse",
+      "normal": "Normale",
+      "high": "Haute",
+      "urgent": "Urgente"
+    },
+    "status": {
+      "assigned": "Assignée",
+      "in_progress": "En cours",
+      "paused": "En pause",
+      "completed": "Terminée"
+    }
+  }
 }

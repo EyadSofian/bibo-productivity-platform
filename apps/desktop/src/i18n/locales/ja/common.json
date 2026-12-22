@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — 業務アクティビティの記録",
-  "employeeStatus": {"description": "会社のポリシーに従って業務アクティビティを記録します。詳細は管理者が確認できます。記録状態はシステムトレイに表示されます。", "background": "バックグラウンドで続行"},
+  "employeeStatus": {
+    "description": "会社のポリシーに従って業務アクティビティを記録します。詳細は管理者が確認できます。記録状態はシステムトレイに表示されます。",
+    "background": "バックグラウンドで続行"
+  },
   "language": "言語",
   "loading": "読み込み中…",
-  "remoteAssist": { "title": "リモートアシストが有効です", "subtitle": "{{owner}} がこの画面を表示・操作できます", "stop": "アクセスを停止", "stopping": "停止中…" },
+  "remoteAssist": {
+    "title": "リモートアシストが有効です",
+    "subtitle": "{{owner}} がこの画面を表示・操作できます",
+    "stop": "アクセスを停止",
+    "stopping": "停止中…",
+    "unattendedOn": "無人アシストがオンです",
+    "turnOff": "オフにする"
+  },
   "nav": {
-    "Dashboard": "ダッシュボード",
+    "Dashboard": "今日のまとめ",
     "Tasks": "タスク",
     "Activity": "アクティビティ",
     "Screenshots": "スクリーンショット",
-    "Browser": "ブラウザ",
-    "Permissions": "アクセス許可",
-    "Settings": "設定"
+    "Permissions": "アクセス許可"
   },
   "status": {
     "tracking": "トラッキング中",

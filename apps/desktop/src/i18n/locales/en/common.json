@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — Employee Activity",
-  "employeeStatus": {"description": "Work activity is recorded according to company policy. Administrators can view activity details. Recording status stays visible in the system tray.", "background": "Continue in background"},
+  "employeeStatus": {
+    "description": "Work activity is recorded according to company policy. Administrators can view activity details. Recording status stays visible in the system tray.",
+    "background": "Continue in background"
+  },
   "language": "Language",
   "loading": "Loading…",
-  "remoteAssist": { "title": "Remote assistance active", "subtitle": "{{owner}} can see and control this screen", "stop": "Stop access", "stopping": "Stopping…" },
+  "remoteAssist": {
+    "title": "Remote assistance active",
+    "subtitle": "{{owner}} can see and control this screen",
+    "stop": "Stop access",
+    "stopping": "Stopping…",
+    "unattendedOn": "Unattended assistance is on",
+    "turnOff": "Turn off"
+  },
   "nav": {
-    "Dashboard": "Dashboard",
+    "Dashboard": "My day",
     "Tasks": "Tasks",
     "Activity": "Activity",
     "Screenshots": "Screenshots",
-    "Browser": "Browser",
-    "Permissions": "Permissions",
-    "Settings": "Settings"
+    "Permissions": "Permissions"
   },
   "status": {
     "tracking": "Tracking",

@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — Pencatatan aktivitas kerja",
-  "employeeStatus": {"description": "Aktivitas kerja dicatat sesuai kebijakan perusahaan. Administrator dapat melihat detailnya. Status perekaman tetap terlihat di baki sistem.", "background": "Lanjutkan di latar belakang"},
+  "employeeStatus": {
+    "description": "Aktivitas kerja dicatat sesuai kebijakan perusahaan. Administrator dapat melihat detailnya. Status perekaman tetap terlihat di baki sistem.",
+    "background": "Lanjutkan di latar belakang"
+  },
   "language": "Bahasa",
   "loading": "Memuat…",
-  "remoteAssist": { "title": "Bantuan jarak jauh aktif", "subtitle": "{{owner}} dapat melihat dan mengontrol layar ini", "stop": "Hentikan akses", "stopping": "Menghentikan…" },
+  "remoteAssist": {
+    "title": "Bantuan jarak jauh aktif",
+    "subtitle": "{{owner}} dapat melihat dan mengontrol layar ini",
+    "stop": "Hentikan akses",
+    "stopping": "Menghentikan…",
+    "unattendedOn": "Bantuan tanpa pendamping aktif",
+    "turnOff": "Matikan"
+  },
   "nav": {
-    "Dashboard": "Dasbor",
+    "Dashboard": "Hari saya",
     "Tasks": "Tugas",
     "Activity": "Aktivitas",
     "Screenshots": "Tangkapan layar",
-    "Browser": "Peramban",
-    "Permissions": "Izin",
-    "Settings": "Pengaturan"
+    "Permissions": "Izin"
   },
   "status": {
     "tracking": "Melacak",

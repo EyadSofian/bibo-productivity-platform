@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { call as invoke } from "../api";
 import { BrandMark } from "../ui";
+import { Dashboard } from "../screens/Dashboard";
 import { Permissions } from "../screens/Permissions";
 import type { Session } from "../screens/Login";
 import { AuthTitleBar } from "./AuthTitleBar";
@@ -31,7 +32,7 @@ export function EmployeeStatus({ status, session, needsPermissions, onToggleTrac
   }, [session]);
 
   return (
-    <main className="login welcome">
+    <main className="login welcome employee-status">
       <AuthTitleBar />
       <VideoMonitoringStatus />
       <BrandMark />
@@ -49,6 +50,7 @@ export function EmployeeStatus({ status, session, needsPermissions, onToggleTrac
           {t(status === "paused" ? "media:liveResume" : "media:liveStop")}
         </button>
       </section>
+      {!needsPermissions && <section className="employee-day"><Dashboard signedIn /></section>}
     </main>
   );
 }

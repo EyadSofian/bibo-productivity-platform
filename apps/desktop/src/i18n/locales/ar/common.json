@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — سجل نشاط العمل",
-  "employeeStatus": {"description": "يسجّل التطبيق نشاط العمل حسب سياسة الشركة. تفاصيل النشاط متاحة للأدمن، وحالة التسجيل ظاهرة في شريط النظام.", "background": "متابعة في الخلفية"},
+  "employeeStatus": {
+    "description": "يسجّل التطبيق نشاط العمل حسب سياسة الشركة. تفاصيل النشاط متاحة للأدمن، وحالة التسجيل ظاهرة في شريط النظام.",
+    "background": "متابعة في الخلفية"
+  },
   "language": "اللغة",
   "loading": "جارٍ التحميل…",
-  "remoteAssist": { "title": "المساعدة عن بُعد نشطة", "subtitle": "يمكن لـ {{owner}} مشاهدة هذه الشاشة والتحكم بها", "stop": "إيقاف الوصول", "stopping": "جارٍ الإيقاف…" },
+  "remoteAssist": {
+    "title": "المساعدة عن بُعد نشطة",
+    "subtitle": "يمكن لـ {{owner}} مشاهدة هذه الشاشة والتحكم بها",
+    "stop": "إيقاف الوصول",
+    "stopping": "جارٍ الإيقاف…",
+    "unattendedOn": "المساعدة غير المصحوبة مفعّلة",
+    "turnOff": "إيقاف"
+  },
   "nav": {
-    "Dashboard": "لوحة التحكم",
+    "Dashboard": "ملخص يومي",
     "Tasks": "المهام",
     "Activity": "النشاط",
     "Screenshots": "لقطات الشاشة",
-    "Browser": "المتصفح",
-    "Permissions": "الأذونات",
-    "Settings": "الإعدادات"
+    "Permissions": "الأذونات"
   },
   "status": {
     "tracking": "قيد المتابعة",

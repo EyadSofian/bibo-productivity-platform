@@ -1,18 +1,26 @@
 {
   "appName": "Bebo Productivity",
   "appLabel": "Bebo Productivity — Ghi nhận hoạt động làm việc",
-  "employeeStatus": {"description": "Hoạt động làm việc được ghi nhận theo chính sách công ty. Quản trị viên có thể xem chi tiết. Trạng thái ghi nhận luôn hiển thị ở khay hệ thống.", "background": "Tiếp tục trong nền"},
+  "employeeStatus": {
+    "description": "Hoạt động làm việc được ghi nhận theo chính sách công ty. Quản trị viên có thể xem chi tiết. Trạng thái ghi nhận luôn hiển thị ở khay hệ thống.",
+    "background": "Tiếp tục trong nền"
+  },
   "language": "Ngôn ngữ",
   "loading": "Đang tải…",
-  "remoteAssist": { "title": "Hỗ trợ từ xa đang hoạt động", "subtitle": "{{owner}} có thể xem và điều khiển màn hình này", "stop": "Dừng truy cập", "stopping": "Đang dừng…" },
+  "remoteAssist": {
+    "title": "Hỗ trợ từ xa đang hoạt động",
+    "subtitle": "{{owner}} có thể xem và điều khiển màn hình này",
+    "stop": "Dừng truy cập",
+    "stopping": "Đang dừng…",
+    "unattendedOn": "Hỗ trợ không giám sát đang bật",
+    "turnOff": "Tắt"
+  },
   "nav": {
-    "Dashboard": "Bảng điều khiển",
+    "Dashboard": "Ngày của tôi",
     "Tasks": "Công việc",
     "Activity": "Hoạt động",
     "Screenshots": "Ảnh chụp màn hình",
-    "Browser": "Trình duyệt",
-    "Permissions": "Quyền",
-    "Settings": "Cài đặt"
+    "Permissions": "Quyền"
   },
   "status": {
     "tracking": "Đang theo dõi",
