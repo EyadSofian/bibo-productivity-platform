@@ -61,13 +61,16 @@ export function Login({
   config,
   onLoggedIn,
   onBack,
+  expiredEmail,
 }: {
   config: ManagedConfig;
+  /** Set when the server ended this person's session: explain and prefill. */
+  expiredEmail?: string;
   onLoggedIn: (s: Session) => void;
   onBack?: () => void;
 }) {
   const { t } = useTranslation("auth");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(expiredEmail ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -219,6 +222,13 @@ export function Login({
                 </select>
               </div>
             </label>
+          )}
+
+          {expiredEmail !== undefined && (
+            <div className="auth-err" role="status">
+              <AlertIcon />
+              {t("login.expired")}
+            </div>
           )}
 
           {ldapUnavailable && (

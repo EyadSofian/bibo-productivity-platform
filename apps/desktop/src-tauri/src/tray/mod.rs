@@ -119,6 +119,16 @@ fn tr(locale: &str, key: &str) -> String {
             "Salir de Bebo Productivity",
             "إنهاء Bebo Productivity",
         ),
+        "tip_signin" => s(
+            "sign in again to sync",
+            "请重新登录以同步",
+            "同期するには再度サインインしてください",
+            "đăng nhập lại để đồng bộ",
+            "masuk lagi untuk menyinkronkan",
+            "reconnectez-vous pour synchroniser",
+            "inicia sesión de nuevo para sincronizar",
+            "سجّل الدخول مرة أخرى للمزامنة",
+        ),
         "tip_tracking" => s(
             "recording activity",
             "正在跟踪",
@@ -179,6 +189,28 @@ impl State {
 
 /// Last broadcast state code, so we only emit on change. 255 = "unset".
 static LAST_STATE: AtomicU8 = AtomicU8::new(255);
+
+/// Whether the user was already told that the server ended their session.
+static EXPIRY_SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn expired_email(app: &AppHandle) -> Option<String> {
+    app.try_state::<Arc<crate::sync::AuthState>>()
+        .and_then(|auth| auth.expired_email())
+}
+
+/// Open the window on the sign-in form once per lost session: without it the
+/// agent looks normal while the owner sees the device as offline (ticket 171).
+fn announce_expired_session(app: &AppHandle) {
+    match expired_email(app) {
+        Some(email) => {
+            if !EXPIRY_SHOWN.swap(true, Ordering::Relaxed) {
+                let _ = app.emit("session-expired", email);
+                show_main(app);
+            }
+        }
+        None => EXPIRY_SHOWN.store(false, Ordering::Relaxed),
+    }
+}
 
 // State-colored menu-bar glyphs (not template images, so the tint shows).
 const ICON_TRACKING: &[u8] = include_bytes!("../../icons/tray/tray-tracking.png");
@@ -332,6 +364,8 @@ pub fn refresh(app: &AppHandle) {
         let _ = app.emit("tracking-state", state.label());
     }
 
+    announce_expired_session(app);
+
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || render(&app2, state));
 }
@@ -343,6 +377,11 @@ fn render(app: &AppHandle, state: State) {
             State::Tracking => tr(&loc, "tip_tracking"),
             State::Idle => tr(&loc, "tip_idle"),
             State::Paused => tr(&loc, "tip_paused"),
+        };
+        let word = if expired_email(app).is_some() {
+            tr(&loc, "tip_signin")
+        } else {
+            word
         };
         let tip = format!("Bebo Productivity — {word}");
         // The glyph's tint conveys the state — no separate dot/badge needed.

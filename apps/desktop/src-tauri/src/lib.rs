@@ -232,6 +232,7 @@ pub fn run() {
             commands::auth_options,
             commands::managed_config,
             commands::current_session,
+            commands::expired_session,
             commands::tasks_mine,
             commands::task_action,
             commands::sync_status,

@@ -47,7 +47,7 @@ type claims struct {
 type Claims struct {
 	UserID    string
 	SessionID string // "" for legacy tokens
-	TokenID   string // jti; set on session-bound refresh tokens
+	TokenID   string // refresh jti; set on both tokens of a session-bound pair
 }
 
 // SessionSpec describes the server-side session a token pair is bound to.
@@ -83,13 +83,14 @@ func (m *Manager) Issue(userID string) (TokenPair, error) {
 
 // IssueSession mints a pair bound to a server-side session. The refresh token
 // carries the session's current refresh jti so rotation and reuse can be
-// detected; the access token carries only the sid.
+// detected; the access token carries it too, so its first use proves the client
+// received the pair.
 func (m *Manager) IssueSession(userID string, spec SessionSpec) (TokenPair, error) {
 	ttl := spec.RefreshTTL
 	if ttl <= 0 || ttl > refreshTTL*3 {
 		ttl = refreshTTL
 	}
-	access, err := m.signWith(userID, kindAccess, accessTTL, spec.SessionID, "")
+	access, err := m.signWith(userID, kindAccess, accessTTL, spec.SessionID, spec.RefreshJTI)
 	if err != nil {
 		return TokenPair{}, err
 	}

@@ -130,6 +130,13 @@ function App() {
   const [captureManaged, setCaptureManaged] = useState<CaptureManaged | null>(null);
   // undefined = still checking; null = logged out; Session = logged in.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // Email of a session the server ended; the sign-in form covers the app until
+  // the user signs in again. `session` is left alone so recording continues.
+  const [expired, setExpired] = useState<string | null>(null);
+  const onLoggedIn = useCallback((next: Session) => {
+    setExpired(null);
+    setSession(next);
+  }, []);
   const [managedConfig, setManagedConfig] = useState<ManagedConfig | null>(null);
   // Whether the user clicked "I have an account" on the welcome screen.
   const [showLogin, setShowLogin] = useState(false);
@@ -142,6 +149,14 @@ function App() {
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
     invoke<ManagedConfig>("managed_config").then(setManagedConfig).catch(() => setManagedConfig({}));
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<string>("session-expired", (e) => setExpired(e.payload));
+    invoke<string | null>("expired_session").then((email) => setExpired(email ?? null)).catch(() => {});
+    return () => {
+      unlisten.then((f) => f());
+    };
   }, []);
 
   // Product analytics (ticket 133): UI clicks → Aptabase. (`app_active` is emitted
@@ -188,10 +203,10 @@ function App() {
   // from there (Only me or sign-in), the intro flow shows again afterwards.
   useEffect(() => {
     if (session === undefined || settings === null || managedConfig === null) return;
-    if (!pastAuthGate && settings.onboarding_completed) {
+    if (!pastAuthGate && expired === null && settings.onboarding_completed) {
       updateSettings({ onboarding_completed: false });
     }
-  }, [session, settings, managedConfig, pastAuthGate]);
+  }, [session, settings, managedConfig, pastAuthGate, expired]);
 
   // Tracking must not run before setup is complete (BRI-22): pause it on the
   // welcome/login/onboarding surfaces (native tray icon goes red), resume when
@@ -333,12 +348,15 @@ function App() {
       </div>
     );
   }
+  if (expired !== null) {
+    return <Login config={managedConfig} expiredEmail={expired} onLoggedIn={onLoggedIn} />;
+  }
   // No account and not in personal/local mode → the welcome/persona branch.
   if (!pastAuthGate) {
     return showLogin || managedLocal ? (
       <Login
         config={managedConfig}
-        onLoggedIn={setSession}
+        onLoggedIn={onLoggedIn}
         onBack={managedLocal ? undefined : () => setShowLogin(false)}
       />
     ) : (

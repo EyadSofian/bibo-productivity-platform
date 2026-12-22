@@ -23,6 +23,19 @@ type SessionChecker interface {
 	SessionActive(ctx context.Context, sessionID string) (bool, error)
 }
 
+// RefreshConfirmer records that a client received the token pair issued with
+// refreshJTI. Optional: used when the SessionChecker also implements it.
+type RefreshConfirmer interface {
+	ConfirmRefresh(ctx context.Context, sessionID, refreshJTI string) error
+}
+
+// confirmTimeout bounds the background confirmation write.
+const confirmTimeout = 10 * time.Second
+
+// maxConfirmed bounds the remembered confirmations; past it they are dropped
+// and simply written again (a no-op in the database).
+const maxConfirmed = 10000
+
 // sessionCacheTTL bounds how long a revoked session can keep using an access
 // token it already holds. Without a checker the bound is the 15-minute access
 // TTL; with one it is this.
@@ -37,12 +50,14 @@ type sessionCache struct {
 	mu      sync.Mutex
 	entries map[string]sessionCacheEntry
 	last    time.Time
+	// confirmed maps a session to the refresh jti last confirmed for it.
+	confirmed map[string]string
 }
 
 // SetSessionChecker enables revocation checks for sid-bearing access tokens.
 func (m *Manager) SetSessionChecker(c SessionChecker) {
 	m.checker = c
-	m.cache = &sessionCache{entries: map[string]sessionCacheEntry{}}
+	m.cache = &sessionCache{entries: map[string]sessionCacheEntry{}, confirmed: map[string]string{}}
 }
 
 // ForgetSession drops a cached verdict so a revocation takes effect at once on
@@ -53,7 +68,41 @@ func (m *Manager) ForgetSession(sessionID string) {
 	}
 	m.cache.mu.Lock()
 	delete(m.cache.entries, sessionID)
+	delete(m.cache.confirmed, sessionID)
 	m.cache.mu.Unlock()
+}
+
+// confirmRefresh records, off the request path, that the client holds the pair
+// this access token came from. Losing a confirmation is harmless: the previous
+// refresh token just stays usable a little longer.
+func (m *Manager) confirmRefresh(sid, jti string) {
+	confirmer, ok := m.checker.(RefreshConfirmer)
+	if !ok || jti == "" {
+		return
+	}
+	m.cache.mu.Lock()
+	if m.cache.confirmed[sid] == jti {
+		m.cache.mu.Unlock()
+		return
+	}
+	if len(m.cache.confirmed) >= maxConfirmed {
+		clear(m.cache.confirmed)
+	}
+	m.cache.confirmed[sid] = jti
+	m.cache.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), confirmTimeout)
+		defer cancel()
+		if err := confirmer.ConfirmRefresh(ctx, sid, jti); err != nil {
+			// Forget it so a later request tries again.
+			m.cache.mu.Lock()
+			if m.cache.confirmed[sid] == jti {
+				delete(m.cache.confirmed, sid)
+			}
+			m.cache.mu.Unlock()
+		}
+	}()
 }
 
 func (m *Manager) sessionActive(ctx context.Context, sid string) (bool, error) {
@@ -111,6 +160,7 @@ func (m *Manager) Required() gin.HandlerFunc {
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "session revoked"})
 				return
 			}
+			m.confirmRefresh(cl.SessionID, cl.TokenID)
 		}
 		c.Set(contextUserID, cl.UserID)
 		if cl.SessionID != "" {

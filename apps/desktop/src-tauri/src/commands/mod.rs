@@ -734,6 +734,12 @@ pub fn current_session(auth: State<Arc<AuthState>>) -> Option<Session> {
     auth.session()
 }
 
+/// Email of a session the server ended, or `None`. The UI shows the sign-in form.
+#[tauri::command]
+pub fn expired_session(auth: State<Arc<AuthState>>) -> Option<String> {
+    auth.expired_email()
+}
+
 #[tauri::command]
 pub async fn tasks_mine(auth: State<'_, Arc<AuthState>>) -> Result<Vec<EmployeeTask>, String> {
     BackendClient::new(backend_url(), auth.inner().clone())

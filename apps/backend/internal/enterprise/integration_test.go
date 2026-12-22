@@ -301,7 +301,8 @@ func TestConnectorPath(t *testing.T) {
 
 func TestSessionRotationAndRevocation(t *testing.T) {
 	ctx := context.Background()
-	st := store.New(testutil.Pool(t))
+	pool := testutil.Pool(t)
+	st := store.New(pool)
 	u, err := st.CreateUser(ctx, "rot@example.test", "", "x", "Rot", "")
 	if err != nil {
 		t.Fatal(err)
@@ -310,14 +311,59 @@ func TestSessionRotationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RotateAuthSession(ctx, sid, jti); err != nil {
+	first, err := st.RotateAuthSession(ctx, sid, jti)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Presenting the just-rotated token within the grace window is tolerated.
 	if _, err := st.RotateAuthSession(ctx, sid, jti); err != nil {
 		t.Fatalf("grace reuse: %v", err)
 	}
-	// Any other token is theft: the whole session is revoked.
+	// The responses kept getting lost for longer than the grace window (ticket
+	// 171): the client never confirmed the new pair, so every retry with the old
+	// token still works and returns the same current token.
+	age := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE authentication_sessions SET rotated_at = now() - interval '1 hour' WHERE id = $1`, sid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age()
+	for i := 0; i < 3; i++ {
+		again, err := st.RotateAuthSession(ctx, sid, jti)
+		if err != nil || again.NewJTI != first.NewJTI || again.ExpiresAt.IsZero() {
+			t.Fatalf("lost-response retry %d: %+v %v", i, again, err)
+		}
+	}
+	// The delivered token rotates normally.
+	second, err := st.RotateAuthSession(ctx, sid, first.NewJTI)
+	if err != nil || second.NewJTI == first.NewJTI {
+		t.Fatalf("rotate after retries: %+v %v", second, err)
+	}
+	// Confirming a superseded pair must not count for the current one.
+	if err := st.ConfirmRefresh(ctx, sid, first.NewJTI); err != nil {
+		t.Fatal(err)
+	}
+	age()
+	if _, err := st.RotateAuthSession(ctx, sid, first.NewJTI); err != nil {
+		t.Fatalf("stale confirmation closed the retry window: %v", err)
+	}
+	// Once the client has used the current pair, the old token is theft.
+	if err := st.ConfirmRefresh(ctx, sid, second.NewJTI); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RotateAuthSession(ctx, sid, first.NewJTI); !errors.Is(err, store.ErrRefreshReuse) {
+		t.Fatalf("old token after confirmation: %v", err)
+	}
+	if ok, _ := st.SessionActive(ctx, sid); ok {
+		t.Fatal("session must be revoked after reuse")
+	}
+
+	sid, _, err = st.CreateAuthSession(ctx, store.NewSessionInput{UserID: u.ID, AuthMethod: "local", TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Any unknown token is theft too: the whole session is revoked.
 	if _, err := st.RotateAuthSession(ctx, sid, "00000000-0000-4000-8000-000000000001"); !errors.Is(err, store.ErrRefreshReuse) {
 		t.Fatalf("stale token: %v", err)
 	}

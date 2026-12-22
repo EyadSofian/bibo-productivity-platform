@@ -42,6 +42,9 @@ pub struct AuthState {
     path: PathBuf,
     local_organization: Option<String>,
     current: Mutex<Option<Session>>,
+    /// Email of a session the server ended (not a sign-out by the user). The app
+    /// asks that person to sign in again; kept on disk so a restart still asks.
+    expired: Mutex<Option<String>>,
     // Every background worker shares this state. When an access token expires,
     // only one of them may exchange the refresh token; the rest reuse the token
     // it wrote. Without this gate, the sync, presence, command and media loops
@@ -58,10 +61,15 @@ impl AuthState {
         if let Some(s) = &current {
             crate::obs::set_user(&s.email, s.business_id.as_deref());
         }
+        let expired = match current {
+            Some(_) => None,
+            None => std::fs::read_to_string(expired_marker(&path)).ok(),
+        };
         AuthState {
             path,
             local_organization,
             current: Mutex::new(current),
+            expired: Mutex::new(expired),
             refresh: tokio::sync::Mutex::new(()),
         }
     }
@@ -69,6 +77,26 @@ impl AuthState {
     /// Snapshot the current session (cheap clone), or `None` when logged out.
     pub fn session(&self) -> Option<Session> {
         self.current.lock().unwrap().clone()
+    }
+
+    /// The email to sign in again with, when the server ended the session.
+    pub fn expired_email(&self) -> Option<String> {
+        self.expired.lock().unwrap().clone()
+    }
+
+    fn set_expired(&self, email: Option<String>) {
+        let marker = expired_marker(&self.path);
+        match &email {
+            Some(email) => {
+                if let Err(e) = std::fs::write(&marker, email) {
+                    crate::log_warn!("auth", "could not save the expired-session marker: {e}");
+                }
+            }
+            None => {
+                let _ = std::fs::remove_file(&marker);
+            }
+        }
+        *self.expired.lock().unwrap() = email;
     }
 
     /// True if a session exists. Used by the worker to skip syncing when logged out.
@@ -84,6 +112,7 @@ impl AuthState {
         write_file(&self.path, &session)?;
         crate::obs::set_user(&session.email, session.business_id.as_deref());
         *self.current.lock().unwrap() = Some(session);
+        self.set_expired(None);
         Ok(())
     }
 
@@ -136,7 +165,9 @@ impl AuthState {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),
         }
-        *guard = None;
+        let email = guard.take().map(|session| session.email).unwrap_or_default();
+        drop(guard);
+        self.set_expired(Some(email));
         crate::obs::clear_user();
         Ok(true)
     }
@@ -149,9 +180,14 @@ impl AuthState {
             Err(e) => return Err(e.to_string()),
         }
         *self.current.lock().unwrap() = None;
+        self.set_expired(None);
         crate::obs::clear_user();
         Ok(())
     }
+}
+
+fn expired_marker(path: &std::path::Path) -> PathBuf {
+    path.with_extension("expired")
 }
 
 /// Read + deserialize the persisted session. Missing/invalid file → `None`.
@@ -207,6 +243,27 @@ mod tests {
         assert_eq!(state.session().unwrap().access_token, "new");
         assert!(path.exists());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn server_ended_session_asks_for_sign_in_until_it_happens() {
+        let (path, state) = test_state("expired");
+        state.store(session("old")).unwrap();
+        assert_eq!(state.expired_email(), None);
+
+        assert!(state.clear_if_access_token("old").unwrap());
+        assert_eq!(state.expired_email().as_deref(), Some("employee@example.com"));
+        // Still asked for after a restart.
+        let restarted = AuthState::load(path.clone(), None);
+        assert_eq!(restarted.expired_email().as_deref(), Some("employee@example.com"));
+
+        restarted.store(session("new")).unwrap();
+        assert_eq!(restarted.expired_email(), None);
+        assert_eq!(AuthState::load(path.clone(), None).expired_email(), None);
+
+        // A deliberate sign-out is not an expired session.
+        restarted.clear().unwrap();
+        assert_eq!(AuthState::load(path, None).expired_email(), None);
     }
 
     #[test]

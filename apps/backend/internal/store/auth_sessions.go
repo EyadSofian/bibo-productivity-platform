@@ -80,9 +80,15 @@ type RotateResult struct {
 
 // RotateAuthSession exchanges the presented refresh jti for a new one.
 //
-//   - presented == current          → rotate.
-//   - presented == previous, recent → rotate (benign concurrent refresh).
+//   - presented == current → rotate.
+//   - presented == previous, and either recent or the current one was never
+//     confirmed as received → replay: return the current jti again.
 //   - anything else on a live session → reuse: the session is revoked.
+//
+// A replay does not rotate, so a client whose responses keep getting lost can
+// retry with the same token any number of times (ticket 171). It cannot hide
+// theft: once either holder uses the new access token (ConfirmRefresh), the old
+// refresh token is reuse again as soon as the grace window ends.
 //
 // The session must be unexpired, unrevoked, and (when bound to a business) its
 // membership must still be active. Lifecycle is re-checked on every refresh, so
@@ -109,17 +115,19 @@ func (s *Store) RotateAuthSession(ctx context.Context, sessionID, presentedJTI s
 		revoked   bool
 		expired   bool
 		memberOK  bool
+		confirmed bool
 	)
 	err = tx.QueryRow(ctx, `
 		SELECT s.user_id, s.business_id, s.refresh_jti::text, s.previous_refresh_jti::text, s.rotated_at,
 		       s.revoked_at IS NOT NULL, s.expires_at <= now(),
 		       (s.business_id IS NULL OR EXISTS (
 		           SELECT 1 FROM memberships m
-		            WHERE m.user_id = s.user_id AND m.business_id = s.business_id AND m.status = 'active'))
+		            WHERE m.user_id = s.user_id AND m.business_id = s.business_id AND m.status = 'active')),
+		       s.confirmed_refresh_jti IS NOT DISTINCT FROM s.refresh_jti, s.expires_at
 		  FROM authentication_sessions s
 		 WHERE s.id = $1
 		   FOR UPDATE`, sessionID).Scan(&r.UserID, &r.BusinessID, &current, &previous, &rotatedAt,
-		&revoked, &expired, &memberOK)
+		&revoked, &expired, &memberOK, &confirmed, &r.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RotateResult{}, ErrSessionInvalid
 	}
@@ -138,8 +146,12 @@ func (s *Store) RotateAuthSession(ctx context.Context, sessionID, presentedJTI s
 		}
 		return RotateResult{}, ErrAccountInactive
 	}
-	graceOK := previous != nil && *previous == presentedJTI && rotatedAt != nil && time.Since(*rotatedAt) < refreshReuseGrace
-	if presentedJTI != current && !graceOK {
+	if presentedJTI != current && previous != nil && *previous == presentedJTI &&
+		(!confirmed || (rotatedAt != nil && time.Since(*rotatedAt) < refreshReuseGrace)) {
+		r.NewJTI = current
+		return r, tx.Commit(ctx)
+	}
+	if presentedJTI != current {
 		if _, err := tx.Exec(ctx, `UPDATE authentication_sessions SET revoked_at = now(), revoked_reason = 'refresh_reuse' WHERE id = $1`, sessionID); err != nil {
 			return RotateResult{}, err
 		}
@@ -149,8 +161,6 @@ func (s *Store) RotateAuthSession(ctx context.Context, sessionID, presentedJTI s
 		return RotateResult{}, ErrRefreshReuse
 	}
 	r.NewJTI = uuid.NewString()
-	// On a grace hit the "previous" stays the token being retired now, so a
-	// third presentation of the old one is still reuse.
 	err = tx.QueryRow(ctx, `
 		UPDATE authentication_sessions
 		   SET previous_refresh_jti = refresh_jti, refresh_jti = $2, rotated_at = now(), last_used_at = now()
@@ -160,6 +170,22 @@ func (s *Store) RotateAuthSession(ctx context.Context, sessionID, presentedJTI s
 		return RotateResult{}, err
 	}
 	return r, tx.Commit(ctx)
+}
+
+// ConfirmRefresh implements auth.RefreshConfirmer: it records that the client
+// holds the pair issued with refreshJTI. A superseded jti matches no row.
+func (s *Store) ConfirmRefresh(ctx context.Context, sessionID, refreshJTI string) error {
+	if _, err := uuid.Parse(sessionID); err != nil {
+		return ErrSessionInvalid
+	}
+	if _, err := uuid.Parse(refreshJTI); err != nil {
+		return ErrSessionInvalid
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE authentication_sessions SET confirmed_refresh_jti = $2
+		 WHERE id = $1 AND refresh_jti = $2 AND confirmed_refresh_jti IS DISTINCT FROM $2`,
+		sessionID, refreshJTI)
+	return err
 }
 
 // SessionActive implements auth.SessionChecker.
