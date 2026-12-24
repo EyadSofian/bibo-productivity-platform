@@ -43,5 +43,37 @@
     "signOut": "ログアウト",
     "localTooltip": "個人用・ローカルのみ — アカウントなし",
     "setupAgainTooltip": "チームまたは家族のアカウントでログイン"
+  },
+  "widget": {
+    "activeToday": "今日のアクティブ時間",
+    "idle": "アイドル",
+    "noTask": "進行中のタスクなし",
+    "signIn": "サインインするとタスクが表示されます",
+    "tasksUnavailable": "タスクを読み込めません",
+    "open": "Bebo Productivity を開く",
+    "pin": "他のウィンドウの前面に表示",
+    "unpin": "他のウィンドウの背面に表示",
+    "hide": "ウィジェットを隠す（トレイから再表示）",
+    "unavailable": "今日の時間を読み込めません",
+    "openTasks": "未完了のタスク: {{count}}",
+    "overdueCount": "期限切れ: {{count}}",
+    "late": "期限切れ",
+    "today": "今日",
+    "qodoUnavailable": "現在Qodoに接続できません",
+    "qodoNoAccount": "あなたのメールのQodoアカウントがありません",
+    "workToday": "今日の作業内容",
+    "workYesterday": "昨日の作業内容",
+    "workNone": "1日の分析後に表示されます",
+    "fromManagement": "管理者から",
+    "tasksClear": "未完了のタスクはありません"
+  },
+  "notice": {
+    "message": "管理者からのメッセージ",
+    "newTasks": "新しいタスク: {{count}}",
+    "idle": "{{count}}分間操作がありません",
+    "idleBody": "この時間はアイドル時間として記録されます。キーボードかマウスを使うと止まります。",
+    "more": "他{{count}}件",
+    "read": "読みました",
+    "ok": "OK"
   }
 }

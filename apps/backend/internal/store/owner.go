@@ -26,10 +26,14 @@ type Business struct {
 	AllowEmployeeOverride   bool     `json:"allow_employee_override"`
 	ScreenshotMode          string   `json:"screenshot_mode"` // 'privacy' | 'normal'
 	ScreenshotSkipApps      []string `json:"screenshot_skip_apps"`
+	WidgetEnabled           bool     `json:"widget_enabled"`
+	WidgetSections          []string `json:"widget_sections"`
+	NotifyNewTasks          bool     `json:"notify_new_tasks"`
+	IdleAlertMinutes        int      `json:"idle_alert_minutes"`
 }
 
 // businessCols is the column list backing a Business scan (see scanBusiness).
-const businessCols = "id, name, kind, owner_user_id, screenshot_retention_days, screenshot_interval_s, idle_threshold_s, allow_employee_override, screenshot_mode, screenshot_skip_apps"
+const businessCols = "id, name, kind, owner_user_id, screenshot_retention_days, screenshot_interval_s, idle_threshold_s, allow_employee_override, screenshot_mode, screenshot_skip_apps, widget_enabled, widget_sections, notify_new_tasks, idle_alert_minutes"
 
 // Employee is a member with the employee role within a business.
 type Employee struct {
@@ -84,7 +88,8 @@ func scanBusiness(s scanner) (Business, error) {
 	var b Business
 	err := s.Scan(&b.ID, &b.Name, &b.Kind, &b.OwnerUserID, &b.ScreenshotRetentionDays,
 		&b.ScreenshotIntervalS, &b.IdleThresholdS, &b.AllowEmployeeOverride,
-		&b.ScreenshotMode, &b.ScreenshotSkipApps)
+		&b.ScreenshotMode, &b.ScreenshotSkipApps,
+		&b.WidgetEnabled, &b.WidgetSections, &b.NotifyNewTasks, &b.IdleAlertMinutes)
 	return b, err
 }
 
@@ -215,6 +220,10 @@ var settableColumns = map[string]bool{
 	"allow_employee_override":   true,
 	"screenshot_mode":           true,
 	"screenshot_skip_apps":      true,
+	"widget_enabled":            true,
+	"widget_sections":           true,
+	"notify_new_tasks":          true,
+	"idle_alert_minutes":        true,
 }
 
 // UpdateBusinessSettings updates only the provided columns (keys must be in

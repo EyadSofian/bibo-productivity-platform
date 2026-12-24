@@ -32,6 +32,10 @@ const (
 	// CommandRemoteAssistPending tells the agent a session is awaiting the
 	// employee's decision, so the prompt appears without waiting for the poll.
 	CommandRemoteAssistPending = "remote_assist_pending"
+
+	// CommandWidgetChanged tells the agent that something its widget shows
+	// changed (a message, a task, the owner's settings): read /v1/me/widget now.
+	CommandWidgetChanged = "widget_changed"
 )
 
 // LiveViewRenewInterval is how often the backend re-sends LiveViewActive while

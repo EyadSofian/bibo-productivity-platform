@@ -90,6 +90,37 @@ pub struct Settings {
     /// (tray, notifications) can localize to match the in-app choice. Default "en".
     #[serde(default = "default_locale")]
     pub locale: String,
+    /// The desktop widget. Native-owned (see `widget`), like `locale`.
+    #[serde(default)]
+    pub widget: WidgetSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetSettings {
+    pub enabled: bool,
+    /// Above other windows instead of behind them.
+    pub pinned: bool,
+    /// Top-left corner in physical pixels; `None` until it is first shown.
+    pub position: Option<(i32, i32)>,
+    /// The organization lets people have the widget. Set only from the server.
+    pub allowed: bool,
+    /// Parts of the widget the organization shows. Set only from the server.
+    pub sections: Vec<String>,
+}
+
+impl Default for WidgetSettings {
+    fn default() -> Self {
+        WidgetSettings {
+            enabled: true,
+            pinned: false,
+            position: None,
+            allowed: true,
+            sections: ["hours", "idle", "task", "tasks", "summary", "messages"]
+                .map(String::from)
+                .to_vec(),
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -165,6 +196,7 @@ impl Default for Settings {
             device_id: String::new(),
             managed_device_secret: String::new(),
             locale: default_locale(),
+            widget: WidgetSettings::default(),
         }
     }
 }
@@ -299,6 +331,10 @@ mod tests {
         assert!(
             loaded.capture_screenshots,
             "the old opt-in should survive the upgrade unchanged"
+        );
+        assert!(
+            loaded.widget.enabled && loaded.widget.position.is_none(),
+            "an upgraded device starts with the default widget"
         );
         assert!(
             !loaded.still_capture_enabled,

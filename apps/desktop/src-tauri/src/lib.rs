@@ -6,6 +6,7 @@ mod commands;
 #[cfg(target_os = "macos")]
 pub mod mac_keepalive;
 mod media;
+mod notices;
 mod obs;
 mod platform;
 mod self_update;
@@ -17,6 +18,7 @@ pub mod supervisor;
 mod sync;
 mod trackers;
 mod tray;
+mod widget;
 
 use std::sync::Arc;
 use tauri::Manager;
@@ -236,6 +238,14 @@ pub fn run() {
             commands::tasks_mine,
             commands::my_work,
             commands::task_action,
+            commands::widget_totals,
+            commands::set_widget_pinned,
+            commands::hide_widget,
+            commands::widget_feed,
+            commands::dismiss_notice,
+            commands::open_task,
+            commands::fit_card,
+            commands::open_main,
             commands::sync_status,
             commands::apply_org_policy,
             commands::capture_policy,
@@ -406,6 +416,9 @@ pub fn run() {
             sync::live_view::start(sync_context.clone());
             sync::presence::start(sync_context.clone());
             sync::remote_assist::start(sync_context.clone());
+            let notice_state = Arc::new(notices::NoticeState::load(data_dir.join("notices.json")));
+            app.manage(notice_state.clone());
+            notices::start(sync_context.clone(), notice_state);
             sync::worker::start(sync_context);
 
             // Manage remaining state so commands can reach the DB.

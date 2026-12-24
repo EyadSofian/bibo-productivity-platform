@@ -46,6 +46,8 @@ pub struct PushSignals {
     pub capture_now: Notify,
     /// A remote-assistance session is awaiting the employee's decision.
     pub remote_assist: Notify,
+    /// Something the desktop widget shows changed on the server.
+    pub widget_changed: Notify,
     /// Rolling authorization for continuous live-view capture.
     pub live_view: LiveViewSignal,
 }
@@ -314,6 +316,7 @@ fn apply(ctx: &SyncContext, event: &SseEvent) {
         // arrives at a busy moment is applied rather than dropped.
         "capture_now" => ctx.push.capture_now.notify_one(),
         "remote_assist_pending" => ctx.push.remote_assist.notify_one(),
+        "widget_changed" => ctx.push.widget_changed.notify_one(),
         "live_view_active" => ctx.push.live_view.renew(payload.expires_in_ms),
         other => crate::log_warn!("commands", "ignoring unknown command {other}"),
     }

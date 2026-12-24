@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────
 import { ApiError } from "./types";
 import type {
+  SentMessage,
   ActivityResponse,
   BrowserVisit,
   Business,
@@ -82,8 +83,20 @@ export const demoBusinesses: Business[] = [
     allow_employee_override: false,
     screenshot_mode: "privacy",
     screenshot_skip_apps: [],
+    widget_enabled: true,
+    widget_sections: ["hours", "idle", "task", "tasks", "summary", "messages"],
+    notify_new_tasks: true,
+    idle_alert_minutes: 10,
   },
 ];
+
+export function demoMessages(): SentMessage[] {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  return [
+    { id: "demo-m2", body: "Team meeting at 3:00 today. Please close open tickets first.", created_at: ago(2), recipients: ["a", "b", "c", "d"], read_count: 3 },
+    { id: "demo-m1", body: "Welcome back! Payroll questions go to HR this week.", created_at: ago(28), recipients: ["a", "b"], read_count: 2 },
+  ];
+}
 
 let demoProfileState: MonitoringProfile[] | null = null;
 

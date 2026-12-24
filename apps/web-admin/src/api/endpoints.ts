@@ -5,6 +5,7 @@ import {
   demoAssignEmployeeOrganization,
   demoBrowser,
   demoBusinesses,
+  demoMessages,
   demoDevices,
   demoDeleteOrganizationItem,
   demoCreateMonitoringProfile,
@@ -27,6 +28,7 @@ import {
   DEMO_PAGE_VISITS,
 } from "./demo";
 import type {
+  WidgetOverview,
   AccountType,
   ActivityResponse,
   AuthResponse,
@@ -141,6 +143,16 @@ export function createBusiness(name: string) {
 export function listMyBusinesses() {
   if (isDemo()) return Promise.resolve({ businesses: demoBusinesses });
   return request<{ businesses: Business[] }>("/v1/businesses/mine");
+}
+
+/** Messages sent to employees and the state of the Qodo link. */
+export function getWidgetOverview(businessId: string): Promise<WidgetOverview> {
+  if (isDemo()) return Promise.resolve({ qodo_linked: true, messages: demoMessages() });
+  return request<WidgetOverview>(`/v1/businesses/${businessId}/widget`);
+}
+
+export function sendEmployeeMessage(businessId: string, input: { body: string } & ({ all: true } | { user_ids: string[] })) {
+  return request<{ id: string; recipients: number }>(`/v1/businesses/${businessId}/messages`, { method: "POST", body: input });
 }
 
 export function updateBusinessSettings(id: string, patch: BusinessSettingsPatch) {

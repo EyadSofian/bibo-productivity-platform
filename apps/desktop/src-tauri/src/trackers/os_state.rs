@@ -60,6 +60,30 @@ pub struct OsStateSample {
     pub duration_s: i64,
 }
 
+/// The interval still being measured. Intervals reach the database only when they
+/// close (up to `MAX_STATE_CHUNK_S` late), so live totals add this one on top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenInterval {
+    pub state: OsState,
+    pub start_ts: i64,
+    /// Last second known to belong to `state`. For active time that is the last
+    /// input, not now: if the silence goes on it is backdated to idle, and a
+    /// total that had counted it would run backwards.
+    pub end_ts: i64,
+}
+
+impl OpenInterval {
+    /// `(active, idle)` seconds inside `[from_ts, to_ts)`.
+    pub fn totals(&self, from_ts: i64, to_ts: i64) -> (i64, i64) {
+        let secs = (self.end_ts.min(to_ts) - self.start_ts.max(from_ts)).max(0);
+        match self.state {
+            OsState::Active => (secs, 0),
+            OsState::Idle => (0, secs),
+            OsState::Suspended => (0, 0),
+        }
+    }
+}
+
 /// Pure decision core. `tick` is a function of (now, idle, threshold, collecting)
 /// over the held interval, so the whole timeline is unit-testable without timers,
 /// sleeping, or platform calls.
@@ -148,6 +172,21 @@ impl StateTracker {
         }
 
         out
+    }
+
+    /// The interval still open after the last `tick`, or `None` while paused.
+    pub fn open_interval(&self, idle_s: f64) -> Option<OpenInterval> {
+        let (state, start_ts) = self.current?;
+        let now = self.last_tick?;
+        let end_ts = match state {
+            OsState::Active => now - idle_s.max(0.0) as i64,
+            _ => now,
+        };
+        Some(OpenInterval {
+            state,
+            start_ts,
+            end_ts: end_ts.max(start_ts),
+        })
     }
 
     /// Close the open interval at `at` (shutdown, pause, or a detected suspend).
@@ -298,6 +337,26 @@ mod tests {
         // whole threshold.
         assert_eq!(active, 100, "active time leaked the grace window");
         assert_eq!(total(&out, OsState::Idle), 300);
+    }
+
+    #[test]
+    fn the_open_interval_never_counts_time_that_later_turns_idle() {
+        let mut t = StateTracker::default();
+        let idle_at = |now: i64| (now - 100).max(0) as f64;
+        let (mut closed_active, mut last_active) = (0, 0);
+        for now in 0..400 {
+            closed_active += total(&t.tick(now, idle_at(now), THRESHOLD, true), OsState::Active);
+            let (open_active, _) = t.open_interval(idle_at(now)).unwrap().totals(0, 1000);
+            let active = closed_active + open_active;
+            assert!(active >= last_active, "ran backwards at {now}");
+            last_active = active;
+        }
+        assert_eq!(last_active, 100);
+        assert_eq!(t.open_interval(299.0).unwrap().totals(0, 1000), (0, 299));
+        // Only the part inside the day counts.
+        assert_eq!(t.open_interval(299.0).unwrap().totals(200, 1000), (0, 199));
+        t.tick(400, 0.0, THRESHOLD, false);
+        assert_eq!(t.open_interval(0.0), None);
     }
 
     #[test]

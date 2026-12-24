@@ -16,6 +16,10 @@ export const BUSINESS: Business = {
   allow_employee_override: false,
   screenshot_mode: "privacy",
   screenshot_skip_apps: [],
+  widget_enabled: true,
+  widget_sections: ["hours", "idle", "task", "tasks", "summary", "messages"],
+  notify_new_tasks: true,
+  idle_alert_minutes: 10,
 };
 
 /** Renders a page inside the router and business context it expects, in the

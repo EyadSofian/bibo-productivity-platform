@@ -43,5 +43,37 @@
     "signOut": "Đăng xuất",
     "localTooltip": "Cá nhân, chỉ cục bộ — không tài khoản",
     "setupAgainTooltip": "Đăng nhập bằng tài khoản nhóm hoặc gia đình"
+  },
+  "widget": {
+    "activeToday": "Hoạt động hôm nay",
+    "idle": "Không hoạt động",
+    "noTask": "Không có công việc đang làm",
+    "signIn": "Đăng nhập để xem công việc",
+    "tasksUnavailable": "Không tải được công việc",
+    "open": "Mở Bebo Productivity",
+    "pin": "Giữ trên các cửa sổ khác",
+    "unpin": "Giữ sau các cửa sổ khác",
+    "hide": "Ẩn tiện ích (hiện lại từ khay)",
+    "unavailable": "Không tải được thời gian hôm nay",
+    "openTasks": "Công việc đang mở: {{count}}",
+    "overdueCount": "Quá hạn: {{count}}",
+    "late": "Quá hạn",
+    "today": "Hôm nay",
+    "qodoUnavailable": "Hiện không kết nối được với Qodo",
+    "qodoNoAccount": "Không có tài khoản Qodo với email của bạn",
+    "workToday": "Việc bạn đã làm hôm nay",
+    "workYesterday": "Việc bạn đã làm hôm qua",
+    "workNone": "Hiển thị sau khi ngày của bạn được phân tích",
+    "fromManagement": "Từ quản lý",
+    "tasksClear": "Không có công việc đang mở"
+  },
+  "notice": {
+    "message": "Tin nhắn từ quản lý",
+    "newTasks": "Công việc mới: {{count}}",
+    "idle": "Không có hoạt động trong {{count}} phút",
+    "idleBody": "Thời gian này được tính là không hoạt động. Dừng lại khi bạn dùng bàn phím hoặc chuột.",
+    "more": "Và {{count}} việc khác",
+    "read": "Tôi đã đọc",
+    "ok": "OK"
   }
 }

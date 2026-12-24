@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::platform::{self, CapabilityRow, Permission};
 use crate::storage::Db;
@@ -160,10 +160,12 @@ pub fn set_locale(
 ) -> Result<(), String> {
     {
         let mut cur = state.current.lock().unwrap();
-        cur.locale = locale;
+        cur.locale = locale.clone();
         crate::settings::save(&state.path, &cur).map_err(err)?;
     }
     crate::tray::relabel(&app);
+    let _ = app.emit("locale-changed", locale);
+    crate::notices::refresh(&app);
     Ok(())
 }
 
@@ -179,6 +181,8 @@ pub fn set_settings(
     // so preserve the persisted value instead of letting serde's default reset it.
     let persisted = state.current.lock().unwrap().clone();
     value.locale = persisted.locale.clone();
+    // Same for the widget: it saves its own position and switches.
+    value.widget = persisted.widget.clone();
     value.managed_locked = persisted.managed_locked;
     // The still-capture retirement is not a user setting. Only apply_org_policy
     // may change it, so a settings payload -- however it was constructed -- can
@@ -344,6 +348,7 @@ pub fn dashboard_data(
     from_ts: i64,
     to_ts: i64,
     db: State<Arc<Db>>,
+    control: State<Arc<TrackerControl>>,
 ) -> Result<DashboardData, String> {
     let samples = db.activity_between(from_ts, to_ts).map_err(err)?;
 
@@ -367,9 +372,10 @@ pub fn dashboard_data(
     by_app.sort_by_key(|app| std::cmp::Reverse(app.total_s));
     let top_app = by_app.first().map(|a| a.app_name.clone());
 
-    // The timeline's active time once it has any; app time until then (it is
-    // written in chunks of up to five minutes).
-    let (active_s, idle_s) = db.os_state_totals(from_ts, to_ts).map_err(err)?;
+    // The timeline's active time once it has any, app time until then. The
+    // interval still open is included, so this matches the desktop widget.
+    let open = *control.open_state.read().unwrap();
+    let (active_s, idle_s) = db.os_state_totals(from_ts, to_ts, open).map_err(err)?;
     if active_s > 0 {
         total_active_s = active_s;
     }
@@ -792,7 +798,95 @@ pub async fn task_action(
             .stop_requested
             .store(false, std::sync::atomic::Ordering::Release);
     }
+    let _ = app.emit("tasks-changed", ());
+    crate::notices::refresh(&app);
     Ok(task)
+}
+
+// ---------- desktop widget ----------
+
+#[derive(Serialize)]
+pub struct WidgetTotals {
+    pub active_s: i64,
+    pub idle_s: i64,
+    /// Active seconds in each hour since `from_ts`.
+    pub hours: Vec<i64>,
+}
+
+/// Active and idle seconds in `[from_ts, to_ts)`, up to this moment.
+#[tauri::command]
+pub fn widget_totals(
+    from_ts: i64,
+    to_ts: i64,
+    db: State<Arc<Db>>,
+    control: State<Arc<TrackerControl>>,
+) -> Result<WidgetTotals, String> {
+    let open = *control.open_state.read().unwrap();
+    let (active_s, idle_s) = db.os_state_totals(from_ts, to_ts, open).map_err(err)?;
+    let hours = db.active_by_hour(from_ts, to_ts, open).map_err(err)?;
+    Ok(WidgetTotals {
+        active_s,
+        idle_s,
+        hours,
+    })
+}
+
+#[tauri::command]
+pub fn set_widget_pinned(pinned: bool, app: tauri::AppHandle) {
+    crate::widget::set_pinned(&app, pinned);
+}
+
+#[tauri::command]
+pub fn hide_widget(app: tauri::AppHandle) {
+    crate::widget::set_enabled(&app, false);
+}
+
+/// What the widget shows from the server, limited to what the owner allows.
+#[tauri::command]
+pub fn widget_feed(
+    settings: State<Arc<crate::settings::SettingsState>>,
+    notices: State<Arc<crate::notices::NoticeState>>,
+) -> crate::notices::WidgetView {
+    crate::notices::view(&settings, &notices)
+}
+
+/// `notice` is "idle", "tasks" or a message id.
+#[tauri::command]
+pub fn dismiss_notice(
+    notice: String,
+    app: tauri::AppHandle,
+    state: State<Arc<crate::notices::NoticeState>>,
+) {
+    state.dismiss(&app, &notice);
+}
+
+/// Open a task where it lives: in Qodo, or in this app. The page names the task;
+/// the address comes from the server's own answer.
+#[tauri::command]
+pub fn open_task(
+    task: String,
+    app: tauri::AppHandle,
+    state: State<Arc<crate::notices::NoticeState>>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    match state.task_url(&task) {
+        Some(url) => app.opener().open_url(url, None::<&str>).map_err(err),
+        None => {
+            crate::tray::show_main(&app);
+            Ok(())
+        }
+    }
+}
+
+/// Size the widget to its content.
+#[tauri::command]
+pub async fn fit_card(width: f64, height: f64, window: tauri::WebviewWindow) {
+    crate::widget::fit(&window, width, height);
+}
+
+#[tauri::command]
+pub fn open_main(app: tauri::AppHandle) {
+    crate::tray::show_main(&app);
 }
 
 // ---------- sync status (task 53) ----------

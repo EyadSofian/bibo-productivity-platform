@@ -24,8 +24,9 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Badge, Card, Dialog, Empty, ErrorNote, LoadingRows, Segmented, Tabs, Toggle } from "../ui/kit";
 import { PageMotion } from "../ui/motion";
 import { LOCALES } from "../i18n";
+import { WidgetSettings } from "./WidgetSettings";
 
-type Tab = "general" | "schedules" | "organization";
+type Tab = "general" | "widget" | "schedules" | "organization";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
@@ -44,11 +45,12 @@ export default function Settings() {
           label={t("settings.title")}
           tabs={[
             { value: "general", label: t("settings.general"), icon: "settings" },
+            { value: "widget", label: t("widget.tab"), icon: "bell" },
             { value: "schedules", label: t("settings.schedules"), icon: "calendar" },
             { value: "organization", label: t("settings.organization"), icon: "building" },
           ]}
         />
-        {tab === "general" ? <General /> : tab === "schedules" ? <Schedules /> : <Organization />}
+        {tab === "general" ? <General /> : tab === "widget" ? <WidgetSettings /> : tab === "schedules" ? <Schedules /> : <Organization />}
       </section>
     </PageMotion>
   );

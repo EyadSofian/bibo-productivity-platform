@@ -56,9 +56,36 @@ export interface Business {
   allow_employee_override: boolean;
   screenshot_mode: string; // normalize to ScreenshotMode before comparing
   screenshot_skip_apps: string[];
+  widget_enabled: boolean;
+  widget_sections: WidgetSection[];
+  notify_new_tasks: boolean;
+  /** Minutes without input before the employee is told; 0 = never. */
+  idle_alert_minutes: number;
+}
+
+/** A part of the desktop widget an owner can show or hide. */
+export type WidgetSection = "hours" | "idle" | "task" | "tasks" | "summary" | "messages";
+
+export interface SentMessage {
+  id: string;
+  body: string;
+  created_at: string;
+  /** User ids it was sent to. */
+  recipients: string[];
+  read_count: number;
+}
+
+export interface WidgetOverview {
+  /** Whether employees' Qodo tasks reach the widget. */
+  qodo_linked: boolean;
+  messages: SentMessage[];
 }
 
 export interface BusinessSettingsPatch {
+  widget_enabled?: boolean;
+  widget_sections?: WidgetSection[];
+  notify_new_tasks?: boolean;
+  idle_alert_minutes?: number;
   screenshot_retention_days?: number | null;
   screenshot_interval_s?: number;
   idle_threshold_s?: number;

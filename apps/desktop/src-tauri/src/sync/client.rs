@@ -190,6 +190,77 @@ pub struct MyWork {
     pub built_at: Option<String>,
 }
 
+/// `GET /v1/me/widget`: everything the desktop widget shows about the signed-in
+/// person. `managed` is false for someone in no single company.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetFeed {
+    pub managed: bool,
+    pub settings: WidgetPolicy,
+    pub messages: Vec<FeedMessage>,
+    /// Most urgent first.
+    pub tasks: Vec<FeedTask>,
+    pub task_counts: TaskCounts,
+    /// off | ok | no_account | unavailable
+    pub qodo: String,
+    pub work: FeedWork,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetPolicy {
+    pub enabled: bool,
+    pub sections: Vec<String>,
+    pub notify_new_tasks: bool,
+    pub idle_alert_minutes: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedMessage {
+    pub id: String,
+    pub body: String,
+    pub created_at: String,
+    pub read: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedTask {
+    pub id: String,
+    /// "qodo" | "bibo"
+    pub source: String,
+    pub title: String,
+    pub due_date: Option<String>,
+    pub overdue: bool,
+    pub due_today: bool,
+    pub running: bool,
+    pub url: String,
+    pub tracked_seconds: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskCounts {
+    pub open: i64,
+    pub overdue: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedWork {
+    /// "today" | "yesterday" | "" when nothing has been analysed.
+    pub day: String,
+    pub items: Vec<FeedWorkItem>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedWorkItem {
+    pub title: String,
+    pub minutes: i64,
+}
+
 #[derive(Deserialize)]
 struct TasksResp {
     tasks: Vec<EmployeeTask>,
@@ -703,6 +774,62 @@ impl BackendClient {
             return resp.json().await.map_err(|e| e.to_string());
         }
         Err("my_work: unreachable retry exhaustion".into())
+    }
+
+    pub async fn widget_feed(
+        &self,
+        from_ts: i64,
+        to_ts: i64,
+        lang: &str,
+    ) -> Result<WidgetFeed, String> {
+        let mut token = self.access_token()?;
+        for attempt in 0..2 {
+            let resp = self
+                .http
+                .get(self.url("/v1/me/widget"))
+                .query(&[
+                    ("from", from_ts.to_string()),
+                    ("to", to_ts.to_string()),
+                    ("lang", lang.to_string()),
+                ])
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(net_err)?;
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                token = self.refresh(&token).await?;
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(status_err(resp).await);
+            }
+            return resp.json().await.map_err(|e| e.to_string());
+        }
+        Err("widget_feed: unreachable retry exhaustion".into())
+    }
+
+    /// Tell the server this person confirmed a message. One that is gone (404)
+    /// needs no retry.
+    pub async fn read_message(&self, id: &str) -> Result<(), String> {
+        let mut token = self.access_token()?;
+        for attempt in 0..2 {
+            let resp = self
+                .http
+                .post(self.url(&format!("/v1/me/messages/{id}/read")))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(net_err)?;
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                token = self.refresh(&token).await?;
+                continue;
+            }
+            if resp.status().is_success() || resp.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(());
+            }
+            return Err(status_err(resp).await);
+        }
+        Err("read_message: unreachable retry exhaustion".into())
     }
 
     pub async fn task_action(

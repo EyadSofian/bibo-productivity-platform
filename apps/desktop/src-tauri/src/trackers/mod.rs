@@ -93,6 +93,8 @@ pub struct TrackerControl {
     /// The background-work sampler (ticket 168) may run: first-run consent on
     /// Windows, always on macOS (it reads only the user's own processes' CPU time).
     pub background_work_consented: AtomicBool,
+    /// The device-state interval still being measured, for live totals.
+    pub open_state: RwLock<Option<os_state::OpenInterval>>,
 }
 
 impl TrackerControl {
@@ -116,6 +118,7 @@ impl TrackerControl {
             remote_ladder_rung: AtomicUsize::new(0),
             display_context_consented: AtomicBool::new(!cfg!(target_os = "windows")),
             background_work_consented: AtomicBool::new(!cfg!(target_os = "windows")),
+            open_state: RwLock::new(None),
         }
     }
 
@@ -1304,6 +1307,7 @@ fn run(db: Arc<Db>, control: Arc<TrackerControl>, went_idle: std::sync::mpsc::Se
                 crate::obs::capture_error(&e);
             }
         }
+        *control.open_state.write().unwrap() = states.open_interval(idle);
     }
 }
 

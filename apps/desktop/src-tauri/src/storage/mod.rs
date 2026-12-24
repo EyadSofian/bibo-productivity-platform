@@ -15,6 +15,8 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::trackers::os_state::OpenInterval;
+
 /// Latest schema version. Bump when adding a migration below.
 const SCHEMA_VERSION: i64 = 7;
 
@@ -807,16 +809,71 @@ impl Db {
 
     /// Seconds spent `(active, idle)` inside `[from_ts, to_ts)`. Intervals that
     /// straddle an edge count only for the part inside, as on the dashboard.
-    pub fn os_state_totals(&self, from_ts: i64, to_ts: i64) -> Result<(i64, i64)> {
+    ///
+    /// `open` is the interval still being measured. It counts only past the end of
+    /// the last stored one, so an interval that was just written is not counted twice.
+    pub fn os_state_totals(
+        &self,
+        from_ts: i64,
+        to_ts: i64,
+        open: Option<OpenInterval>,
+    ) -> Result<(i64, i64)> {
         let conn = self.conn.lock().unwrap();
-        conn.query_row(
+        let (active, idle, stored_until): (i64, i64, i64) = conn.query_row(
             "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN d END), 0),
-                    COALESCE(SUM(CASE WHEN state = 'idle' THEN d END), 0)
-             FROM (SELECT state, MIN(ts + duration_s, ?2) - MAX(ts, ?1) AS d
+                    COALESCE(SUM(CASE WHEN state = 'idle' THEN d END), 0),
+                    COALESCE(MAX(e), ?1)
+             FROM (SELECT state, ts + duration_s AS e,
+                          MIN(ts + duration_s, ?2) - MAX(ts, ?1) AS d
                    FROM os_state WHERE ts < ?2 AND ts + duration_s > ?1)",
             params![from_ts, to_ts],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let (open_active, open_idle) =
+            open.map_or((0, 0), |o| o.totals(from_ts.max(stored_until), to_ts));
+        Ok((active + open_active, idle + open_idle))
+    }
+
+    /// Active seconds in each hour of `[from_ts, to_ts)`; the last hour is the one
+    /// still running. Adds up to the active half of [`Self::os_state_totals`].
+    pub fn active_by_hour(
+        &self,
+        from_ts: i64,
+        to_ts: i64,
+        open: Option<OpenInterval>,
+    ) -> Result<Vec<i64>> {
+        use crate::trackers::os_state::OsState;
+        const HOUR: i64 = 3600;
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT state = 'active', ts, ts + duration_s
+             FROM os_state WHERE ts < ?2 AND ts + duration_s > ?1",
+        )?;
+        let mut spans = stmt
+            .query_map(params![from_ts, to_ts], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<Vec<(bool, i64, i64)>>>()?;
+        if let Some(o) = open {
+            let stored_until = spans.iter().map(|s| s.2).max().unwrap_or(from_ts);
+            spans.push((
+                o.state == OsState::Active,
+                o.start_ts.max(stored_until),
+                o.end_ts,
+            ));
+        }
+        let hours = ((to_ts - from_ts).max(0) + HOUR - 1) / HOUR;
+        Ok((0..hours)
+            .map(|h| {
+                let start = from_ts + h * HOUR;
+                let end = (start + HOUR).min(to_ts);
+                spans
+                    .iter()
+                    .filter(|(active, ..)| *active)
+                    .map(|(_, s, e)| ((*e).min(end) - (*s).max(start)).max(0))
+                    .sum()
+            })
+            .collect())
     }
 
     pub fn pending_os_states(&self, limit: i64) -> Result<Vec<PendingOsState>> {
@@ -1630,13 +1687,14 @@ mod tests {
 
     #[test]
     fn os_state_totals_clip_to_the_window_and_ignore_sleep() {
+        use crate::trackers::os_state::OsState;
         let db = Db::open_in_memory().unwrap();
         let row = |ts, state: &str, duration_s| OsStateRow {
             ts,
             state: state.into(),
             duration_s,
         };
-        assert_eq!(db.os_state_totals(1000, 2000).unwrap(), (0, 0));
+        assert_eq!(db.os_state_totals(1000, 2000, None).unwrap(), (0, 0));
         db.insert_os_states(&[
             row(900, "active", 200),     // 100 s inside
             row(1100, "idle", 300),      // all inside
@@ -1645,6 +1703,46 @@ mod tests {
             row(2000, "idle", 50),       // starts at the end: outside
         ])
         .unwrap();
-        assert_eq!(db.os_state_totals(1000, 2000).unwrap(), (200, 300));
+        assert_eq!(db.os_state_totals(1000, 2000, None).unwrap(), (200, 300));
+
+        // The open interval counts only past what is stored (2400 here).
+        let open = |start_ts, end_ts| {
+            Some(OpenInterval {
+                state: OsState::Active,
+                start_ts,
+                end_ts,
+            })
+        };
+        assert_eq!(db.os_state_totals(1000, 3000, None).unwrap(), (600, 350));
+        assert_eq!(db.os_state_totals(1000, 3000, open(1900, 2400)).unwrap(), (600, 350));
+        assert_eq!(db.os_state_totals(1000, 3000, open(2400, 2460)).unwrap(), (660, 350));
+    }
+
+    #[test]
+    fn active_time_splits_across_hours_and_matches_the_total() {
+        use crate::trackers::os_state::OsState;
+        let db = Db::open_in_memory().unwrap();
+        assert!(db.active_by_hour(0, 0, None).unwrap().is_empty());
+        assert_eq!(db.active_by_hour(0, 3601, None).unwrap(), [0, 0]);
+        let row = |ts, state: &str, duration_s| OsStateRow {
+            ts,
+            state: state.into(),
+            duration_s,
+        };
+        db.insert_os_states(&[
+            row(-100, "active", 200),   // 100 s inside
+            row(3500, "active", 300),   // 100 s, then 200 s
+            row(3800, "idle", 1000),
+        ])
+        .unwrap();
+        let open = Some(OpenInterval {
+            state: OsState::Active,
+            start_ts: 4000, // overlaps what is stored until 4800
+            end_ts: 7300,
+        });
+        let hours = db.active_by_hour(0, 7400, open).unwrap();
+        assert_eq!(hours, [200, 200 + 2400, 100]);
+        let (active, _) = db.os_state_totals(0, 7400, open).unwrap();
+        assert_eq!(hours.iter().sum::<i64>(), active);
     }
 }

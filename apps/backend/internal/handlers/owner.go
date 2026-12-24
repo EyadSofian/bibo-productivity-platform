@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"ctracking/backend/internal/auth"
+	"ctracking/backend/internal/live"
 	"ctracking/backend/internal/store"
 
 	"github.com/gin-gonic/gin"
@@ -21,11 +23,18 @@ type OwnerHandler struct {
 	// managed device stops capturing stills on its next policy fetch. See
 	// config.LegacyStillCaptureEnabled.
 	legacyStillCapture bool
+	commands           *live.CommandBus // nil in tests: agents then just poll
 }
 
 // NewOwnerHandler wires the owner handler.
 func NewOwnerHandler(s *store.Store, tok *auth.Manager, legacyStillCapture bool) *OwnerHandler {
 	return &OwnerHandler{store: s, tok: tok, legacyStillCapture: legacyStillCapture}
+}
+
+// WithCommands lets a widget settings change reach running agents at once.
+func (h *OwnerHandler) WithCommands(bus *live.CommandBus) *OwnerHandler {
+	h.commands = bus
+	return h
 }
 
 type createBusinessReq struct {
@@ -208,13 +217,44 @@ func (h *OwnerHandler) UpdateSettings(c *gin.Context) {
 			fields[key] = n
 		}
 	}
-	if raw, ok := body["allow_employee_override"]; ok {
-		var b bool
-		if json.Unmarshal(raw, &b) != nil {
-			badRequest(c, "allow_employee_override must be a boolean")
+	for _, key := range []string{"allow_employee_override", "widget_enabled", "notify_new_tasks"} {
+		if raw, ok := body[key]; ok {
+			var b bool
+			if json.Unmarshal(raw, &b) != nil {
+				badRequest(c, key+" must be a boolean")
+				return
+			}
+			fields[key] = b
+		}
+	}
+	if raw, ok := body["idle_alert_minutes"]; ok {
+		var n int
+		if string(raw) == "null" || json.Unmarshal(raw, &n) != nil || n < 0 || n > 240 {
+			badRequest(c, "idle_alert_minutes must be 0 to 240")
 			return
 		}
-		fields["allow_employee_override"] = b
+		fields["idle_alert_minutes"] = n
+	}
+	if raw, ok := body["widget_sections"]; ok {
+		var picked []string
+		if string(raw) == "null" || json.Unmarshal(raw, &picked) != nil {
+			badRequest(c, "widget_sections must be an array")
+			return
+		}
+		// Stored in the fixed order, once each.
+		sections := []string{}
+		for _, known := range store.WidgetSections {
+			if slices.Contains(picked, known) {
+				sections = append(sections, known)
+			}
+		}
+		for _, p := range picked {
+			if !slices.Contains(store.WidgetSections, p) {
+				badRequest(c, "widget_sections: unknown section")
+				return
+			}
+		}
+		fields["widget_sections"] = sections
 	}
 	if raw, ok := body["screenshot_mode"]; ok {
 		var m string
@@ -245,6 +285,12 @@ func (h *OwnerHandler) UpdateSettings(c *gin.Context) {
 	if err := h.store.UpdateBusinessSettings(c.Request.Context(), c.Param("id"), fields); err != nil {
 		serverError(c, err)
 		return
+	}
+	for _, key := range []string{"widget_enabled", "widget_sections", "notify_new_tasks", "idle_alert_minutes"} {
+		if _, changed := fields[key]; changed {
+			wakeWidgets(c.Request.Context(), h.store, h.commands, c.Param("id"), nil)
+			break
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
@@ -293,9 +339,11 @@ func (h *OwnerHandler) stillCaptureEnabled() bool { return h.legacyStillCapture 
 
 // requireOwner verifies the authenticated caller owns the :id business. It writes
 // the appropriate error response and returns false when not allowed.
-func (h *OwnerHandler) requireOwner(c *gin.Context) bool {
+func (h *OwnerHandler) requireOwner(c *gin.Context) bool { return requireBusinessOwner(c, h.store) }
+
+func requireBusinessOwner(c *gin.Context, s *store.Store) bool {
 	userID, _ := auth.UserID(c)
-	biz, err := h.store.GetBusiness(c.Request.Context(), c.Param("id"))
+	biz, err := s.GetBusiness(c.Request.Context(), c.Param("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "business not found"})
 		return false

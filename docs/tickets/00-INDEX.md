@@ -246,3 +246,5 @@ packaged for the Web Store, and three production releases (1.2.0 → 1.3.0 → 1
 172. Owner can reset an employee's password from the employee page (shown once, ends all sessions, audited) — **Deployed 2026-12-22**
 173. Employees see their own day in the desktop app (active, idle, what they worked on, finished tasks); Settings, Permissions and Browser tabs removed — **Backend deployed; Windows 1.6.17 published (manual); Mac with 1.6.18**
 174. Live view on Intel Macs: the publisher could not find the system Swift libraries and exited at launch — **Fixed in 1.6.18 (Mac)**
+175. Desktop widget: active time, idle time, tracking state and current task in a small desktop window (Mac + Windows), live totals include the interval still open — **1.6.19 (Windows needs a hands-on check)**
+176. Widget: owner control from Settings, messages and alerts (new task, idle), Qodo tasks and the AI's list of the day's work — **1.6.19 (Qodo tasks need their variables on the server)**

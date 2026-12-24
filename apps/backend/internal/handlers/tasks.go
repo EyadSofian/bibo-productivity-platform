@@ -7,15 +7,21 @@ import (
 	"time"
 
 	"ctracking/backend/internal/auth"
+	"ctracking/backend/internal/live"
 	"ctracking/backend/internal/store"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
-type TaskHandler struct{ store *store.Store }
+type TaskHandler struct {
+	store    *store.Store
+	commands *live.CommandBus
+}
 
-func NewTaskHandler(s *store.Store) *TaskHandler { return &TaskHandler{store: s} }
+func NewTaskHandler(s *store.Store, bus *live.CommandBus) *TaskHandler {
+	return &TaskHandler{store: s, commands: bus}
+}
 
 type createTaskReq struct {
 	BusinessID       string     `json:"business_id"`
@@ -80,6 +86,7 @@ func (h *TaskHandler) Create(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
+	wakeWidgets(c.Request.Context(), h.store, h.commands, req.BusinessID, []string{req.AssigneeUserID})
 	c.JSON(http.StatusCreated, gin.H{"task": item})
 }
 

@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager,
 };
@@ -25,6 +25,7 @@ const TRAY_ID: &str = "main";
 /// them (on a language change). Managed in Tauri state.
 struct MenuItems {
     open: MenuItem<tauri::Wry>,
+    widget: CheckMenuItem<tauri::Wry>,
     start: MenuItem<tauri::Wry>,
     stop: MenuItem<tauri::Wry>,
     version: MenuItem<tauri::Wry>,
@@ -78,6 +79,16 @@ fn tr(locale: &str, key: &str) -> String {
             "Ouvrir l'interface",
             "Abrir la interfaz",
             "فتح الواجهة الرئيسية",
+        ),
+        "widget" => s(
+            "Show desktop widget",
+            "显示桌面小组件",
+            "デスクトップウィジェットを表示",
+            "Hiện tiện ích trên màn hình",
+            "Tampilkan widget desktop",
+            "Afficher le widget de bureau",
+            "Mostrar el widget de escritorio",
+            "إظهار الويدجت على سطح المكتب",
         ),
         "start" => s(
             "Start",
@@ -230,6 +241,14 @@ fn icon_for(state: State) -> tauri::image::Image<'static> {
 pub fn build(app: &AppHandle, control: Arc<TrackerControl>) -> tauri::Result<()> {
     let loc = current_locale(app);
     let open = MenuItem::with_id(app, "open", tr(&loc, "open"), true, None::<&str>)?;
+    let widget = CheckMenuItem::with_id(
+        app,
+        "widget",
+        tr(&loc, "widget"),
+        true,
+        crate::widget::is_enabled(app),
+        None::<&str>,
+    )?;
     // Start resumes tracking, but only from the dashboard (disabled during
     // welcome/login/onboarding — see IN_SETUP). BRI-22
     let start = MenuItem::with_id(app, "start", tr(&loc, "start"), false, None::<&str>)?;
@@ -246,6 +265,7 @@ pub fn build(app: &AppHandle, control: Arc<TrackerControl>) -> tauri::Result<()>
         app,
         &[
             &open,
+            &widget,
             &PredefinedMenuItem::separator(app)?,
             &start,
             &stop,
@@ -261,6 +281,7 @@ pub fn build(app: &AppHandle, control: Arc<TrackerControl>) -> tauri::Result<()>
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_main(app),
+            "widget" => crate::widget::set_enabled(app, !crate::widget::is_enabled(app)),
             "start" => {
                 set_user_paused(app, false);
             }
@@ -283,6 +304,7 @@ pub fn build(app: &AppHandle, control: Arc<TrackerControl>) -> tauri::Result<()>
     // re-translate all items when the language changes.
     app.manage(MenuItems {
         open,
+        widget,
         start,
         stop,
         version,
@@ -307,6 +329,22 @@ pub fn set_in_setup(app: &AppHandle, in_setup: bool) {
         .try_state::<Arc<TrackerControl>>()
         .is_some_and(|c| c.managed_locked.load(Ordering::Relaxed));
     set_paused(app, in_setup && !managed);
+    crate::widget::sync(app);
+    crate::notices::refresh(app);
+}
+
+/// Whether the person is still on the welcome/login/onboarding surfaces.
+pub fn in_setup() -> bool {
+    IN_SETUP.load(Ordering::Relaxed)
+}
+
+/// Mirror whether the widget is on in the tray checkbox, greyed out when the
+/// organization turned it off.
+pub fn set_widget_checked(app: &AppHandle, checked: bool, allowed: bool) {
+    if let Some(items) = app.try_state::<MenuItems>() {
+        let _ = items.widget.set_checked(checked && allowed);
+        let _ = items.widget.set_enabled(allowed);
+    }
 }
 
 /// Show + focus the main window (it may be hidden in menu-bar-only mode).
@@ -410,6 +448,7 @@ pub fn relabel(app: &AppHandle) {
     let loc = current_locale(app);
     if let Some(items) = app.try_state::<MenuItems>() {
         let _ = items.open.set_text(tr(&loc, "open"));
+        let _ = items.widget.set_text(tr(&loc, "widget"));
         let _ = items.start.set_text(tr(&loc, "start"));
         let _ = items.stop.set_text(tr(&loc, "stop"));
         let _ = items.version.set_text(version_label(app, &loc));

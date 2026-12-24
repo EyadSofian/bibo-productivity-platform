@@ -43,5 +43,37 @@
     "signOut": "Se déconnecter",
     "localTooltip": "Personnel, local uniquement — sans compte",
     "setupAgainTooltip": "Connectez-vous avec un compte d'équipe ou de famille"
+  },
+  "widget": {
+    "activeToday": "Actif aujourd'hui",
+    "idle": "Inactif",
+    "noTask": "Aucune tâche en cours",
+    "signIn": "Connectez-vous pour voir votre tâche",
+    "tasksUnavailable": "Impossible de charger les tâches",
+    "open": "Ouvrir Bebo Productivity",
+    "pin": "Garder au-dessus des fenêtres",
+    "unpin": "Garder derrière les fenêtres",
+    "hide": "Masquer le widget (à réafficher depuis l'icône)",
+    "unavailable": "Impossible de charger le temps du jour",
+    "openTasks": "Tâches ouvertes : {{count}}",
+    "overdueCount": "En retard : {{count}}",
+    "late": "En retard",
+    "today": "Aujourd'hui",
+    "qodoUnavailable": "Qodo est injoignable pour le moment",
+    "qodoNoAccount": "Aucun compte Qodo avec votre e-mail",
+    "workToday": "Votre travail aujourd'hui",
+    "workYesterday": "Votre travail hier",
+    "workNone": "Apparaît après l'analyse de votre journée",
+    "fromManagement": "De la direction",
+    "tasksClear": "Aucune tâche ouverte"
+  },
+  "notice": {
+    "message": "Message de la direction",
+    "newTasks": "Nouvelles tâches : {{count}}",
+    "idle": "Aucune activité depuis {{count}} minutes",
+    "idleBody": "Ce temps compte comme inactif. Il s'arrête dès que vous utilisez le clavier ou la souris.",
+    "more": "Et {{count}} de plus",
+    "read": "J'ai lu",
+    "ok": "OK"
   }
 }

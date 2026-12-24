@@ -20,6 +20,7 @@ import (
 	recordingstore "ctracking/backend/internal/media/s3store"
 	"ctracking/backend/internal/middleware"
 	"ctracking/backend/internal/obs"
+	"ctracking/backend/internal/qodo"
 	"ctracking/backend/internal/retention"
 	"ctracking/backend/internal/store"
 
@@ -97,7 +98,13 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	liveViewH := handlers.NewLiveViewHandler(st, liveHub, liveCommands)
 	monitoringProfileH := handlers.NewMonitoringProfileHandler(st)
 	organizationH := handlers.NewOrganizationHandler(st)
-	taskH := handlers.NewTaskHandler(st)
+	taskH := handlers.NewTaskHandler(st, liveCommands)
+	ownerH.WithCommands(liveCommands)
+	qodoClient, err := qodo.New(cfg.QodoURL, cfg.QodoBridgeSecret, cfg.QodoBusinessID)
+	if err != nil {
+		obs.Warn("Qodo tasks are not linked", "err", err)
+	}
+	widgetH := handlers.NewWidgetHandler(st, liveCommands, qodoClient)
 	downloadsH := handlers.NewDownloadsHandler(st, cfg.StaticDir)
 	keepaliveH := handlers.NewKeepaliveHandler(cfg.KeepaliveToken)
 
@@ -149,6 +156,8 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed := v1.Group("", tok.Required())
 	authed.GET("/me", authH.Me)
 	authed.GET("/me/work", reportsH.OwnWork)
+	authed.GET("/me/widget", widgetH.Feed)
+	authed.POST("/me/messages/:message_id/read", widgetH.ReadMessage)
 	authed.POST("/auth/logout", authH.Logout)
 
 	// Owner: business + employee management.
@@ -158,6 +167,9 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.GET("/businesses/:id/join-code", ownerH.JoinCode)
 	authed.POST("/businesses/:id/join-code/rotate", ownerH.RotateJoinCode)
 	authed.PATCH("/businesses/:id/settings", ownerH.UpdateSettings)
+	// Desktop widget: messages to employees and the state of the Qodo link.
+	authed.GET("/businesses/:id/widget", widgetH.Overview)
+	authed.POST("/businesses/:id/messages", widgetH.SendMessage)
 	authed.POST("/businesses/:id/screenshots/cleanup", retentionH.Cleanup)
 	authed.POST("/employees", ownerH.CreateEmployee)
 	// Its own limiter: each reset hashes a password.

@@ -43,5 +43,37 @@
     "signOut": "退出登录",
     "localTooltip": "个人本地模式 — 无账户",
     "setupAgainTooltip": "使用团队或家庭账户登录"
+  },
+  "widget": {
+    "activeToday": "今日活跃",
+    "idle": "空闲",
+    "noTask": "没有进行中的任务",
+    "signIn": "登录以查看任务",
+    "tasksUnavailable": "无法加载任务",
+    "open": "打开 Bebo Productivity",
+    "pin": "置于其他窗口之上",
+    "unpin": "置于其他窗口之后",
+    "hide": "隐藏小组件（可从托盘重新显示）",
+    "unavailable": "无法加载今日时间",
+    "openTasks": "未完成任务：{{count}}",
+    "overdueCount": "已逾期：{{count}}",
+    "late": "已逾期",
+    "today": "今天",
+    "qodoUnavailable": "目前无法连接 Qodo",
+    "qodoNoAccount": "没有使用您邮箱的 Qodo 账号",
+    "workToday": "您今天的工作",
+    "workYesterday": "您昨天的工作",
+    "workNone": "分析您的一天后显示",
+    "fromManagement": "来自管理层",
+    "tasksClear": "没有未完成任务"
+  },
+  "notice": {
+    "message": "来自管理层的消息",
+    "newTasks": "新任务：{{count}}",
+    "idle": "{{count}} 分钟无操作",
+    "idleBody": "这段时间计为空闲。使用键盘或鼠标后停止。",
+    "more": "还有 {{count}} 个",
+    "read": "我已阅读",
+    "ok": "好"
   }
 }

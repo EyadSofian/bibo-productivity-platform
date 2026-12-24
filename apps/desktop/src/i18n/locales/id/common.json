@@ -43,5 +43,37 @@
     "signOut": "Keluar",
     "localTooltip": "Pribadi, hanya lokal — tanpa akun",
     "setupAgainTooltip": "Masuk dengan akun tim atau keluarga"
+  },
+  "widget": {
+    "activeToday": "Aktif hari ini",
+    "idle": "Diam",
+    "noTask": "Tidak ada tugas berjalan",
+    "signIn": "Masuk untuk melihat tugas Anda",
+    "tasksUnavailable": "Tidak dapat memuat tugas",
+    "open": "Buka Bebo Productivity",
+    "pin": "Tetap di atas jendela lain",
+    "unpin": "Tetap di belakang jendela lain",
+    "hide": "Sembunyikan widget (tampilkan lagi dari baki)",
+    "unavailable": "Tidak dapat memuat waktu hari ini",
+    "openTasks": "Tugas terbuka: {{count}}",
+    "overdueCount": "Terlambat: {{count}}",
+    "late": "Terlambat",
+    "today": "Hari ini",
+    "qodoUnavailable": "Qodo tidak dapat dihubungi saat ini",
+    "qodoNoAccount": "Tidak ada akun Qodo dengan email Anda",
+    "workToday": "Pekerjaan Anda hari ini",
+    "workYesterday": "Pekerjaan Anda kemarin",
+    "workNone": "Muncul setelah hari Anda dianalisis",
+    "fromManagement": "Dari manajemen",
+    "tasksClear": "Tidak ada tugas terbuka"
+  },
+  "notice": {
+    "message": "Pesan dari manajemen",
+    "newTasks": "Tugas baru: {{count}}",
+    "idle": "Tidak ada aktivitas selama {{count}} menit",
+    "idleBody": "Waktu ini dihitung sebagai menganggur. Berhenti saat Anda memakai keyboard atau mouse.",
+    "more": "Dan {{count}} lagi",
+    "read": "Sudah dibaca",
+    "ok": "OK"
   }
 }

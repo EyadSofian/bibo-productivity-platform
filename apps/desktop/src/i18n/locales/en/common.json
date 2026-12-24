@@ -43,5 +43,37 @@
     "signOut": "Sign out",
     "localTooltip": "Personal, local-only — no account",
     "setupAgainTooltip": "Sign in with a team or family account"
+  },
+  "widget": {
+    "activeToday": "Active today",
+    "idle": "Idle",
+    "noTask": "No task in progress",
+    "signIn": "Sign in to see your task",
+    "tasksUnavailable": "Can't load tasks",
+    "open": "Open Bebo Productivity",
+    "pin": "Keep above other windows",
+    "unpin": "Keep behind other windows",
+    "hide": "Hide widget (show it again from the tray)",
+    "unavailable": "Can't load today's time",
+    "openTasks": "Open tasks: {{count}}",
+    "overdueCount": "Overdue: {{count}}",
+    "late": "Overdue",
+    "today": "Today",
+    "qodoUnavailable": "Can't reach Qodo right now",
+    "qodoNoAccount": "No Qodo account with your email",
+    "workToday": "What you worked on today",
+    "workYesterday": "What you worked on yesterday",
+    "workNone": "Appears after your day is analysed",
+    "fromManagement": "From management",
+    "tasksClear": "No open tasks"
+  },
+  "notice": {
+    "message": "Message from management",
+    "newTasks": "New tasks: {{count}}",
+    "idle": "No activity for {{count}} minutes",
+    "idleBody": "This time counts as idle. It stops when you use the keyboard or mouse.",
+    "more": "And {{count}} more",
+    "read": "I've read it",
+    "ok": "OK"
   }
 }

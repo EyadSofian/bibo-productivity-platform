@@ -18,6 +18,7 @@ import { Login, type ManagedConfig, type Session } from "./screens/Login";
 import { Welcome } from "./screens/Welcome";
 import { Onboarding } from "./screens/Onboarding";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { useTheme } from "./theme";
 import { AppTrayMenu } from "./components/AppTrayMenu";
 import { EmployeeStatus } from "./components/EmployeeStatus";
 
@@ -88,16 +89,6 @@ const PauseBars = () => (
     <rect x="14" y="4" width="4" height="16" rx="1" />
   </svg>
 );
-
-function applyTheme(mode: string) {
-  const root = document.documentElement;
-  if (mode.toLowerCase() === "system") {
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    root.setAttribute("data-theme", dark ? "dark" : "light");
-  } else {
-    root.setAttribute("data-theme", mode.toLowerCase());
-  }
-}
 
 type TrackStatus = "tracking" | "idle" | "paused";
 
@@ -278,14 +269,7 @@ function App() {
   }, [session, refreshFromBackend]);
 
   const theme = settings?.theme ?? "System";
-  useEffect(() => {
-    applyTheme(theme);
-    if (theme.toLowerCase() !== "system") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = () => applyTheme("System");
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [theme]);
+  useTheme(theme);
 
   async function updateSettings(patch: Partial<AppSettings>) {
     if (!settings) return;
