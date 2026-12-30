@@ -1,6 +1,6 @@
 # 177 — Ready calls from the lead distribution system
 
-**Status:** Backend ready, off until its two variables are set. The "I'm ready" button label ships with the next desktop version; 1.6.19 already shows the question and answers it with "I've read it".
+**Status:** Backend ready, off until its two variables are set. The "I'm ready" button label ships with desktop 1.6.20; 1.6.19 already shows the question and answers it with "I've read it".
 
 Before leads are handed out, the distribution system asks the people on shift whether they are ready. The question appears in the desktop widget like any message, and confirming it is the answer.
 
