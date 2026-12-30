@@ -27,7 +27,11 @@ const SEEN_CAP: usize = 1000;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Notice {
-    Message { id: String, body: String },
+    Message {
+        id: String,
+        body: String,
+        action: Option<String>,
+    },
     Tasks { titles: Vec<String>, total: usize },
     Idle { minutes: i64 },
 }
@@ -124,6 +128,7 @@ impl Inner {
                 .map(|m| Notice::Message {
                     id: m.id.clone(),
                     body: m.body.clone(),
+                    action: m.action.clone(),
                 }),
         );
         let new = self.seen.unannounced(feed);
@@ -442,14 +447,15 @@ mod tests {
                 "settings": {"enabled": true, "sections": [], "notify_new_tasks": true, "idle_alert_minutes": 0},
                 "messages": [
                     {"id": "new", "body": "B", "created_at": "", "read": false},
-                    {"id": "old", "body": "A", "created_at": "", "read": false},
+                    {"id": "old", "body": "A", "created_at": "", "read": false, "action": "ready"},
                     {"id": "done", "body": "C", "created_at": "", "read": true}]
             }))),
             ..Inner::default()
         };
         let bodies: Vec<_> = inner.notices();
         assert_eq!(bodies.len(), 2);
-        assert!(matches!(&bodies[0], Notice::Message { id, .. } if id == "old"));
+        assert!(matches!(&bodies[0], Notice::Message { id, action: Some(a), .. } if id == "old" && a == "ready"));
+        assert!(matches!(&bodies[1], Notice::Message { action: None, .. }));
         inner.acked.insert("old".into());
         assert_eq!(inner.notices().len(), 1);
     }

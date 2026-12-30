@@ -74,6 +74,7 @@
     "idleBody": "Ce temps compte comme inactif. Il s'arrête dès que vous utilisez le clavier ou la souris.",
     "more": "Et {{count}} de plus",
     "read": "J'ai lu",
+    "ready": "Je suis prêt",
     "ok": "OK"
   }
 }

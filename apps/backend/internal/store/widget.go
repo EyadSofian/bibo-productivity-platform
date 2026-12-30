@@ -38,6 +38,8 @@ type EmployeeMessage struct {
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
 	Read      bool      `json:"read"`
+	// Action is what confirming means: nil = read, "ready" = ready to start.
+	Action *string `json:"action"`
 }
 
 // SentMessage is a message as the owner sees it.
@@ -54,6 +56,20 @@ type SentMessage struct {
 // have checked that senderID owns the business. A user who is not an active
 // employee of the business fails the whole send with ErrNotFound.
 func (s *Store) SendMessage(ctx context.Context, senderID, businessID, body string, userIDs []string) (string, []string, error) {
+	return s.sendMessage(ctx, &senderID, businessID, body, userIDs, nil, nil)
+}
+
+// SendReadyCall asks these people to confirm they are ready. It has no human
+// sender, and it leaves their widget after ttl whether they answered or not.
+func (s *Store) SendReadyCall(ctx context.Context, businessID, body string, userIDs []string, ttl time.Duration) (string, []string, error) {
+	if len(userIDs) == 0 {
+		return "", nil, ErrNotFound // an empty list means everyone below
+	}
+	action, expires := "ready", time.Now().Add(ttl)
+	return s.sendMessage(ctx, nil, businessID, body, userIDs, &action, &expires)
+}
+
+func (s *Store) sendMessage(ctx context.Context, senderID *string, businessID, body string, userIDs []string, action *string, expires *time.Time) (string, []string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", nil, err
@@ -62,8 +78,8 @@ func (s *Store) SendMessage(ctx context.Context, senderID, businessID, body stri
 
 	var id string
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO employee_messages (business_id, sender_id, body) VALUES ($1, $2, $3) RETURNING id::text`,
-		businessID, senderID, body).Scan(&id); err != nil {
+		`INSERT INTO employee_messages (business_id, sender_id, body, action, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id::text`,
+		businessID, senderID, body, action, expires).Scan(&id); err != nil {
 		return "", nil, err
 	}
 	rows, err := tx.Query(ctx,
@@ -109,11 +125,12 @@ func (s *Store) SentMessages(ctx context.Context, businessID string, limit int) 
 // newest first. Messages of a business they left are not shown.
 func (s *Store) MessagesFor(ctx context.Context, userID, businessID string) ([]EmployeeMessage, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT m.id::text, m.body, m.created_at, r.read_at IS NOT NULL
+		`SELECT m.id::text, m.body, m.created_at, r.read_at IS NOT NULL, m.action
 		   FROM employee_message_recipients r
 		   JOIN employee_messages m ON m.id = r.message_id
 		  WHERE r.user_id = $1 AND m.business_id = $2
 		    AND (r.read_at IS NULL OR m.created_at > now() - interval '7 days')
+		    AND (m.expires_at IS NULL OR m.expires_at > now())
 		  ORDER BY (r.read_at IS NULL) DESC, m.created_at DESC LIMIT 20`, userID, businessID)
 	if err != nil {
 		return nil, err
@@ -137,6 +154,80 @@ func (s *Store) MarkMessageRead(ctx context.Context, userID, messageID string) e
 		return ErrNotFound
 	}
 	return nil
+}
+
+// OdooMember is an active employee found by their Odoo hr.employee id.
+type OdooMember struct {
+	OdooID int
+	UserID string
+	// Versions of the desktop app on their live devices.
+	Versions []string
+	// State is what the device last heard from is doing now: active, idle,
+	// online (tracking paused) or offline. Since is when that began.
+	State string
+	Since *time.Time
+}
+
+// MembersByOdooID finds the active employees of a business behind these Odoo
+// hr.employee ids. Someone without a linked BiBo account is simply missing.
+func (s *Store) MembersByOdooID(ctx context.Context, businessID string, odooIDs []int) ([]OdooMember, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT l.odoo_id, l.user_id::text,
+		        coalesce(array_agg(d.agent_version) FILTER (WHERE d.agent_version IS NOT NULL), '{}'),
+		        coalesce((array_agg(d.presence_state ORDER BY d.presence_seen_at DESC)
+		                  FILTER (WHERE d.presence_seen_at > now() - $3::interval))[1], 'offline'),
+		        to_timestamp((array_agg(d.presence_since ORDER BY d.presence_seen_at DESC)
+		                  FILTER (WHERE d.presence_seen_at > now() - $3::interval))[1])
+		   FROM ai.employee_links l
+		   JOIN memberships m ON m.user_id = l.user_id AND m.business_id = l.business_id
+		    AND m.role = 'employee' AND m.status = 'active'
+		   LEFT JOIN devices d ON d.user_id = l.user_id AND d.business_id = l.business_id AND d.deleted_at IS NULL
+		  WHERE l.business_id = $1 AND l.odoo_id = ANY($2::int[])
+		  GROUP BY l.odoo_id, l.user_id ORDER BY l.odoo_id`, businessID, odooIDs, PresenceOfflineAfter)
+	if err == nil {
+		var out []OdooMember
+		if out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[OdooMember]); err == nil {
+			return out, nil
+		}
+	}
+	if aiSchemaMissing(err) {
+		return nil, nil
+	}
+	return nil, err
+}
+
+// ReadyAnswer is when a person confirmed a ready call.
+type ReadyAnswer struct {
+	OdooID  int       `json:"odoo_id"`
+	ReadyAt time.Time `json:"ready_at"`
+}
+
+// ReadyAnswers returns who confirmed a ready call. Only calls: messages the
+// owner wrote stay between them and their employees.
+func (s *Store) ReadyAnswers(ctx context.Context, businessID, messageID string) ([]ReadyAnswer, error) {
+	var found bool
+	if err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM employee_messages WHERE id = $1 AND business_id = $2 AND action = 'ready')`,
+		messageID, businessID).Scan(&found); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrNotFound
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT l.odoo_id, min(r.read_at)
+		   FROM employee_message_recipients r
+		   JOIN ai.employee_links l ON l.user_id = r.user_id AND l.business_id = $2
+		  WHERE r.message_id = $1 AND r.read_at IS NOT NULL
+		  GROUP BY l.odoo_id ORDER BY l.odoo_id`, messageID, businessID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ReadyAnswer])
+	if out == nil {
+		out = []ReadyAnswer{}
+	}
+	return out, err
 }
 
 // DeviceIDsOf returns the live devices of a business, limited to userIDs when

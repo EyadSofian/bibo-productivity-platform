@@ -74,6 +74,7 @@
     "idleBody": "Thời gian này được tính là không hoạt động. Dừng lại khi bạn dùng bàn phím hoặc chuột.",
     "more": "Và {{count}} việc khác",
     "read": "Tôi đã đọc",
+    "ready": "Tôi sẵn sàng",
     "ok": "OK"
   }
 }

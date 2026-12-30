@@ -88,6 +88,12 @@ type Config struct {
 	QodoURL          string
 	QodoBridgeSecret string
 	QodoBusinessID   string
+
+	// Ready calls from the lead distribution system (ticket 177). Off unless
+	// both are set. The key can send and follow ready calls and see
+	// who is active or idle now, nothing else.
+	ReadyCallKey        string
+	ReadyCallBusinessID string
 }
 
 // Load reads .env (if present) then the process environment. It returns an error
@@ -144,6 +150,9 @@ func Load() (*Config, error) {
 		QodoURL:          strings.TrimSpace(os.Getenv("QODO_URL")),
 		QodoBridgeSecret: strings.TrimSpace(os.Getenv("QODO_BRIDGE_SECRET")),
 		QodoBusinessID:   strings.ToLower(strings.TrimSpace(os.Getenv("QODO_BUSINESS_ID"))),
+
+		ReadyCallKey:        strings.TrimSpace(os.Getenv("READY_CALL_KEY")),
+		ReadyCallBusinessID: strings.ToLower(strings.TrimSpace(os.Getenv("READY_CALL_BUSINESS_ID"))),
 	}
 	for _, p := range getenvList("LDAP_ALLOWED_PORTS") {
 		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {

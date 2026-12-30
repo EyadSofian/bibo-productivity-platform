@@ -74,6 +74,7 @@
     "idleBody": "Este tiempo cuenta como inactivo. Se detiene al usar el teclado o el ratón.",
     "more": "Y {{count}} más",
     "read": "Leído",
+    "ready": "Listo",
     "ok": "Aceptar"
   }
 }

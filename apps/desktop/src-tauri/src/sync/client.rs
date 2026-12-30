@@ -222,6 +222,8 @@ pub struct FeedMessage {
     pub body: String,
     pub created_at: String,
     pub read: bool,
+    /// What confirming means: `None` = read, "ready" = ready to start.
+    pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
