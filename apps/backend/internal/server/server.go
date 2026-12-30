@@ -105,6 +105,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 		obs.Warn("Qodo tasks are not linked", "err", err)
 	}
 	widgetH := handlers.NewWidgetHandler(st, liveCommands, qodoClient)
+	readyCallH, err := handlers.NewReadyCallHandler(st, liveCommands, cfg.ReadyCallKey, cfg.ReadyCallBusinessID)
+	if err != nil {
+		obs.Warn("Ready calls are off", "err", err)
+	}
 	downloadsH := handlers.NewDownloadsHandler(st, cfg.StaticDir)
 	keepaliveH := handlers.NewKeepaliveHandler(cfg.KeepaliveToken)
 
@@ -120,6 +124,15 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	// signed, expiring image links; the signed link alone serves the image.
 	v1.GET("/agent/screenshots", middleware.LoginRateLimit(), agentShotsH.List)
 	v1.GET("/agent/shots/:id", agentShotsH.Image)
+
+	// The lead distribution system: ready calls and who is at their computer.
+	if readyCallH != nil {
+		calls := v1.Group("/agent/ready-calls", readyCallH.Required())
+		calls.GET("", readyCallH.Ping)
+		calls.POST("", readyCallH.Send)
+		calls.GET("/people", readyCallH.People)
+		calls.GET("/:id", readyCallH.Answers)
+	}
 
 	// Public picker (no auth).
 	v1.GET("/public/businesses", authH.PublicBusinesses)

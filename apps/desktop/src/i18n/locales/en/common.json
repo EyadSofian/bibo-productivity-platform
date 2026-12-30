@@ -74,6 +74,7 @@
     "idleBody": "This time counts as idle. It stops when you use the keyboard or mouse.",
     "more": "And {{count}} more",
     "read": "I've read it",
+    "ready": "I'm ready",
     "ok": "OK"
   }
 }

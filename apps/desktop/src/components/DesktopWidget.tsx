@@ -27,7 +27,7 @@ type Feed = {
 };
 type Section = "hours" | "idle" | "task" | "tasks" | "summary" | "messages";
 type Notice =
-  | { kind: "message"; id: string; body: string }
+  | { kind: "message"; id: string; body: string; action?: string | null }
   | { kind: "tasks"; titles: string[]; total: number }
   | { kind: "idle"; minutes: number };
 /** Not `enabled`: the widget is off and open only for its alerts. */
@@ -195,7 +195,7 @@ function Alert({ notice, waiting }: { notice: Notice; waiting: number }) {
         )}
       </div>
       <button type="button" onClick={() => void invoke("dismiss_notice", { notice: id })}>
-        {t(notice.kind === "message" ? "notice.read" : "notice.ok")}
+        {t(notice.kind !== "message" ? "notice.ok" : notice.action === "ready" ? "notice.ready" : "notice.read")}
       </button>
     </section>
   );

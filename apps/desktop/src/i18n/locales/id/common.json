@@ -74,6 +74,7 @@
     "idleBody": "Waktu ini dihitung sebagai menganggur. Berhenti saat Anda memakai keyboard atau mouse.",
     "more": "Dan {{count}} lagi",
     "read": "Sudah dibaca",
+    "ready": "Saya siap",
     "ok": "OK"
   }
 }
