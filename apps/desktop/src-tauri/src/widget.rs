@@ -1,9 +1,10 @@
-//! Desktop widget: a small always-available card with today's active and idle
-//! time, the tracking state and the current task.
+//! The desktop bubble: a small round button over the other windows that shows today's
+//! active time, turns red with what waits for the person, and opens into a screen of
+//! tabs.
 //!
-//! It is a second webview window of this app, not an OS widget, so both platforms
-//! share one implementation. By default it sits behind other windows; pinning puts
-//! it above them. It is closed, not hidden, when off, so it costs nothing then.
+//! It is a second webview window of this app, so both platforms share one
+//! implementation. The page says what it draws (`fit`); this file keeps the window
+//! that size and in place. It is closed, not hidden, when off, so it costs nothing then.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,11 +18,10 @@ use tauri::{
 use crate::settings::{SettingsState, WidgetSettings};
 
 const LABEL: &str = "widget";
-const MAX_HEIGHT: f64 = 860.0;
-const WIDTH: f64 = 460.0;
-const HEIGHT: f64 = 250.0;
-const MIN_WIDTH: f64 = 220.0;
-const MIN_HEIGHT: f64 = 56.0;
+/// The closed bubble, a circle.
+const BUBBLE: f64 = 56.0;
+const MAX_WIDTH: f64 = 400.0;
+const MAX_HEIGHT: f64 = 640.0;
 /// Gap to the screen edges at the default position, in logical pixels.
 const MARGIN: f64 = 20.0;
 
@@ -54,13 +54,6 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) {
     sync(app);
 }
 
-pub fn set_pinned(app: &AppHandle, pinned: bool) {
-    update(app, |w| w.pinned = pinned);
-    if let Some(window) = app.get_webview_window(LABEL) {
-        apply_level(&window, pinned || crate::notices::any(app));
-    }
-}
-
 /// Take the organization's choices from the server and show them at once.
 pub fn apply_policy(app: &AppHandle, feed: &crate::sync::client::WidgetFeed) {
     let now = current(app);
@@ -80,27 +73,123 @@ pub fn apply_policy(app: &AppHandle, feed: &crate::sync::client::WidgetFeed) {
     sync(app);
 }
 
-/// Size the widget to what its page measured, moving it when it would run past the
-/// edge of its screen.
-pub fn fit(window: &WebviewWindow, width: f64, height: f64) {
-    if window.label() != LABEL {
-        return;
+/// Where the bubble is, and how the window around it lies while it is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Place {
+    /// Top-left of the closed bubble, in physical pixels.
+    bubble: (i32, i32),
+    open: bool,
+    /// The corner of the bubble that stays put while the window grows.
+    right: bool,
+    bottom: bool,
+    /// Where this file last put the window, and where before that.
+    placed: (i32, i32),
+    before: (i32, i32),
+}
+
+static PLACE: Mutex<Option<Place>> = Mutex::new(None);
+
+impl Place {
+    /// The window position for this size. Opening picks the corner that gives the
+    /// window the free side of the screen; the corner then holds until it closes.
+    fn fit(&mut self, area: &Area, (width, height): (f64, f64), open: bool) -> (i32, i32) {
+        self.bubble = area.fit(self.bubble, (BUBBLE, BUBBLE));
+        let bubble = area.px(BUBBLE);
+        if open && !self.open {
+            self.right = self.bubble.0 + bubble / 2 > area.x + area.width / 2;
+            self.bottom = self.bubble.1 + bubble / 2 > area.y + area.height / 2;
+        }
+        self.open = open;
+        let x = self.bubble.0
+            + if open && self.right {
+                bubble - area.px(width)
+            } else {
+                0
+            };
+        let y = self.bubble.1
+            + if open && self.bottom {
+                bubble - area.px(height)
+            } else {
+                0
+            };
+        self.before = self.placed;
+        self.placed = area.fit((x, y), (width, height));
+        self.placed
     }
-    let width = width.clamp(MIN_WIDTH, WIDTH);
-    let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT);
-    let _ = window.set_size(LogicalSize::new(width, height));
-    let (Ok(at), Ok(Some(monitor))) = (window.outer_position(), window.current_monitor()) else {
-        return;
-    };
-    let fitted = Area::of(&monitor).fit((at.x, at.y), (width, height));
-    if fitted != (at.x, at.y) {
-        let _ = window.set_position(PhysicalPosition::new(fitted.0, fitted.1));
+
+    /// The window is now at `at`. When the person dragged it there, the bubble goes
+    /// along; a move this file made says nothing.
+    fn moved(&mut self, at: (i32, i32)) -> bool {
+        let near = |p: (i32, i32)| (at.0 - p.0).abs() <= 1 && (at.1 - p.1).abs() <= 1;
+        if near(self.placed) || near(self.before) {
+            return false;
+        }
+        self.bubble.0 += at.0 - self.placed.0;
+        self.bubble.1 += at.1 - self.placed.1;
+        self.placed = at;
+        self.before = at;
+        true
     }
 }
 
+/// Size the window to what its page drew: "bubble", "peek" (an alert beside it) or
+/// "panel" (the full screen). Only a panel, which the person opened, may take the
+/// keyboard.
+pub fn fit(window: &WebviewWindow, width: f64, height: f64, mode: &str) {
+    if window.label() != LABEL {
+        return;
+    }
+    let (open, panel) = (mode != "bubble", mode == "panel");
+    let size = (
+        width.clamp(BUBBLE, MAX_WIDTH),
+        height.clamp(BUBBLE, MAX_HEIGHT),
+    );
+    let target = window.clone();
+    // Moves are reported on the main thread too, so none is judged halfway.
+    let _ = window.run_on_main_thread(move || {
+        let Some(mut place) = *PLACE.lock().unwrap() else {
+            return;
+        };
+        let Some(area) = area_at(&target, place.bubble) else {
+            return;
+        };
+        let bubble = place.bubble;
+        let at = place.fit(&area, size, open);
+        *PLACE.lock().unwrap() = Some(place);
+        let _ = target.set_size(LogicalSize::new(size.0, size.1));
+        let _ = target.set_position(PhysicalPosition::new(at.0, at.1));
+        if place.bubble != bubble {
+            remember_position(target.app_handle(), place.bubble);
+        }
+        let _ = target.set_focusable(panel);
+        if panel && !target.is_focused().unwrap_or(true) {
+            let _ = target.set_focus();
+        }
+    });
+}
+
+/// The screen under the middle of the bubble, else the nearest the system names.
+fn area_at(window: &WebviewWindow, bubble: (i32, i32)) -> Option<Area> {
+    let screens: Vec<Area> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(Area::of)
+        .collect();
+    screens
+        .iter()
+        .find(|s| s.can_reach(bubble))
+        .copied()
+        .or_else(|| {
+            let current = window.current_monitor().ok().flatten();
+            current.map(|m| Area::of(&m))
+        })
+        .or(screens.first().copied())
+}
+
 /// Open, raise or close the widget to match the settings, the setup state and the
-/// waiting alerts. An alert brings it above other windows until it is dealt with,
-/// and opens it, showing the alert alone, when the widget itself is off.
+/// waiting alerts. An alert opens it, showing the alert alone, when the bubble itself
+/// is off.
 ///
 /// Runs on its own thread: building a webview window inside a synchronous command
 /// or menu handler deadlocks on Windows.
@@ -115,12 +204,11 @@ pub fn sync(app: &AppHandle) {
         let wanted = !crate::tray::in_setup() && (alert || (settings.enabled && settings.allowed));
         match (app.get_webview_window(LABEL), wanted) {
             (None, true) => {
-                if let Err(e) = open(&app, &settings, alert) {
+                if let Err(e) = open(&app, &settings) {
                     crate::log_warn!("widget", "could not open the widget: {e}");
                 }
             }
-            (Some(window), true) => {
-                apply_level(&window, settings.pinned || alert);
+            (Some(_), true) => {
                 let _ = app.emit("feed-changed", ());
             }
             (Some(window), false) => {
@@ -131,17 +219,21 @@ pub fn sync(app: &AppHandle) {
     });
 }
 
-fn open(app: &AppHandle, settings: &WidgetSettings, alert: bool) -> tauri::Result<()> {
-    let url = format!("index.html?widget=1&pinned={}", settings.pinned as u8);
-    let card = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(url.into()))
+fn open(app: &AppHandle, settings: &WidgetSettings) -> tauri::Result<()> {
+    let url = WebviewUrl::App("index.html?widget=1".into());
+    let card = WebviewWindowBuilder::new(app, LABEL, url)
         .title("Bebo Productivity")
-        .inner_size(WIDTH, HEIGHT)
+        .inner_size(BUBBLE, BUBBLE)
+        // Windows otherwise keeps every window wider than the bubble.
+        .min_inner_size(BUBBLE, BUBBLE)
+        .always_on_top(true)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .decorations(false)
         .skip_taskbar(true)
-        // It must never take the keyboard from what the person is doing.
+        // It must never take the keyboard from what the person is doing. `fit` allows
+        // it once they open the panel themselves.
         .focused(false)
         .focusable(false)
         .accept_first_mouse(true)
@@ -154,16 +246,28 @@ fn open(app: &AppHandle, settings: &WidgetSettings, alert: bool) -> tauri::Resul
     let card = card.transparent(true).shadow(false);
     let window = card.build()?;
 
-    if let Some(position) = start_position(&window, settings) {
-        let _ = window.set_position(position);
-    }
+    // Every screen can be asleep; `fit` brings it in once one answers.
+    let at = start_position(&window, settings).unwrap_or_default();
+    *PLACE.lock().unwrap() = Some(Place {
+        bubble: at,
+        placed: at,
+        before: at,
+        ..Place::default()
+    });
+    let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
     #[cfg(target_os = "macos")]
     style_mac_window(&window);
-    apply_level(&window, settings.pinned || alert);
 
     let handle = app.clone();
     window.on_window_event(move |event| match event {
-        WindowEvent::Moved(position) => remember_position(&handle, *position),
+        WindowEvent::Moved(at) => {
+            let mut place = PLACE.lock().unwrap();
+            if let Some(place) = place.as_mut() {
+                if place.moved((at.x, at.y)) {
+                    remember_position(&handle, place.bubble);
+                }
+            }
+        }
         // Cmd+W / Alt+F4: the same as its own close button.
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
@@ -172,17 +276,6 @@ fn open(app: &AppHandle, settings: &WidgetSettings, alert: bool) -> tauri::Resul
         _ => {}
     });
     window.show()
-}
-
-fn apply_level(window: &WebviewWindow, above: bool) {
-    // Each call resets the level on macOS, so the one being turned on goes last.
-    if above {
-        let _ = window.set_always_on_bottom(false);
-        let _ = window.set_always_on_top(true);
-    } else {
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_always_on_bottom(true);
-    }
 }
 
 /// A screen's usable area in physical pixels.
@@ -207,31 +300,34 @@ impl Area {
         }
     }
 
-    /// Whether the middle of the card's top strip lands here, so it can be seen
-    /// and dragged.
+    fn px(&self, logical: f64) -> i32 {
+        (logical * self.scale) as i32
+    }
+
+    /// Whether the middle of the bubble lands here, so it can be seen and dragged.
     fn can_reach(&self, (x, y): (i32, i32)) -> bool {
-        let grab_x = x + (MIN_WIDTH / 2.0 * self.scale) as i32;
-        let grab_y = y + (MIN_HEIGHT / 2.0 * self.scale) as i32;
+        let (grab_x, grab_y) = (x + self.px(BUBBLE / 2.0), y + self.px(BUBBLE / 2.0));
         (self.x..self.x + self.width).contains(&grab_x)
             && (self.y..self.y + self.height).contains(&grab_y)
     }
 
     /// The nearest corner that keeps a card of this logical size on the screen.
     fn fit(&self, (x, y): (i32, i32), (width, height): (f64, f64)) -> (i32, i32) {
-        let right = self.x + self.width - (width * self.scale) as i32;
-        let bottom = self.y + self.height - (height * self.scale) as i32;
+        let right = self.x + self.width - self.px(width);
+        let bottom = self.y + self.height - self.px(height);
         (x.min(right).max(self.x), y.min(bottom).max(self.y))
     }
 
-    fn top_right(&self, width: f64) -> (i32, i32) {
+    /// Halfway down the right edge, clear of title bars and notifications.
+    fn beside(&self) -> (i32, i32) {
         (
-            self.x + self.width - ((width + MARGIN) * self.scale) as i32,
-            self.y + (MARGIN * self.scale) as i32,
+            self.x + self.width - self.px(BUBBLE + MARGIN),
+            self.y + (self.height - self.px(BUBBLE)) / 2,
         )
     }
 }
 
-/// The saved position while a connected screen still shows it, else the top right
+/// The saved position while a connected screen still shows it, else the right edge
 /// of the main screen.
 fn pick_position(
     saved: Option<(i32, i32)>,
@@ -241,17 +337,10 @@ fn pick_position(
     saved
         // No screen is reported while they are all asleep; that says nothing about it.
         .filter(|p| screens.is_empty() || screens.iter().any(|s| s.can_reach(*p)))
-        .or_else(|| {
-            primary
-                .or(screens.first().copied())
-                .map(|s| s.top_right(WIDTH))
-        })
+        .or_else(|| primary.or(screens.first().copied()).map(|s| s.beside()))
 }
 
-fn start_position(
-    window: &WebviewWindow,
-    settings: &WidgetSettings,
-) -> Option<PhysicalPosition<i32>> {
+fn start_position(window: &WebviewWindow, settings: &WidgetSettings) -> Option<(i32, i32)> {
     let screens: Vec<Area> = window
         .available_monitors()
         .unwrap_or_default()
@@ -263,18 +352,18 @@ fn start_position(
         .ok()
         .flatten()
         .map(|m| Area::of(&m));
-    pick_position(settings.position, &screens, primary).map(|(x, y)| PhysicalPosition::new(x, y))
+    pick_position(settings.position, &screens, primary)
 }
 
 /// Keep the position in memory at once and write it when the drag settles: a drag
 /// sends an event for every pixel.
-fn remember_position(app: &AppHandle, position: PhysicalPosition<i32>) {
+fn remember_position(app: &AppHandle, position: (i32, i32)) {
     static SAVE_PENDING: AtomicBool = AtomicBool::new(false);
     let Some(state) = app.try_state::<Arc<SettingsState>>() else {
         return;
     };
     let state = state.inner().clone();
-    state.current.lock().unwrap().widget.position = Some((position.x, position.y));
+    state.current.lock().unwrap().widget.position = Some(position);
     if !SAVE_PENDING.swap(true, Ordering::AcqRel) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(800));
@@ -284,14 +373,14 @@ fn remember_position(app: &AppHandle, position: PhysicalPosition<i32>) {
     }
 }
 
-/// Rounded corners (Windows 11 rounds the window itself), on every Space, and left
+/// Rounded corners, which make the closed bubble a circle, on every Space, and left
 /// in place by Show Desktop and Mission Control.
 #[cfg(target_os = "macos")]
 fn style_mac_window(window: &WebviewWindow) {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
 
-    const CORNER_RADIUS: f64 = 28.0;
+    const CORNER_RADIUS: f64 = BUBBLE / 2.0;
     // NSWindowCollectionBehavior: canJoinAllSpaces | stationary | ignoresCycle
     // | fullScreenAuxiliary, so an alert shows over a full-screen app too.
     let behavior: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
@@ -352,30 +441,66 @@ mod tests {
         // The second screen was unplugged: back to the main one.
         assert_eq!(
             pick_position(on_second, &[MAIN], Some(MAIN)),
-            Some((960, 45))
+            Some((1364, 434))
         );
-        assert_eq!(
-            pick_position(None, &[MAIN, SECOND], Some(MAIN)),
-            Some((960, 45))
-        );
-    }
-
-    #[test]
-    fn a_card_that_grows_past_an_edge_moves_back_in() {
-        let size = (460.0, 300.0);
-        assert_eq!(MAIN.fit((100, 100), size), (100, 100));
-        assert_eq!(MAIN.fit((1200, 800), size), (980, 600));
-        assert_eq!(MAIN.fit((-50, 0), size), (0, 25));
-        assert_eq!(SECOND.fit((5000, 2000), size), (4360, 1560));
-        assert_eq!(MAIN.fit((100, 800), (460.0, 2000.0)), (100, 25));
-    }
-
-    #[test]
-    fn the_default_position_follows_the_screen_scale() {
         assert_eq!(
             pick_position(None, &[SECOND], None),
-            Some((1440 + 3840 - 960, 40))
+            Some((1440 + 3840 - 152, 1024))
         );
         assert_eq!(pick_position(None, &[], None), None);
+    }
+
+    fn at(bubble: (i32, i32)) -> Place {
+        Place {
+            bubble,
+            placed: bubble,
+            before: bubble,
+            ..Place::default()
+        }
+    }
+
+    const PANEL: (f64, f64) = (400.0, 640.0);
+
+    #[test]
+    fn it_opens_toward_the_free_side_and_closes_where_it_was() {
+        // Right edge, low: grows left and up from the bubble's far corner.
+        let mut place = at((1364, 700));
+        assert_eq!(
+            place.fit(&MAIN, PANEL, true),
+            (1364 + 56 - 400, 700 + 56 - 640)
+        );
+        assert_eq!(place.fit(&MAIN, (56.0, 56.0), false), (1364, 700));
+        // Left edge, high: grows right and down.
+        let mut place = at((20, 60));
+        assert_eq!(place.fit(&MAIN, PANEL, true), (20, 60));
+        // The middle of a low screen: kept on it, and the bubble does not drift.
+        let mut place = at((1364, 300));
+        assert_eq!(place.fit(&MAIN, PANEL, true).1, 260);
+        assert_eq!(place.fit(&MAIN, (56.0, 56.0), false), (1364, 300));
+        // A retina screen counts in its own pixels.
+        let mut place = at((5000, 1900));
+        assert_eq!(
+            place.fit(&SECOND, PANEL, true),
+            (5000 + 112 - 800, 1900 + 112 - 1280)
+        );
+    }
+
+    #[test]
+    fn only_a_drag_moves_the_bubble() {
+        let mut place = at((1364, 700));
+        let open = place.fit(&MAIN, PANEL, true);
+        // What `fit` did, reported late or a pixel off, is not a drag.
+        assert!(!place.moved(open));
+        assert!(!place.moved((1364, 700)));
+        assert!(!place.moved((open.0 + 1, open.1)));
+        assert_eq!(place.bubble, (1364, 700));
+        // Dragging the open panel takes the bubble along, and it keeps its corner.
+        assert!(place.moved((open.0 - 900, open.1 - 50)));
+        assert_eq!(place.bubble, (464, 650));
+        assert_eq!(place.fit(&MAIN, PANEL, true), (open.0 - 900, open.1 - 50));
+        assert_eq!(place.fit(&MAIN, (56.0, 56.0), false), (464, 650));
+        // Dragged past the edge, it comes back in.
+        assert!(place.moved((-30, 2000)));
+        assert_eq!(place.fit(&MAIN, (56.0, 56.0), false), (0, 844));
     }
 }

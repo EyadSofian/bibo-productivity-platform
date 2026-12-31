@@ -146,6 +146,8 @@ pub struct NoticeState {
     path: PathBuf,
     inner: Mutex<Inner>,
     refresh: tokio::sync::Notify,
+    /// Fires after each read of the feed.
+    read: tokio::sync::Notify,
 }
 
 impl NoticeState {
@@ -161,6 +163,7 @@ impl NoticeState {
                 ..Inner::default()
             }),
             refresh: tokio::sync::Notify::new(),
+            read: tokio::sync::Notify::new(),
         }
     }
 
@@ -174,6 +177,15 @@ impl NoticeState {
         let feed = inner.feed.as_ref()?;
         let url = &feed.tasks.iter().find(|t| key(t) == id)?.url;
         url.starts_with("https://").then(|| url.clone())
+    }
+
+    /// Read the feed and wait for it, so the page shows what the person just did.
+    pub async fn read_now(&self) {
+        let read = self.read.notified();
+        tokio::pin!(read);
+        read.as_mut().enable();
+        self.refresh.notify_one();
+        let _ = tokio::time::timeout(Duration::from_secs(5), read).await;
     }
 
     /// The person closed the alert they were looking at.
@@ -243,8 +255,12 @@ pub fn start(ctx: SyncContext, state: Arc<NoticeState>) {
                     _ = refresh.tick() => read_feed(&ctx, &state).await,
                     _ = state.refresh.notified() => read_feed(&ctx, &state).await,
                     _ = ctx.push.widget_changed.notified() => read_feed(&ctx, &state).await,
-                    _ = idle.tick() => check_idle(&ctx, &state),
+                    _ = idle.tick() => {
+                        check_idle(&ctx, &state);
+                        continue;
+                    }
                 }
+                state.read.notify_waiters();
             }
         });
     });

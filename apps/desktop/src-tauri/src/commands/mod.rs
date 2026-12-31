@@ -832,11 +832,6 @@ pub fn widget_totals(
 }
 
 #[tauri::command]
-pub fn set_widget_pinned(pinned: bool, app: tauri::AppHandle) {
-    crate::widget::set_pinned(&app, pinned);
-}
-
-#[tauri::command]
 pub fn hide_widget(app: tauri::AppHandle) {
     crate::widget::set_enabled(&app, false);
 }
@@ -878,10 +873,38 @@ pub fn open_task(
     }
 }
 
-/// Size the widget to its content.
+/// Size the bubble's window to what it draws: "bubble", "peek" or "panel".
 #[tauri::command]
-pub async fn fit_card(width: f64, height: f64, window: tauri::WebviewWindow) {
-    crate::widget::fit(&window, width, height);
+pub async fn fit_bubble(width: f64, height: f64, mode: String, window: tauri::WebviewWindow) {
+    crate::widget::fit(&window, width, height, &mode);
+}
+
+/// Ask the lead distribution system for leads: "fresh" or "old". An error is one of
+/// the server's words ("no_fresh", "too_many") or "failed".
+#[tauri::command]
+pub async fn request_leads(
+    kind: String,
+    auth: State<'_, Arc<AuthState>>,
+    notices: State<'_, Arc<crate::notices::NoticeState>>,
+) -> Result<(), String> {
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .request_leads(&kind)
+        .await?;
+    notices.read_now().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_lead_request(
+    id: String,
+    auth: State<'_, Arc<AuthState>>,
+    notices: State<'_, Arc<crate::notices::NoticeState>>,
+) -> Result<(), String> {
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .cancel_lead_request(&id)
+        .await?;
+    notices.read_now().await;
+    Ok(())
 }
 
 #[tauri::command]

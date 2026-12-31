@@ -99,9 +99,8 @@ pub struct Settings {
 #[serde(default)]
 pub struct WidgetSettings {
     pub enabled: bool,
-    /// Above other windows instead of behind them.
-    pub pinned: bool,
-    /// Top-left corner in physical pixels; `None` until it is first shown.
+    /// Top-left corner of the closed bubble in physical pixels; `None` until it is
+    /// first shown.
     pub position: Option<(i32, i32)>,
     /// The organization lets people have the widget. Set only from the server.
     pub allowed: bool,
@@ -113,7 +112,6 @@ impl Default for WidgetSettings {
     fn default() -> Self {
         WidgetSettings {
             enabled: true,
-            pinned: false,
             position: None,
             allowed: true,
             sections: ["hours", "idle", "task", "tasks", "summary", "messages"]

@@ -204,6 +204,28 @@ pub struct WidgetFeed {
     /// off | ok | no_account | unavailable
     pub qodo: String,
     pub work: FeedWork,
+    /// `None` unless the lead distribution system hands this person leads.
+    pub leads: Option<FeedLeads>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedLeads {
+    pub courses: Vec<String>,
+    /// Newest first: the open ones and those of the last day.
+    pub requests: Vec<LeadRequest>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LeadRequest {
+    pub id: String,
+    /// "fresh" | "old"
+    pub kind: String,
+    /// open | done | declined | cancelled
+    pub state: String,
+    pub created_at: String,
+    pub answered_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -832,6 +854,53 @@ impl BackendClient {
             return Err(status_err(resp).await);
         }
         Err("read_message: unreachable retry exhaustion".into())
+    }
+
+    /// Ask for leads. The error is the server's own word for the bubble to explain
+    /// ("no_fresh", "too_many"), else "failed".
+    pub async fn request_leads(&self, kind: &str) -> Result<(), String> {
+        let body = serde_json::json!({ "kind": kind });
+        let request = |token: &str| {
+            self.http
+                .post(self.url("/v1/me/lead-requests"))
+                .bearer_auth(token)
+                .json(&body)
+        };
+        self.lead_request(request).await
+    }
+
+    pub async fn cancel_lead_request(&self, id: &str) -> Result<(), String> {
+        let id = id.parse::<uuid::Uuid>().map_err(|_| "failed")?;
+        let request = |token: &str| {
+            self.http
+                .delete(self.url(&format!("/v1/me/lead-requests/{id}")))
+                .bearer_auth(token)
+        };
+        self.lead_request(request).await
+    }
+
+    async fn lead_request(
+        &self,
+        request: impl Fn(&str) -> reqwest::RequestBuilder,
+    ) -> Result<(), String> {
+        let mut token = self.access_token()?;
+        for attempt in 0..2 {
+            let resp = request(&token).send().await.map_err(|e| {
+                crate::log_warn!("leads", "{}", net_err(e));
+                "failed"
+            })?;
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                token = self.refresh(&token).await?;
+                continue;
+            }
+            // Gone means it was answered meanwhile, which the next read shows.
+            if resp.status().is_success() || resp.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(());
+            }
+            let answer: serde_json::Value = resp.json().await.unwrap_or_default();
+            return Err(answer["error"].as_str().unwrap_or("failed").to_string());
+        }
+        Err("failed".into())
     }
 
     pub async fn task_action(
