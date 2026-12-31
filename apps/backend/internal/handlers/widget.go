@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -111,6 +112,8 @@ func (h *WidgetHandler) Feed(c *gin.Context) {
 	}
 	if !slices.Contains(policy.Sections, "attendance") {
 		hr = nil
+	} else {
+		hr = h.withFingerprints(ctx, userID, businessID, hr)
 	}
 	sent, err := h.store.OwnReplies(ctx, userID, businessID)
 	if err != nil {
@@ -215,6 +218,48 @@ func (h *WidgetHandler) qodoTasks(ctx context.Context, userID, businessID string
 		return out, "ok"
 	}
 	return nil, "no_account"
+}
+
+// withFingerprints puts the days Qodo has from the fingerprint devices in place of
+// Odoo's, which holds almost no punches. Without them the record stays as it was.
+func (h *WidgetHandler) withFingerprints(ctx context.Context, userID, businessID string, hr json.RawMessage) json.RawMessage {
+	if h.qodo == nil || h.qodo.BusinessID != businessID {
+		return hr
+	}
+	emails, err := h.store.WorkEmails(ctx, userID, businessID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			obs.Error("widget: work e-mail lookup failed", "err", err)
+		}
+		return hr
+	}
+	for _, email := range emails {
+		days, err := h.qodo.Attendance(ctx, email)
+		if errors.Is(err, qodo.ErrNoAccount) || errors.Is(err, qodo.ErrNoRecord) {
+			continue
+		}
+		if err != nil {
+			obs.Warn("widget: Qodo attendance unavailable", "err", err)
+			return hr
+		}
+		merged := map[string]any{}
+		if len(hr) > 0 {
+			if err := json.Unmarshal(hr, &merged); err != nil {
+				obs.Error("widget: stored attendance is not an object", "err", err)
+				merged = map[string]any{}
+			}
+		}
+		if merged == nil {
+			merged = map[string]any{}
+		}
+		merged["attendance"] = days
+		out, err := json.Marshal(merged)
+		if err != nil {
+			return hr
+		}
+		return out
+	}
+	return hr
 }
 
 // work is the AI layer's list of what the person worked on: today, or the day

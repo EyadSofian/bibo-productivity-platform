@@ -1,8 +1,9 @@
-// Package qodo reads a person's own tasks from Qodo, the company's task
-// management, through its signed app bridge (POST /api/app-bridge, op "tasks").
+// Package qodo reads a person's own tasks and fingerprint attendance from Qodo, the
+// company's workspace, through its signed app bridge (POST /api/app-bridge, ops
+// "tasks" and "attendance").
 //
 // Qodo trusts the e-mail inside a signed request, so the caller decides whose
-// tasks are read: it must only pass the e-mail of the signed-in person, and only
+// record is read: it must only pass the e-mail of the signed-in person, and only
 // for members of the one business that owns the Qodo workspace (BusinessID).
 package qodo
 
@@ -61,6 +62,7 @@ type Client struct {
 
 	mu    sync.Mutex
 	cache map[string]entry
+	days  map[string]*attendanceEntry
 }
 
 type entry struct {
@@ -88,12 +90,12 @@ func New(baseURL, secret, businessID string) (*Client, error) {
 		base:       strings.TrimRight(baseURL, "/"),
 		secret:     []byte(secret),
 		http: &http.Client{
-			Timeout: timeout,
 			// The request carries a credential; it goes to the configured host only.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		now:   time.Now,
 		cache: map[string]entry{},
+		days:  map[string]*attendanceEntry{},
 	}, nil
 }
 
@@ -122,7 +124,26 @@ func (c *Client) OpenTasks(ctx context.Context, email string) ([]Task, error) {
 }
 
 func (c *Client) fetch(ctx context.Context, email string) ([]Task, error) {
-	body := []byte(`{"op":"tasks"}`)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var out struct {
+		Open []Task `json:"open"`
+	}
+	if err := c.ask(ctx, email, map[string]string{"op": "tasks"}, &out); err != nil {
+		return nil, err
+	}
+	for i := range out.Open {
+		out.Open[i].URL = c.base + "/tasks?task=" + url.QueryEscape(out.Open[i].ID)
+	}
+	return out.Open, nil
+}
+
+// ask sends one operation signed for this person. The caller bounds ctx.
+func (c *Client) ask(ctx context.Context, email string, operation map[string]string, out any) error {
+	body, err := json.Marshal(operation)
+	if err != nil {
+		return err
+	}
 	digest := sha256.Sum256(body)
 	now := c.now()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -132,17 +153,17 @@ func (c *Client) fetch(ctx context.Context, email string) ([]Task, error) {
 		"h": base64.RawURLEncoding.EncodeToString(digest[:]),
 	}).SignedString(c.secret)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/app-bridge", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -154,20 +175,14 @@ func (c *Client) fetch(ctx context.Context, email string) ([]Task, error) {
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&refusal)
 		if refusal.Error == "unknown_user" || refusal.Error == "forbidden" {
-			return nil, ErrNoAccount
+			return ErrNoAccount
 		}
-		return nil, fmt.Errorf("qodo answered %d", resp.StatusCode)
+		return fmt.Errorf("qodo answered %d", resp.StatusCode)
 	default:
-		return nil, fmt.Errorf("qodo answered %d", resp.StatusCode)
+		return fmt.Errorf("qodo answered %d", resp.StatusCode)
 	}
-	var out struct {
-		Open []Task `json:"open"`
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
+		return fmt.Errorf("qodo answer: %w", err)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("qodo answer: %w", err)
-	}
-	for i := range out.Open {
-		out.Open[i].URL = c.base + "/tasks?task=" + url.QueryEscape(out.Open[i].ID)
-	}
-	return out.Open, nil
+	return nil
 }
