@@ -1,16 +1,19 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bibo_ai.config import load
-from bibo_ai.hr import HR, attendance_days, balances_from_odoo, leave_from_odoo
+from bibo_ai.hr import HR, attendance_days, balances_from_odoo, covered_days, leave_from_odoo
 
 TZ = ZoneInfo("Africa/Cairo")
 TODAY = date(2026, 12, 31)  # a Thursday
 WORK = {6, 0, 1, 2, 3}  # Sunday to Thursday
 
 
-def days(punches=(), leaves=(), work=WORK, holidays=(), n=8):
-    return {d["date"][-2:]: d for d in attendance_days(list(punches), list(leaves), work, list(holidays), TODAY, TZ, n)}
+ALL = {date(2026, 12, d) for d in range(1, 32)}
+
+
+def days(punches=(), leaves=(), work=WORK, holidays=(), n=8, covered=ALL):
+    return {d["date"][-2:]: d for d in attendance_days(list(punches), list(leaves), work, list(holidays), TODAY, TZ, covered, n)}
 
 
 def test_each_day_says_why_there_is_no_punch():
@@ -35,6 +38,16 @@ def test_no_absence_is_claimed_without_the_working_days():
     assert {d["state"] for d in days(work=None).values()} == {"unknown"}
 
 
+def test_no_absence_is_claimed_for_a_day_whose_punches_did_not_reach_odoo():
+    punches = [{"employee_id": [i, "x"], "check_in": "2026-12-30 07:00:00"} for i in range(5)] + [
+        {"employee_id": [1, "x"], "check_in": "2026-12-29 07:00:00"}
+    ]
+    covered = covered_days(punches, 20, TZ)
+    assert covered == {date(2026, 12, 30)}
+    got = days(covered=covered)
+    assert (got["30"]["state"], got["29"]["state"]) == ("none", "unknown")
+
+
 def test_balances_keep_only_what_was_allocated():
     rows = [["Annual", {"max_leaves": 21, "virtual_remaining_leaves": 12.5, "remaining_leaves": 13, "request_unit": "day"}, "yes", 1], ["Unpaid", {"max_leaves": 0}, "no", 2], "odd"]
     assert balances_from_odoo(rows) == [{"type": "Annual", "left": 12.5, "total": 21.0, "unit": "days"}]
@@ -55,12 +68,13 @@ class FakeDb:
 class FakeOdoo:
     def __init__(self, broken=()):
         self.broken = broken
+        self.punch = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d 09:00:00")
 
     async def call(self, model, method, args, kwargs=None):
         if model in self.broken:
             raise RuntimeError("access denied")
         return {
-            "hr.attendance": [{"employee_id": [7, "A"], "check_in": "2026-01-01 07:00:00", "check_out": False}],
+            "hr.attendance": [{"employee_id": [7, "A"], "check_in": self.punch, "check_out": False}],
             "hr.employee": [{"id": 7, "resource_calendar_id": [1, "Std"]}, {"id": 8, "resource_calendar_id": False}],
             "resource.calendar.attendance": [{"calendar_id": [1, "Std"], "dayofweek": str(d)} for d in range(7)],
             "hr.leave.type": [["Annual", {"max_leaves": 21, "virtual_remaining_leaves": kwargs["context"]["employee_id"]}, "yes", 1]] if model == "hr.leave.type" else [],
@@ -72,7 +86,7 @@ async def test_each_person_gets_only_their_own():
     await HR(load(), db, FakeOdoo()).sync()
     assert [db.saved[i]["balances"]["items"][0]["left"] for i in (7, 8)] == [7, 8]
     assert {d["state"] for d in db.saved[8]["attendance"]["days"]} == {"unknown"}
-    assert "none" in {d["state"] for d in db.saved[7]["attendance"]["days"]}
+    assert "present" in {d["state"] for d in db.saved[7]["attendance"]["days"]}
 
 
 async def test_a_refused_section_is_left_out_and_claims_no_absence():
@@ -80,3 +94,10 @@ async def test_a_refused_section_is_left_out_and_claims_no_absence():
     await HR(load(), db, FakeOdoo({"hr.leave", "hr.leave.type"})).sync()
     assert set(db.saved[7]) == {"attendance"}
     assert "none" not in {d["state"] for d in db.saved[7]["attendance"]["days"]}
+
+
+async def test_people_get_no_days_when_no_punch_reached_odoo():
+    db, odoo = FakeDb(), FakeOdoo()
+    odoo.punch = False
+    await HR(load(), db, odoo).sync()
+    assert db.saved[8]["attendance"]["days"] == []

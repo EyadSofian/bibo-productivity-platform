@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 DAYS = 28
 LEAVE_BACK, LEAVE_AHEAD = 60, 120
 BALANCE_EVERY = timedelta(hours=1)
+# A day's punches are in Odoo once this share of the people have one. Below it, a missing
+# punch says something about the import, not about the person.
+COVERAGE = 0.25
 LEAVE_STATES = {"confirm": "waiting", "validate1": "waiting", "validate": "approved", "refuse": "refused"}
 
 
@@ -51,11 +54,21 @@ def leave_from_odoo(row: dict) -> dict:
     }
 
 
+def covered_days(punches: list[dict], people: int, tz: ZoneInfo) -> set[date]:
+    """The days whose punches really reached Odoo."""
+    who: dict[date, set[int | None]] = defaultdict(set)
+    for p in punches:
+        if start := _utc(p.get("check_in")):
+            who[start.astimezone(tz).date()].add(_rel(p.get("employee_id")))
+    return {day for day, ids in who.items() if len(ids) >= people * COVERAGE}
+
+
 def attendance_days(
-    punches: list[dict], leaves: list[dict], workdays: set[int] | None, holidays: list[tuple[date, date, str]], today: date, tz: ZoneInfo, days: int = DAYS
+    punches: list[dict], leaves: list[dict], workdays: set[int] | None, holidays: list[tuple[date, date, str]], today: date, tz: ZoneInfo, covered: set[date], days: int = DAYS
 ) -> list[dict]:
     """One row a day, newest first. `none` (a working day with no punch and no leave) is only
-    said when the person's working days are known; it is `unknown` otherwise."""
+    said when the person's working days are known and that day's punches reached Odoo; it is
+    `unknown` otherwise."""
     by_day: dict[date, list[tuple[datetime, datetime | None]]] = defaultdict(list)
     for p in punches:
         start = _utc(p.get("check_in"))
@@ -79,7 +92,7 @@ def attendance_days(
         elif day.weekday() not in workdays:
             state = "off"
         else:
-            state = "waiting" if day == today else "none"
+            state = "waiting" if day == today else "none" if day in covered else "unknown"
         still_in = bool(rows) and rows[-1][1] is None
         ends = [r[1] for r in rows if r[1]]
         out.append({
@@ -178,7 +191,8 @@ class HR:
             leaves[_rel(row["employee_id"]) or 0].append(leave_from_odoo(row))
 
         with_balances = self._balances_at is None or now - self._balances_at >= BALANCE_EVERY
-        counts = {"people": len(ids), "punches": len(punches or []), "leaves": len(leave_rows or []), "balances": 0}
+        covered = covered_days(punches or [], len(ids), self.s.timezone)
+        counts = {"people": len(ids), "covered_days": len(covered), "punches": len(punches or []), "leaves": len(leave_rows or []), "balances": 0}
         for odoo_id in ids:
             data: dict = {}
             # Without the leaves or the holidays, a day off would read as a missing punch.
@@ -187,20 +201,22 @@ class HR:
                 known = calendars and calendar and leave_rows is not None and holidays is not None
                 data["attendance"] = {
                     "at": now.isoformat(),
-                    "days": attendance_days(
+                    # Nothing of theirs and no covered day: the bubble says the data did not arrive.
+                    "days": [] if not covered and not by_person[odoo_id] else attendance_days(
                         by_person[odoo_id], leaves[odoo_id], calendars[0].get(calendar) if known else None,  # type: ignore[index]
-                        [(a, b, name) for c, a, b, name in holidays or [] if c in (None, calendar)], today, self.s.timezone,
+                        [(a, b, name) for c, a, b, name in holidays or [] if c in (None, calendar)], today, self.s.timezone, covered,
                     ),
                 }
             if leave_rows is not None:
                 data["leaves"] = {"at": now.isoformat(), "items": leaves[odoo_id][:20]}
             if with_balances:
-                rows = await self._try("balance", self.odoo.call("hr.leave.type", "get_allocation_data_request", [], {"context": {"employee_id": odoo_id}}))
+                rows = await self._try("balance", self.odoo.call("hr.leave.type", "get_allocation_data_request", [[]], {"context": {"employee_id": odoo_id}}))
                 if rows is None:
                     with_balances = False  # one refusal is an answer for everyone
                 else:
-                    counts["balances"] += 1
-                    data["balances"] = {"at": now.isoformat(), "items": balances_from_odoo(rows)}
+                    items = balances_from_odoo(rows)
+                    counts["balances"] += bool(items)
+                    data["balances"] = {"at": now.isoformat(), "items": items}
             if data:
                 await self.db.execute(
                     "INSERT INTO ai.employee_hr (business_id, odoo_id, data) VALUES (%s,%s,%s) "

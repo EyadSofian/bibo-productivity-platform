@@ -27,7 +27,8 @@ The desktop sends the bubble's state with its heartbeat (`capture_health.widget`
 `apps/ai/bibo_ai/hr.py` reads Odoo (read-only) every 5 minutes into `ai.employee_hr`: `hr.attendance`, `hr.leave`, working days, public holidays, and balances once an hour. Fingerprint punches show only if the fingerprint devices write to `hr.attendance`.
 
 - A part Odoo refuses is logged and left out. The rest still shows, with the time it was read.
-- "No punch" is said only for a past working day, and only when the working days, holidays and leave were all read. It is not called an absence: the person may have worked elsewhere.
+- **First read of the live Odoo (31 December 2026):** 9 punches for 74 people in 28 days, so nearly all fingerprint punches are not in `hr.attendance`. Until their source is connected, most people see that their attendance did not arrive.
+- "No punch" is said only for a past working day on which at least a quarter of the people have a punch, and only when the working days, holidays and leave were all read. It is not called an absence: the person may have worked elsewhere.
 - `GET /v1/me/widget` returns the caller's own record only. The owner can hide it (`attendance` in `widget_sections`, on by default).
 
 ## API
