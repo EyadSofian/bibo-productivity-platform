@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,6 +57,10 @@ func TestWidgetFeedSettingsAndMessages(t *testing.T) {
 	asked := []string{}
 	down := false
 	qodoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if raw, _ := io.ReadAll(r.Body); strings.Contains(string(raw), `"attendance"`) {
+			fmt.Fprint(w, `{"linked":false}`) // no fingerprint record: Odoo's stays
+			return
+		}
 		claims := jwt.MapClaims{}
 		_, err := jwt.ParseWithClaims(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), claims,
 			func(*jwt.Token) (any, error) { return []byte("0123456789abcdef"), nil })
@@ -288,7 +293,7 @@ func TestWidgetFeedSettingsAndMessages(t *testing.T) {
 	}
 	_, err = pool.Exec(ctx, `
 		CREATE SCHEMA ai;
-		CREATE TABLE ai.odoo_employees (business_id uuid, odoo_id int, name text, job text, department text, manager text, email text DEFAULT '', active bool DEFAULT true);
+		CREATE TABLE ai.odoo_employees (business_id uuid, odoo_id int, name text, job text, department text, manager text, email text DEFAULT '', active bool DEFAULT true, work_email text NOT NULL DEFAULT '');
 		CREATE TABLE ai.employee_links (business_id uuid, user_id uuid, odoo_id int);
 		CREATE TABLE ai.employee_hr (business_id uuid, odoo_id int, data jsonb)`)
 	must(err)
@@ -309,6 +314,24 @@ func TestWidgetFeedSettingsAndMessages(t *testing.T) {
 	}
 	if hr, _ := feed(mona.ID)["hr"].(map[string]any); hr["leaves"] == nil {
 		t.Fatalf("mona's time off: %v", hr)
+	}
+	// Fingerprints from Qodo take the place of Odoo's attendance, beside the leave.
+	fingerprints := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if raw, _ := io.ReadAll(r.Body); !strings.Contains(string(raw), `"attendance"`) {
+			fmt.Fprint(w, `{"open":[]}`)
+			return
+		}
+		fmt.Fprintf(w, `{"linked":true,"connected":true,"found":true,"days":[{"date":%q,"status":"in","first":"00:00:01","punches":["00:00:01"]}]}`,
+			time.Now().UTC().Format(time.DateOnly))
+	}))
+	defer fingerprints.Close()
+	punched, err := qodo.New(fingerprints.URL, "0123456789abcdef", biz.ID)
+	must(err)
+	_, out := build(punched)("GET", feedPath, mona.ID, "")
+	hr, _ := out["hr"].(map[string]any)
+	attendance, _ := hr["attendance"].(map[string]any)
+	if days, _ := attendance["days"].([]any); hr["leaves"] == nil || len(days) != 1 || days[0].(map[string]any)["state"] != "present" {
+		t.Fatalf("fingerprints: %v", out["hr"])
 	}
 	if f := feed(sara.ID); f["profile"] == nil || f["hr"] != nil {
 		t.Fatalf("sara's time off: %v", f)
