@@ -13,6 +13,7 @@
 import { ApiError } from "./types";
 import type {
   SentMessage,
+  EmployeeReply,
   ActivityResponse,
   BrowserVisit,
   Business,
@@ -84,11 +85,15 @@ export const demoBusinesses: Business[] = [
     screenshot_mode: "privacy",
     screenshot_skip_apps: [],
     widget_enabled: true,
-    widget_sections: ["hours", "idle", "task", "tasks", "summary", "messages"],
+    widget_sections: ["hours", "idle", "task", "tasks", "summary", "attendance", "messages"],
     notify_new_tasks: true,
     idle_alert_minutes: 10,
   },
 ];
+
+export function demoReplies(): EmployeeReply[] {
+  return [{ id: "demo-r1", body: "Can I leave an hour early on Thursday?", created_at: new Date(Date.now() - 1_800_000).toISOString(), read: false, user_id: "a", name: "Sara Nabil" }];
+}
 
 export function demoMessages(): SentMessage[] {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -439,6 +444,7 @@ export function demoDevices(): Device[] {
       user_id: m.id,
       label: `${m.name.split(" ")[0]}'s ${i % 2 === 0 ? "MacBook Pro" : "Desktop"}`,
       os: DEMO_OS[i % DEMO_OS.length],
+      widget_state: r() > 0.2 ? "shown" : "hidden",
       agent_version: r() > 0.5 ? "0.4.1" : "0.4.0",
       monitoring_enabled: enabled,
       recording_state: enabled && online ? "live" : null,

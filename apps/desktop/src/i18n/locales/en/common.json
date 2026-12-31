@@ -55,8 +55,8 @@
     "hide": "Hide the bubble (show it again from the tray)",
     "tab": {
       "day": "My day",
+      "attendance": "Attendance",
       "leads": "Leads",
-      "calls": "Calls",
       "messages": "Messages"
     },
     "activeToday": "Active today",
@@ -106,7 +106,50 @@
     "messages": {
       "from": "Management",
       "none": "No messages",
-      "noneBody": "Messages from management appear here."
+      "noneBody": "Messages from management appear here.",
+      "me": "You",
+      "seen": "Read by management",
+      "sent": "Sent",
+      "write": "Write to management",
+      "send": "Send",
+      "failed": "The message was not sent. Try again",
+      "tooMany": "Too many messages. Try again in an hour"
+    },
+    "setup": "Finish setting up the app",
+    "att": {
+      "in": "Punched in",
+      "out": "Punched out",
+      "noOut": "Not yet",
+      "unknown": "Unknown",
+      "weeks": "Last 4 weeks",
+      "between": "Between punches",
+      "balance": "Leave balance",
+      "leftDays": "{{left}} of {{total}} days left",
+      "leftHours": "{{left}} of {{total}} hours left",
+      "noBalance": "No leave balance is recorded for you",
+      "noBalanceData": "Your leave balance didn't arrive from Odoo",
+      "leaves": "Leave requests",
+      "noLeaves": "No recent requests",
+      "source": "From Odoo · Updated {{time}}",
+      "notLinked": "Your account isn't linked to Odoo",
+      "notLinkedBody": "Ask management to link your account to your Odoo record to see your attendance and leave.",
+      "noData": "No attendance data yet",
+      "noDataBody": "It appears here once it arrives from Odoo.",
+      "noDays": "Your attendance didn't arrive from Odoo",
+      "state": {
+        "present": "Present",
+        "none": "No punch",
+        "leave": "Leave",
+        "holiday": "Public holiday",
+        "off": "Day off",
+        "waiting": "No punch yet",
+        "unknown": "Unknown"
+      },
+      "leave": {
+        "waiting": "Waiting",
+        "approved": "Approved",
+        "refused": "Declined"
+      }
     }
   },
   "notice": {

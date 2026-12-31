@@ -6,6 +6,7 @@ import {
   demoBrowser,
   demoBusinesses,
   demoMessages,
+  demoReplies,
   demoDevices,
   demoDeleteOrganizationItem,
   demoCreateMonitoringProfile,
@@ -147,12 +148,16 @@ export function listMyBusinesses() {
 
 /** Messages sent to employees and the state of the Qodo link. */
 export function getWidgetOverview(businessId: string): Promise<WidgetOverview> {
-  if (isDemo()) return Promise.resolve({ qodo_linked: true, messages: demoMessages() });
+  if (isDemo()) return Promise.resolve({ qodo_linked: true, messages: demoMessages(), replies: demoReplies() });
   return request<WidgetOverview>(`/v1/businesses/${businessId}/widget`);
 }
 
 export function sendEmployeeMessage(businessId: string, input: { body: string } & ({ all: true } | { user_ids: string[] })) {
   return request<{ id: string; recipients: number }>(`/v1/businesses/${businessId}/messages`, { method: "POST", body: input });
+}
+
+export function markReplyRead(businessId: string, replyId: string) {
+  return request<{ status: string }>(`/v1/businesses/${businessId}/replies/${replyId}/read`, { method: "POST" });
 }
 
 export function updateBusinessSettings(id: string, patch: BusinessSettingsPatch) {

@@ -174,6 +174,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.GET("/me", authH.Me)
 	authed.GET("/me/work", reportsH.OwnWork)
 	authed.GET("/me/widget", widgetH.Feed)
+	authed.POST("/me/messages", widgetH.Write)
 	authed.POST("/me/messages/:message_id/read", widgetH.ReadMessage)
 	if readyCallH != nil {
 		authed.POST("/me/lead-requests", readyCallH.RequestLeads)
@@ -191,6 +192,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	// Desktop widget: messages to employees and the state of the Qodo link.
 	authed.GET("/businesses/:id/widget", widgetH.Overview)
 	authed.POST("/businesses/:id/messages", widgetH.SendMessage)
+	authed.POST("/businesses/:id/replies/:reply_id/read", widgetH.ReadReply)
 	authed.POST("/businesses/:id/screenshots/cleanup", retentionH.Cleanup)
 	authed.POST("/employees", ownerH.CreateEmployee)
 	// Its own limiter: each reset hashes a password.

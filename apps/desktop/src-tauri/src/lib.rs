@@ -245,6 +245,7 @@ pub fn run() {
             commands::open_task,
             commands::request_leads,
             commands::cancel_lead_request,
+            commands::send_message,
             commands::fit_bubble,
             commands::open_main,
             commands::sync_status,

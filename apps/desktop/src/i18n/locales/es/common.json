@@ -56,8 +56,8 @@
     "hide": "Ocultar la burbuja (se muestra de nuevo desde la bandeja)",
     "tab": {
       "day": "Mi día",
+      "attendance": "Asistencia",
       "leads": "Leads",
-      "calls": "Llamadas",
       "messages": "Mensajes"
     },
     "activeToday": "Activo hoy",
@@ -107,7 +107,50 @@
     "messages": {
       "from": "Administración",
       "none": "No hay mensajes",
-      "noneBody": "Los mensajes de la administración aparecen aquí."
+      "noneBody": "Los mensajes de la administración aparecen aquí.",
+      "me": "Tú",
+      "seen": "Leído por la administración",
+      "sent": "Enviado",
+      "write": "Escribe a la administración",
+      "send": "Enviar",
+      "failed": "El mensaje no se envió. Inténtalo de nuevo",
+      "tooMany": "Demasiados mensajes. Inténtalo en una hora"
+    },
+    "setup": "Termina de configurar la aplicación",
+    "att": {
+      "in": "Entrada",
+      "out": "Salida",
+      "noOut": "Aún no",
+      "unknown": "Desconocido",
+      "weeks": "Últimas 4 semanas",
+      "between": "Entre fichajes",
+      "balance": "Saldo de vacaciones",
+      "leftDays": "Quedan {{left}} de {{total}} días",
+      "leftHours": "Quedan {{left}} de {{total}} horas",
+      "noBalance": "No tienes saldo de vacaciones registrado",
+      "noBalanceData": "El saldo no ha llegado de Odoo",
+      "leaves": "Solicitudes de ausencia",
+      "noLeaves": "No hay solicitudes recientes",
+      "source": "De Odoo · Actualizado {{time}}",
+      "notLinked": "Tu cuenta no está vinculada a Odoo",
+      "notLinkedBody": "Pide a la administración que vincule tu cuenta con tu ficha de Odoo para ver tu asistencia y tus ausencias.",
+      "noData": "Aún no hay datos de asistencia",
+      "noDataBody": "Aparecerán aquí cuando lleguen de Odoo.",
+      "noDays": "La asistencia no ha llegado de Odoo",
+      "state": {
+        "present": "Presente",
+        "none": "Sin fichaje",
+        "leave": "Ausencia",
+        "holiday": "Festivo",
+        "off": "Día libre",
+        "waiting": "Aún sin fichaje",
+        "unknown": "Desconocido"
+      },
+      "leave": {
+        "waiting": "Pendiente",
+        "approved": "Aprobada",
+        "refused": "Rechazada"
+      }
     }
   },
   "notice": {

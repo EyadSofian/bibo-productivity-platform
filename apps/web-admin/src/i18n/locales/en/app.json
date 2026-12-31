@@ -324,7 +324,17 @@
     "unnamed": "Unnamed device",
     "none": "No devices yet",
     "noneHint": "A device appears here once an employee installs the Engosoft app and signs in.",
-    "noArchived": "No archived devices"
+    "noArchived": "No archived devices",
+    "bubble": {
+      "title": "Bubble",
+      "shown": "On screen",
+      "shown_setup": "On screen, setup not finished",
+      "hidden": "Hidden by the employee",
+      "company_off": "Off for everyone",
+      "failed": "Couldn't open",
+      "opening": "Opening",
+      "unknown": "Needs 1.8.0"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -362,10 +372,10 @@
     "system": "System"
   },
   "widget": {
-    "tab": "Widget & messages",
-    "title": "Desktop widget",
-    "sub": "The small card on each employee's desktop. Changes reach running computers right away.",
-    "enabled": "Show the widget",
+    "tab": "Bubble & messages",
+    "title": "Desktop bubble",
+    "sub": "The small button on each employee's desktop that opens their day, attendance, leave and messages. Changes reach running computers right away.",
+    "enabled": "Show the bubble",
     "enabledHint": "When off, it closes on every computer. An alert or message still opens it for that alone.",
     "shows": "What it shows",
     "section": {
@@ -381,11 +391,13 @@
       "tasksNotLinked": "Tasks assigned here only. Qodo isn't linked yet.",
       "summary": "Day summary",
       "summaryHint": "What the AI analysis says they worked on. No score or remarks.",
+      "attendance": "Attendance and leave",
+      "attendanceHint": "Their own punches, leave and balance from Odoo",
       "messages": "Messages",
       "messagesHint": "The latest message from management"
     },
     "alerts": "Alerts",
-    "alertsSub": "They appear at the top of the widget and bring it above other windows.",
+    "alertsSub": "They appear at the top of the bubble and bring it above other windows.",
     "newTask": "New task",
     "newTaskHint": "When a task is assigned to them",
     "idleAlert": "Idle alert after",
@@ -404,7 +416,11 @@
     "sentTo_other": "Sent to {{count}} employees.",
     "sent": "Sent messages",
     "noneSent": "No messages sent yet",
-    "readBy": "Read by {{read}} of {{total}}"
+    "readBy": "Read by {{read}} of {{total}}",
+    "inbox": "Messages from employees",
+    "inboxNone": "No messages from employees",
+    "inboxMark": "Mark as read",
+    "inboxRead": "Read"
   },
   "schedules": {
     "intro": "Choose what is monitored and when. A schedule applies to the whole company, a department, one employee or one device; the most specific one wins.",

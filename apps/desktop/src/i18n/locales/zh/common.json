@@ -54,8 +54,8 @@
     "hide": "隐藏气泡（可从托盘重新显示）",
     "tab": {
       "day": "我的一天",
+      "attendance": "考勤",
       "leads": "线索",
-      "calls": "通话",
       "messages": "消息"
     },
     "activeToday": "今日活跃时间",
@@ -105,7 +105,50 @@
     "messages": {
       "from": "管理层",
       "none": "没有消息",
-      "noneBody": "管理层的消息显示在这里。"
+      "noneBody": "管理层的消息显示在这里。",
+      "me": "您",
+      "seen": "管理层已读",
+      "sent": "已发送",
+      "write": "写给管理层",
+      "send": "发送",
+      "failed": "消息未发送，请重试",
+      "tooMany": "消息过多，请一小时后再试"
+    },
+    "setup": "完成应用设置",
+    "att": {
+      "in": "上班打卡",
+      "out": "下班打卡",
+      "noOut": "尚未",
+      "unknown": "未知",
+      "weeks": "最近 4 周",
+      "between": "打卡间隔",
+      "balance": "假期余额",
+      "leftDays": "剩余 {{left}} / {{total}} 天",
+      "leftHours": "剩余 {{left}} / {{total}} 小时",
+      "noBalance": "没有您的假期余额记录",
+      "noBalanceData": "未能从 Odoo 获取假期余额",
+      "leaves": "请假申请",
+      "noLeaves": "近期没有申请",
+      "source": "来自 Odoo · 更新于 {{time}}",
+      "notLinked": "您的账号未关联 Odoo",
+      "notLinkedBody": "请管理层将您的账号与 Odoo 档案关联，以查看考勤和假期。",
+      "noData": "暂无考勤数据",
+      "noDataBody": "从 Odoo 收到后会显示在这里。",
+      "noDays": "未能从 Odoo 获取考勤",
+      "state": {
+        "present": "出勤",
+        "none": "无打卡",
+        "leave": "请假",
+        "holiday": "公共假日",
+        "off": "休息日",
+        "waiting": "尚未打卡",
+        "unknown": "未知"
+      },
+      "leave": {
+        "waiting": "待审批",
+        "approved": "已批准",
+        "refused": "已拒绝"
+      }
     }
   },
   "notice": {

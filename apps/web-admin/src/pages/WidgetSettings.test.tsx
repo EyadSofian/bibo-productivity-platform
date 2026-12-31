@@ -7,6 +7,7 @@ vi.mock("../api/endpoints", () => ({
   listBusinessEmployees: vi.fn(),
   getWidgetOverview: vi.fn(),
   sendEmployeeMessage: vi.fn(),
+  markReplyRead: vi.fn(),
   updateBusinessSettings: vi.fn(),
 }));
 
@@ -37,10 +38,10 @@ describe("WidgetSettings", () => {
     fireEvent.click(summary);
     await waitFor(() =>
       expect(api.updateBusinessSettings).toHaveBeenCalledWith(BUSINESS.id, {
-        widget_sections: ["hours", "idle", "task", "tasks", "messages"],
+        widget_sections: ["hours", "idle", "task", "tasks", "attendance", "messages"],
       }),
     );
-    const enabled = screen.getByRole("switch", { name: /Show the widget/ });
+    const enabled = screen.getByRole("switch", { name: /Show the bubble/ });
     await waitFor(() => expect((enabled as HTMLInputElement).disabled).toBe(false));
     fireEvent.click(enabled);
     await waitFor(() => expect(api.updateBusinessSettings).toHaveBeenCalledWith(BUSINESS.id, { widget_enabled: false }));
@@ -50,6 +51,18 @@ describe("WidgetSettings", () => {
     await renderPage(<WidgetSettings />);
     expect(await screen.findByText(/Qodo isn't linked yet/)).toBeTruthy();
     expect(screen.getByText("Read by 1 of 2")).toBeTruthy();
+  });
+
+  it("shows what employees wrote and marks it read", async () => {
+    const reply = { id: "r1", body: "Can I leave early?", created_at: "2026-12-24T10:00:00Z", read: false, user_id: "e2", name: "Sara" };
+    vi.mocked(api.getWidgetOverview).mockResolvedValue({ qodo_linked: false, messages: [], replies: [reply] });
+    vi.mocked(api.markReplyRead).mockResolvedValue({ status: "ok" });
+    await renderPage(<WidgetSettings />);
+    expect(await screen.findByText("Can I leave early?")).toBeTruthy();
+    vi.mocked(api.getWidgetOverview).mockResolvedValue({ qodo_linked: false, messages: [], replies: [{ ...reply, read: true }] });
+    fireEvent.click(screen.getByRole("button", { name: "Mark as read" }));
+    await waitFor(() => expect(api.markReplyRead).toHaveBeenCalledWith(BUSINESS.id, "r1"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull());
   });
 
   it("never sends to everyone when no chosen employee is ticked", async () => {

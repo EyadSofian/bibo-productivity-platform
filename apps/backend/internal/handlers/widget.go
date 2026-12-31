@@ -103,6 +103,20 @@ func (h *WidgetHandler) Feed(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
+	profile, hr, err := h.store.OwnHR(ctx, userID, businessID)
+	if err != nil {
+		// Attendance is an extra: without it the rest still shows.
+		obs.Error("widget: attendance lookup failed", "err", err)
+		profile, hr = nil, nil
+	}
+	if !slices.Contains(policy.Sections, "attendance") {
+		hr = nil
+	}
+	sent, err := h.store.OwnReplies(ctx, userID, businessID)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
 	lang := "en"
 	if c.Query("lang") == "ar" {
 		lang = "ar"
@@ -124,6 +138,10 @@ func (h *WidgetHandler) Feed(c *gin.Context) {
 		"work": gin.H{"day": day, "items": work},
 		// null for everyone the lead distribution system does not hand leads to.
 		"leads": leads,
+		// null for someone Odoo does not know. Only ever about the caller.
+		"profile": profile,
+		"hr":      hr,
+		"sent":    sent,
 	})
 }
 
@@ -243,6 +261,68 @@ func (h *WidgetHandler) ReadMessage(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+type writeReq struct {
+	Body string `json:"body"`
+}
+
+// Write answers POST /v1/me/messages: the caller writes to management.
+func (h *WidgetHandler) Write(c *gin.Context) {
+	var req writeReq
+	if c.ShouldBindJSON(&req) != nil {
+		badRequest(c, "invalid body")
+		return
+	}
+	req.Body = strings.TrimSpace(req.Body)
+	if req.Body == "" || utf8.RuneCountInString(req.Body) > maxMessageChars {
+		badRequest(c, "body must be 1-1000 characters")
+		return
+	}
+	ctx := c.Request.Context()
+	userID, _ := auth.UserID(c)
+	businessID, err := h.store.ResolveBusinessForUser(ctx, userID, nil)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrAmbiguousBusiness) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not_member"})
+		return
+	}
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	id, err := h.store.AddReply(ctx, userID, businessID, req.Body)
+	if errors.Is(err, store.ErrTooMany) {
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too_many"})
+		return
+	}
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": id})
+}
+
+// ReadReply answers POST /v1/businesses/:id/replies/:reply_id/read.
+func (h *WidgetHandler) ReadReply(c *gin.Context) {
+	if !requireBusinessOwner(c, h.store) {
+		return
+	}
+	id := c.Param("reply_id")
+	if _, err := uuid.Parse(id); err != nil {
+		badRequest(c, "reply_id must be a uuid")
+		return
+	}
+	userID, err := h.store.MarkReplyRead(c.Request.Context(), c.Param("id"), id)
+	if errors.Is(err, store.ErrNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "message not found"})
+		return
+	}
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	wakeWidgets(c.Request.Context(), h.store, h.commands, c.Param("id"), []string{userID})
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
 // Overview answers GET /v1/businesses/:id/widget: what the owner's screen needs
 // besides the business settings.
 func (h *WidgetHandler) Overview(c *gin.Context) {
@@ -254,7 +334,13 @@ func (h *WidgetHandler) Overview(c *gin.Context) {
 		serverError(c, err)
 		return
 	}
+	replies, err := h.store.Replies(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		serverError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
+		"replies":     replies,
 		"qodo_linked": h.qodo != nil && h.qodo.BusinessID == c.Param("id"),
 		"messages":    messages,
 	})

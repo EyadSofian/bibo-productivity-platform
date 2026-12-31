@@ -14,6 +14,15 @@ export function isConnected(d: Device, nowMs = Date.now()): boolean {
   return Boolean(d.last_seen_at && nowMs - Date.parse(d.last_seen_at) < 120_000);
 }
 
+/** Whether the bubble is on this device's screen, and if not, why. */
+function BubbleState({ device }: { device: Device }) {
+  const { t } = useTranslation("app");
+  const state = device.widget_state;
+  if (!state) return <span className="text-xs text-[var(--ink-3)]">{t("devices.bubble.unknown")}</span>;
+  const tone = state === "shown" || state === "shown_setup" ? "emerald" : state === "failed" ? "rose" : "slate";
+  return <Badge tone={tone}>{t(`devices.bubble.${state}`)}</Badge>;
+}
+
 export default function Devices() {
   const { t } = useTranslation("app");
   const { selectedId } = useBusinesses();
@@ -100,6 +109,7 @@ export default function Devices() {
                   <th className="py-3 px-3 text-start">{t("table.employee")}</th>
                   <th className="py-3 px-3 text-start hidden md:table-cell">{t("devices.version")}</th>
                   <th className="py-3 px-3 text-start">{t("devices.connection")}</th>
+                  <th className="py-3 px-3 text-start">{t("devices.bubble.title")}</th>
                   <th className="py-3 px-3 text-start">{t("devices.monitoring")}</th>
                   <th className="py-3 px-3 text-end">
                     <span className="sr-only">{t("table.actions")}</span>
@@ -151,6 +161,7 @@ export default function Devices() {
                           ) : null}
                         </div>
                       </td>
+                      <td className="py-3.5 px-3"><BubbleState device={d} /></td>
                       <td className="py-3.5 px-3">
                         {d.deleted_at ? (
                           <span className="text-[var(--ink-4)]">—</span>

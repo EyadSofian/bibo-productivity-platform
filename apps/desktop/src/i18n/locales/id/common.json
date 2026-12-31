@@ -54,8 +54,8 @@
     "hide": "Sembunyikan gelembung (tampilkan lagi dari tray)",
     "tab": {
       "day": "Hari saya",
+      "attendance": "Kehadiran",
       "leads": "Lead",
-      "calls": "Panggilan",
       "messages": "Pesan"
     },
     "activeToday": "Aktif hari ini",
@@ -105,7 +105,50 @@
     "messages": {
       "from": "Manajemen",
       "none": "Tidak ada pesan",
-      "noneBody": "Pesan dari manajemen muncul di sini."
+      "noneBody": "Pesan dari manajemen muncul di sini.",
+      "me": "Anda",
+      "seen": "Dibaca manajemen",
+      "sent": "Terkirim",
+      "write": "Tulis ke manajemen",
+      "send": "Kirim",
+      "failed": "Pesan tidak terkirim. Coba lagi",
+      "tooMany": "Terlalu banyak pesan. Coba lagi satu jam lagi"
+    },
+    "setup": "Selesaikan penyiapan aplikasi",
+    "att": {
+      "in": "Absen masuk",
+      "out": "Absen keluar",
+      "noOut": "Belum",
+      "unknown": "Tidak diketahui",
+      "weeks": "4 minggu terakhir",
+      "between": "Di antara absen",
+      "balance": "Saldo cuti",
+      "leftDays": "Sisa {{left}} dari {{total}} hari",
+      "leftHours": "Sisa {{left}} dari {{total}} jam",
+      "noBalance": "Tidak ada saldo cuti yang tercatat",
+      "noBalanceData": "Saldo cuti belum masuk dari Odoo",
+      "leaves": "Pengajuan cuti",
+      "noLeaves": "Tidak ada pengajuan terbaru",
+      "source": "Dari Odoo · Diperbarui {{time}}",
+      "notLinked": "Akun Anda belum terhubung ke Odoo",
+      "notLinkedBody": "Minta manajemen menghubungkan akun Anda ke data Odoo untuk melihat kehadiran dan cuti.",
+      "noData": "Belum ada data kehadiran",
+      "noDataBody": "Data muncul di sini setelah masuk dari Odoo.",
+      "noDays": "Kehadiran Anda belum masuk dari Odoo",
+      "state": {
+        "present": "Hadir",
+        "none": "Tanpa absen",
+        "leave": "Cuti",
+        "holiday": "Hari libur nasional",
+        "off": "Hari libur",
+        "waiting": "Belum absen",
+        "unknown": "Tidak diketahui"
+      },
+      "leave": {
+        "waiting": "Menunggu",
+        "approved": "Disetujui",
+        "refused": "Ditolak"
+      }
     }
   },
   "notice": {

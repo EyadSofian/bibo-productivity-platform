@@ -175,7 +175,7 @@ async fn run(ctx: SyncContext) {
                     window_title,
                     since,
                     resources: resource_snapshot,
-                    capture_health: Some(capture_health()),
+                    capture_health: Some(capture_health(&ctx.app)),
                 };
                 match client
                     .presence_heartbeat(&device_id, session.business_id.as_deref(), &signal)
@@ -419,7 +419,7 @@ mod tests {
 }
 
 /// Diagnostics merged from the URL reader and the media supervisor.
-fn capture_health() -> serde_json::Value {
+fn capture_health(app: &tauri::AppHandle) -> serde_json::Value {
     let mut health = crate::trackers::BROWSER_HEALTH.snapshot();
     if let (Some(map), Some((code, at))) = (health.as_object_mut(), crate::media::last_failure()) {
         map.insert("video_failure".into(), code.into());
@@ -428,6 +428,7 @@ fn capture_health() -> serde_json::Value {
     let (checked_at, state) = crate::self_update::status();
     health["update_check_at"] = checked_at.into();
     health["update_state"] = state.into();
+    health["widget"] = crate::widget::state(app).into();
     health["app_version"] = env!("CARGO_PKG_VERSION").into();
     health
 }

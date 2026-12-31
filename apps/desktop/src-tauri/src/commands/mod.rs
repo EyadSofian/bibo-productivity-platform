@@ -526,6 +526,7 @@ pub async fn login(
     email: String,
     password: String,
     business_id: Option<String>,
+    app: tauri::AppHandle,
     auth: State<'_, Arc<AuthState>>,
 ) -> Result<Session, String> {
     let config = managed_config();
@@ -533,12 +534,15 @@ pub async fn login(
     let client = BackendClient::new(backend_url(), auth.inner().clone());
     let session = client.login(&email, &password, business_id).await?;
     auth.store(session.clone())?;
+    // The bubble comes with the sign-in, not with the end of the setup.
+    crate::notices::refresh(&app);
     Ok(session)
 }
 
 /// Clear the stored session and revoke it on the server.
 #[tauri::command]
 pub async fn logout(
+    app: tauri::AppHandle,
     auth: State<'_, Arc<AuthState>>,
     control: State<'_, Arc<TrackerControl>>,
 ) -> Result<(), String> {
@@ -548,7 +552,9 @@ pub async fn logout(
     BackendClient::new(backend_url(), auth.inner().clone())
         .logout_remote()
         .await;
-    auth.clear()
+    let cleared = auth.clear();
+    crate::notices::refresh(&app);
+    cleared
 }
 
 /// Sign in with the organization's LDAP directory credentials.
@@ -557,6 +563,7 @@ pub async fn ldap_login(
     business_id: String,
     username: String,
     password: String,
+    app: tauri::AppHandle,
     auth: State<'_, Arc<AuthState>>,
 ) -> Result<Session, String> {
     if managed_config().local_organization().is_some() {
@@ -567,6 +574,8 @@ pub async fn ldap_login(
         .ldap_login(business_id.trim(), username.trim(), &password, &os_user(), "", "")
         .await?;
     auth.store(session.clone())?;
+    // The bubble comes with the sign-in, not with the end of the setup.
+    crate::notices::refresh(&app);
     Ok(session)
 }
 
@@ -577,6 +586,7 @@ pub async fn ldap_login(
 /// the normal sign-in screen. Never surfaces an error to the user.
 #[tauri::command]
 pub async fn managed_auto_login(
+    app: tauri::AppHandle,
     auth: State<'_, Arc<AuthState>>,
     settings: State<'_, Arc<crate::settings::SettingsState>>,
 ) -> Result<Option<Session>, String> {
@@ -631,6 +641,8 @@ pub async fn managed_auto_login(
     {
         Ok(session) => {
             auth.store(session.clone())?;
+            // The bubble comes with the sign-in, not with the end of the setup.
+            crate::notices::refresh(&app);
             Ok(Some(session))
         }
         // Any refusal (ineligible, disabled, directory down) falls back to the
@@ -889,6 +901,20 @@ pub async fn request_leads(
 ) -> Result<(), String> {
     BackendClient::new(backend_url(), auth.inner().clone())
         .request_leads(&kind)
+        .await?;
+    notices.read_now().await;
+    Ok(())
+}
+
+/// Write to management. An error is "too_many" or "failed".
+#[tauri::command]
+pub async fn send_message(
+    body: String,
+    auth: State<'_, Arc<AuthState>>,
+    notices: State<'_, Arc<crate::notices::NoticeState>>,
+) -> Result<(), String> {
+    BackendClient::new(backend_url(), auth.inner().clone())
+        .send_message(&body)
         .await?;
     notices.read_now().await;
     Ok(())
