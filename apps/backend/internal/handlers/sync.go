@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 
 	"ctracking/backend/internal/auth"
 	"ctracking/backend/internal/obs"
@@ -16,6 +17,53 @@ import (
 
 // maxBatch caps how many rows of each kind a single sync request may carry.
 const maxBatch = 1000
+
+// cleanText removes what Postgres text cannot hold: NUL bytes and invalid UTF-8.
+// Some Windows apps put a NUL in their window title; rejecting it would fail the
+// whole batch, and the agent would resend that batch forever (ticket 180).
+func cleanText(v string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(v, ""), "\x00", "")
+}
+
+// cleanRequired is cleanText for a column that must not be empty: a value made
+// only of unstorable bytes becomes "unknown", while a missing one stays empty
+// and is rejected by the caller.
+func cleanRequired(v string) string {
+	if out := cleanText(v); out != "" || v == "" {
+		return out
+	}
+	return "unknown"
+}
+
+func cleanOptional(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	out := cleanText(*v)
+	return &out
+}
+
+// clean makes every free-text field of the batch storable.
+func (r *syncBatchReq) clean() {
+	r.DeviceLabel = cleanOptional(r.DeviceLabel)
+	r.DeviceOS = cleanOptional(r.DeviceOS)
+	r.AgentVersion = cleanOptional(r.AgentVersion)
+	for i := range r.Activity {
+		a := &r.Activity[i]
+		a.AppName, a.WindowTitle = cleanRequired(a.AppName), cleanOptional(a.WindowTitle)
+	}
+	for i := range r.Browser {
+		b := &r.Browser[i]
+		b.URL, b.PageTitle, b.Browser = cleanRequired(b.URL), cleanOptional(b.PageTitle), cleanOptional(b.Browser)
+	}
+	for i := range r.DisplaySamples {
+		d := &r.DisplaySamples[i]
+		d.AppName, d.WindowTitle = cleanRequired(d.AppName), cleanOptional(d.WindowTitle)
+	}
+	for i := range r.BackgroundSamples {
+		r.BackgroundSamples[i].Process = cleanRequired(r.BackgroundSamples[i].Process)
+	}
+}
 
 // SyncHandler ingests batched activity/keystroke/browser rows from the desktop.
 type SyncHandler struct {
@@ -142,6 +190,8 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		badRequest(c, fmt.Sprintf("batch too large (max %d per kind)", maxBatch))
 		return
 	}
+
+	req.clean()
 
 	act := make([]store.ActivityRow, 0, len(req.Activity))
 	keys := make([]store.KeystrokeRow, 0, len(req.Keystrokes))
@@ -307,6 +357,9 @@ func (h *SyncHandler) Batch(c *gin.Context) {
 		req.DeviceLabel, req.DeviceOS, req.AgentVersion, act, keys, brs, states,
 		store.SyncExtras{Displays: displays, Background: background})
 	if err != nil {
+		// Names the device: the agent retries the same batch, so one that keeps
+		// failing means an employee who looks inactive.
+		obs.Error("sync batch failed", "user", userID, "device", req.DeviceID, "err", err)
 		serverError(c, err)
 		return
 	}

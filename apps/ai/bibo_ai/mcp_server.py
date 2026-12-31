@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import logging
 import time
 from functools import wraps
 
@@ -24,6 +25,8 @@ from .recap import employee_recap_evidence
 from .service import Service
 from .shared import MAX_PERIOD_DAYS, UserError
 
+log = logging.getLogger(__name__)
+
 INSTRUCTIONS = """BiBo productivity data for the employees of one company: who someone is (from Odoo HR: job, department, manager), what they are doing now, how their day or a period went — hours, active and idle time, keystrokes and clicks, the apps and websites they used, how much of that matches their job, and the tasks they worked on as inferred from window and page titles — and a two-week profile of each person.
 
 How to use it:
@@ -33,6 +36,7 @@ How to use it:
 - `idle_pct` / `idle_hours` are UNEXPLAINED idle: time away from the job's work tools, not raw no-input time. Low-input time spent in the job's own tools (watching an AI agent or a build, reviewing a lesson, a meeting, a call) is `attended_idle_hours` and counts as work (`engaged_hours` = active + attended idle). The plain no-input figures are `raw_idle_hours` / `raw_idle_pct`. Never call attended idle "idle".
 - `background_work_hours` is work that ran while input was low, measured from CPU use: an AI agent (Claude Code, Codex, OpenCode…), a build or tests, a render, a call, voice control. It counts as work in full, with no time limit (`engaged_hours` = active + background work + attended idle); `background_contexts` names the processes. Never call it idle.
 - Inferred tasks are readings of window and page titles, not logged facts: mention their `confidence`, and quote the `evidence` titles when asked how a task was inferred.
+- A `warning` in bibo_team_day, or `ai_error` in a day report, means the AI provider was down (no_credits = its account ran out). The device data is fine: pass the warning on and never say tracking stopped.
 - Dates are YYYY-MM-DD in the company's time zone. Leave the date out for today.
 - Pass `user_message`: the person's message that led to this call, word for word. It is kept in the audit log. (Qodo's gateway logs it on its side and does not forward it.)
 """
@@ -96,6 +100,7 @@ def build(service: Service) -> MCPServer:
                 raise ToolError(str(exc)) from exc
             except Exception as exc:
                 ok, error = False, type(exc).__name__
+                log.exception("mcp %s failed", fn.__name__)
                 raise ToolError("The request failed on the server. Try again shortly.") from exc
             finally:
                 safe = {k: v for k, v in kwargs.items() if k not in ("ctx", "user_message")}
