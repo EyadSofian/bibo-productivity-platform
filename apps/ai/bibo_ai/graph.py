@@ -61,6 +61,7 @@ from .facts import clean_prose, day_facts, is_browser
 from .llm import LLM
 from .names import normalize
 from .scoring import compute, units
+from .shared import AIUnavailable
 from .skills import CALL_TOOLS, MEETING_TOOLS, Skill, passive_hits, role_guide, skill_for
 
 log = logging.getLogger(__name__)
@@ -96,12 +97,21 @@ class DayState(TypedDict, total=False):
     narrative: dict | None
     work: dict | None
     report: dict
+    ai_error: str | None
 
 
 SYSTEM_SURFACES = (
     "bebo productivity", "bibotracking", "employeetrack", "ctracking",  # the tracker itself
     "lockapp", "loginwindow", "screensaver", "application frame host", "shell experience host",
 )
+
+
+def ai_failure(exc: Exception, step: str, st: DayState) -> str:
+    """The model is optional for a report: log why it failed and carry on with the numbers."""
+    if isinstance(exc, AIUnavailable):  # already logged once, with its cause
+        return exc.code
+    log.error("%s failed for %s on %s", step, st["user_id"], st["day"], exc_info=exc)
+    return "failed"
 
 
 def is_system_surface(name: str) -> bool:
@@ -224,12 +234,17 @@ class DayAnalysis:
         biz = st["business_id"]
         todo = units(st["facts"])
         known = with_system_labels(await self._labels(biz, key), todo)
+        ai_error = None
         missing = [u for u in todo if (u["kind"], u["name"]) not in known]
         if missing and self.llm:
             for i in range(0, len(missing), CLASSIFY_BATCH):
                 batch = missing[i : i + CLASSIFY_BATCH]
                 items = [{"kind": u["kind"], "name": u["name"], "sample": u["sample"]} for u in batch]
-                results = await self.llm.classify(st["person"]["job"], st["person"]["department_path"] or st["person"]["department"], items)
+                try:
+                    results = await self.llm.classify(st["person"]["job"], st["person"]["department_path"] or st["person"]["department"], items)
+                except Exception as exc:
+                    ai_error = ai_failure(exc, "label", st)
+                    break
                 for r in results:
                     await self.db.execute(
                         "INSERT INTO ai.activity_labels (business_id, role_key, kind, name, label, category, reason, model) "
@@ -237,7 +252,7 @@ class DayAnalysis:
                         biz, key, r.kind, r.name, r.label, r.category[:80], r.reason[:300], self.s.classify_model,
                     )
             known = {**{k: v for k, v in known.items() if v["category"] == "system"}, **await self._labels(biz, key)}
-        return {"labels": with_ai_tools_as_work(known)}
+        return {"labels": with_ai_tools_as_work(known), "ai_error": ai_error}
 
     async def _labels(self, biz: str, key: str) -> dict:
         rows = await self.db.fetch(
@@ -264,7 +279,10 @@ class DayAnalysis:
 
     async def write(self, st: DayState) -> dict:
         context, shown = build_context(st["person"], st["facts"], st["metrics"], st["labels"], behavior=st.get("behavior"))
-        insight = (await self.llm.analyse_day(context, st["language"])).model_dump()  # type: ignore[union-attr]
+        try:
+            insight = (await self.llm.analyse_day(context, st["language"])).model_dump()  # type: ignore[union-attr]
+        except Exception as exc:
+            return {"ai_error": ai_failure(exc, "write", st)}
         narrative = {"summary": clean_prose(insight["summary"]), "role_fit": clean_prose(insight["role_fit"]),
                      "highlights": [clean_prose(x) for x in insight["highlights"][:3]],
                      "concerns": [clean_prose(x) for x in insight["concerns"][:3]]}
@@ -337,6 +355,8 @@ class DayAnalysis:
             ],
             "data_received_at": f["data_received_at"],
         }
+        if st.get("ai_error"):  # built without (part of) the model: rebuilt once it answers again
+            report["ai_error"] = st["ai_error"]
         await self.db.execute(
             "INSERT INTO ai.daily_reports (business_id, user_id, day, final, language, report, model, built_at) "
             "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,now()) ON CONFLICT (business_id, user_id, day, language) DO UPDATE SET "

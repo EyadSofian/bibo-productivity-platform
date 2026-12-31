@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,5 +65,31 @@ func TestSyncBatchRejectsInvalidBackgroundSamples(t *testing.T) {
 				t.Fatalf("status %d body %s, want 400 naming background_samples[0]", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+// A NUL byte in any free text must not fail the batch (ticket 180): the agent
+// would resend the same rows forever.
+func TestSyncBatchCleanRemovesUnstorableText(t *testing.T) {
+	body := `{"device_label":"PC\u0000","activity":[{"app_name":"Exc\u0000el","window_title":"\u0000تقرير\u0000"},{"app_name":"\u0000"},{"app_name":""}],` +
+		`"browser":[{"url":"https://a.com/\u0000x","page_title":"p\u0000","browser":"Ed\u0000ge"}],` +
+		`"display_samples":[{"app_name":"Zo\u0000om","window_title":"m\u0000"}],"background_samples":[{"process":"Co\u0000dex"}]}`
+	var req syncBatchReq
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatal(err)
+	}
+	req.clean()
+	out, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), `\u0000`) {
+		t.Fatalf("NUL left in %s", out)
+	}
+	if a := req.Activity; a[0].AppName != "Excel" || *a[0].WindowTitle != "تقرير" || a[1].AppName != "unknown" || a[2].AppName != "" {
+		t.Fatalf("activity cleaned to %s", out)
+	}
+	if req.Browser[0].URL != "https://a.com/x" || req.Activity[1].WindowTitle != nil {
+		t.Fatalf("cleaned to %s", out)
 	}
 }

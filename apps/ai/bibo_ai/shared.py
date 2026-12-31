@@ -33,6 +33,24 @@ class UserError(Exception):
         self.status = status
 
 
+class AIUnavailable(UserError):
+    """The model provider cannot answer. `code` says why: no_credits or unavailable."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(AI_ERRORS[code], 503)
+
+
+AI_ERRORS = {
+    "no_credits": "The AI provider account is out of credits. Measured numbers still work; the written parts return after a top-up.",
+    "unavailable": "The AI provider is not answering right now. Measured numbers still work; try the written parts again shortly.",
+}
+PARTIAL_WARNING = (
+    "AI was unavailable for {n} of these reports, so some new apps and websites are not matched to the job yet: "
+    "their score, focus_pct, core_pct and idle_pct may change. Active hours are complete."
+)
+
+
 async def resolve(service: Service, business_id: str, employee: str) -> dict:
     """One employee by user_id, email, username or name (Arabic or English)."""
     matches = await service.directory.find(business_id, employee)
@@ -118,7 +136,7 @@ async def employee_period(service: Service, business_id: str, employee: str, sta
 
 async def team_day(service: Service, business_id: str, day_value: str | None, department: str | None) -> dict:
     day = parse_day(service, day_value)
-    rows = []
+    rows, partial = [], 0
     for user_id in await service.active_users(business_id, day):
         person = await service.directory.person(business_id, user_id)
         if not person:
@@ -126,9 +144,11 @@ async def team_day(service: Service, business_id: str, day_value: str | None, de
         if department and department.lower() not in (person["department_path"] + " " + person["department"]).lower():
             continue
         r = await service.report(business_id, user_id, day, with_text=False)
+        partial += bool(r.get("ai_error"))
         rows.append({"name": person["name"], "user_id": user_id, "job": person["job"], "department": person["department"], **day_row(r["metrics"])})
     rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
-    return {"day": day.isoformat(), "employees": rows, "average": average(rows)}
+    out = {"day": day.isoformat(), "employees": rows, "average": average(rows)}
+    return {**out, "warning": PARTIAL_WARNING.format(n=partial)} if partial else out
 
 
 async def audit(db, key: dict, tool: str, arguments: dict, user_message: str, ok: bool, error: str, duration_ms: int) -> None:

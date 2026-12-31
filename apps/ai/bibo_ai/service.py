@@ -40,7 +40,7 @@ HR_SYNC_SECONDS = 300
 def has_text(report: dict) -> bool:
     """Whether a stored report already carries the written analysis and the inferred work
     (or needs none: too little data for a model call)."""
-    if "work" not in report:  # built before tasks were inferred
+    if "work" not in report or report.get("ai_error"):  # built before tasks were inferred, or during an AI outage
         return False
     return bool(report.get("analysis")) or (report.get("metrics") or {}).get("verdict") == "insufficient_data"
 
@@ -92,7 +92,9 @@ class Service:
                 fresh = row and (row["final"] or (not final and datetime.now(row["built_at"].tzinfo) - row["built_at"] < timedelta(minutes=self.s.today_refresh_minutes)))
                 # A table row built without text does not answer a request for the written assessment.
                 text_ok = row and (not with_text or not self.llm or has_text(row["report"]))
-                if fresh and text_ok:
+                # Built during an AI outage: good enough until the model answers again.
+                partial = row and row["report"].get("ai_error") and self.llm and self.llm.available
+                if fresh and text_ok and not partial:
                     return row["report"] | {"cached_at": row["built_at"].isoformat()}
             return await self.analysis.run(business_id, user_id, day, language, final, with_text)
 
@@ -236,7 +238,7 @@ class Service:
             r["user_id"]
             for r in await self.db.fetch(
                 "SELECT user_id::text FROM ai.daily_reports WHERE business_id=%s AND day=%s AND final AND language=%s "
-                "AND (NOT %s OR (report ? 'work' AND (report->'analysis' <> 'null'::jsonb "
+                "AND (NOT %s OR (report ? 'work' AND NOT report ? 'ai_error' AND (report->'analysis' <> 'null'::jsonb "
                 "OR report->'metrics'->>'verdict' = 'insufficient_data')))",
                 business_id, day, self.s.language, self.llm is not None,
             )
