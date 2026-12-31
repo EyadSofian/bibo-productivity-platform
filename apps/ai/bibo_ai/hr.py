@@ -147,6 +147,10 @@ class HR:
                 days[c].add(int(line["dayofweek"]))  # 0 is Monday, as in Python
         return dict(days), calendar
 
+    async def _companies(self, ids: list[int]) -> dict[int, int]:
+        people = await self._all("hr.employee", [["id", "in", ids]], ["company_id"])
+        return {p["id"]: c for p in people if (c := _rel(p.get("company_id")))}
+
     async def _holidays(self, since: date) -> list[tuple[int | None, date, date, str]]:
         rows = await self._all(
             "resource.calendar.leaves", [["resource_id", "=", False], ["date_to", ">=", f"{since} 00:00:00"]], ["name", "calendar_id", "date_from", "date_to"]
@@ -191,6 +195,8 @@ class HR:
             leaves[_rel(row["employee_id"]) or 0].append(leave_from_odoo(row))
 
         with_balances = self._balances_at is None or now - self._balances_at >= BALANCE_EVERY
+        # Odoo lists the leave types of the companies named in the call.
+        companies = (await self._try("companies", self._companies(ids)) or {}) if with_balances else {}
         covered = covered_days(punches or [], len(ids), self.s.timezone)
         counts = {"people": len(ids), "covered_days": len(covered), "punches": len(punches or []), "leaves": len(leave_rows or []), "balances": 0}
         for odoo_id in ids:
@@ -209,8 +215,9 @@ class HR:
                 }
             if leave_rows is not None:
                 data["leaves"] = {"at": now.isoformat(), "items": leaves[odoo_id][:20]}
-            if with_balances:
-                rows = await self._try("balance", self.odoo.call("hr.leave.type", "get_allocation_data_request", [[]], {"context": {"employee_id": odoo_id}}))
+            if with_balances and odoo_id in companies:
+                rows = await self._try("balance", self.odoo.call("hr.leave.type", "get_allocation_data_request", [[]],
+                    {"context": {"employee_id": odoo_id, "allowed_company_ids": [companies[odoo_id]]}}))
                 if rows is None:
                     with_balances = False  # one refusal is an answer for everyone
                 else:

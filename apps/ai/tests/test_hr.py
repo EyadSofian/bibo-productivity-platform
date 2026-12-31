@@ -71,11 +71,14 @@ class FakeOdoo:
         self.punch = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d 09:00:00")
 
     async def call(self, model, method, args, kwargs=None):
+        if model == "hr.leave.type":
+            context = kwargs["context"]
+            assert (args, context["allowed_company_ids"]) == ([[]], [{7: 3, 8: 4}[context["employee_id"]]])
         if model in self.broken:
             raise RuntimeError("access denied")
         return {
             "hr.attendance": [{"employee_id": [7, "A"], "check_in": self.punch, "check_out": False}],
-            "hr.employee": [{"id": 7, "resource_calendar_id": [1, "Std"]}, {"id": 8, "resource_calendar_id": False}],
+            "hr.employee": [{"id": 7, "resource_calendar_id": [1, "Std"], "company_id": [3, "Co"]}, {"id": 8, "resource_calendar_id": False, "company_id": [4, "Other"]}],
             "resource.calendar.attendance": [{"calendar_id": [1, "Std"], "dayofweek": str(d)} for d in range(7)],
             "hr.leave.type": [["Annual", {"max_leaves": 21, "virtual_remaining_leaves": kwargs["context"]["employee_id"]}, "yes", 1]] if model == "hr.leave.type" else [],
         }.get(model, [])
