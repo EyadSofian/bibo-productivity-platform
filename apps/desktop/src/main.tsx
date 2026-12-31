@@ -1,17 +1,20 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/manrope";
+import "@fontsource/almarai/arabic-400.css";
+import "@fontsource/almarai/arabic-700.css";
 import "./theme.css";
 import "./i18n";
 import App from "./App";
 import { RemoteAssistIndicator } from "./components/RemoteAssistIndicator";
-import { DesktopWidget } from "./components/DesktopWidget";
+import { Bubble } from "./components/Bubble";
 import { initSentry, Sentry } from "./sentry";
 
 initSentry();
 
 // Each native window loads this page with its own flag.
 const params = new URLSearchParams(window.location.search);
+document.documentElement.classList.toggle("is-bubble", params.get("widget") === "1");
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -19,7 +22,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       {params.get("remote-assist") === "1" ? (
         <RemoteAssistIndicator />
       ) : params.get("widget") === "1" ? (
-        <DesktopWidget initialPinned={params.get("pinned") === "1"} />
+        <Bubble />
       ) : (
         <App />
       )}

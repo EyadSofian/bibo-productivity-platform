@@ -132,6 +132,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 		calls.POST("", readyCallH.Send)
 		calls.GET("/people", readyCallH.People)
 		calls.GET("/:id", readyCallH.Answers)
+		leads := v1.Group("/agent/lead-requests", readyCallH.Required())
+		leads.GET("", readyCallH.LeadRequests)
+		leads.PUT("/people", readyCallH.SetLeadPeople)
+		leads.POST("/:id", readyCallH.AnswerLeadRequest)
 	}
 
 	// Public picker (no auth).
@@ -171,6 +175,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *filest
 	authed.GET("/me/work", reportsH.OwnWork)
 	authed.GET("/me/widget", widgetH.Feed)
 	authed.POST("/me/messages/:message_id/read", widgetH.ReadMessage)
+	if readyCallH != nil {
+		authed.POST("/me/lead-requests", readyCallH.RequestLeads)
+		authed.DELETE("/me/lead-requests/:id", readyCallH.CancelLeadRequest)
+	}
 	authed.POST("/auth/logout", authH.Logout)
 
 	// Owner: business + employee management.

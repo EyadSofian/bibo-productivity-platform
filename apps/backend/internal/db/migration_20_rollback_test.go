@@ -49,6 +49,9 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 	for _, stmt := range []string{
 		// Later migrations do not touch the media tables, but goose refuses
 		// to re-apply 20–26 underneath a newer recorded version.
+		// 00038_lead_requests Down.
+		`DROP TABLE lead_requests`,
+		`DROP TABLE lead_people`,
 		// 00037_ready_calls Down.
 		`ALTER TABLE employee_messages DROP COLUMN action, DROP COLUMN expires_at`,
 		// 00036_widget Down.
@@ -110,7 +113,7 @@ func TestMigration20RollsBackAndReapplies(t *testing.T) {
 		`DROP TABLE task_events`,
 		`DROP TABLE task_work_sessions`,
 		`DROP TABLE tasks`,
-		`DELETE FROM goose_db_version WHERE version_id BETWEEN 20 AND 37`,
+		`DELETE FROM goose_db_version WHERE version_id BETWEEN 20 AND 38`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("rollback %q: %v", stmt, err)

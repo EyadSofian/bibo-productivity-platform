@@ -1,0 +1,26 @@
+:root { color-scheme: light; --d-desk: #cfe3ea; --d-app: #ffffffb8; --d-line: #1d18381a; --d-side: #fff; --d-ink: #1d1838; --d-soft: #5f5a78; --d-fill: #f1f0f7; font: 400 16px/1.5 "Manrope Variable", "Almarai", system-ui, sans-serif; }
+:root[data-theme="dark"] { color-scheme: dark; --d-desk: #213b45; --d-app: #0e1c2280; --d-line: #ffffff1f; --d-side: #14121f; --d-ink: #f4f2ff; --d-soft: #aba5c6; --d-fill: #2a263d; }
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; color: var(--d-ink); background: var(--d-side); }
+#root { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100dvh; min-height: 600px; }
+#screen { position: relative; overflow: hidden; background: var(--d-desk); touch-action: none; }
+#screen > p { position: absolute; inset: auto 0 24px; margin: 0; color: var(--d-soft); text-align: center; pointer-events: none; }
+#bubble { position: absolute; border-radius: 28px; box-shadow: 0 2px 6px #1d18382e, 0 12px 32px #1d183833; }
+.d-app { position: absolute; inset: 7% 9% 15%; overflow: hidden; border-radius: 16px; background: var(--d-app); }
+.d-app header { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--d-line); color: var(--d-soft); font-size: 14px; }
+.d-app header i { width: 11px; height: 11px; border-radius: 50%; background: var(--d-line); } .d-app header span { margin-inline-start: 8px; }
+.d-app > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding: 20px; }
+.d-app ul { display: grid; gap: 12px; align-content: start; margin: 0; padding: 0; list-style: none; }
+.d-app li { display: grid; gap: 9px; padding: 14px; border: 1px solid var(--d-line); border-radius: 12px; }
+.d-app b { height: 9px; border-radius: 5px; background: var(--d-line); } .d-app b + b { width: 60%; } .d-app em { width: 26px; height: 26px; border-radius: 9px; background: var(--d-line); }
+aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 24px 20px; }
+aside header { display: flex; flex-wrap: wrap; gap: 8px; } aside header div { flex: 1 0 100%; }
+aside h1 { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.3; } aside p { margin: 0; color: var(--d-soft); font-size: 14px; }
+aside h2 { margin: 18px 0 0; font-size: 15px; font-weight: 700; }
+aside button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 14px; color: var(--d-ink); background: var(--d-fill); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+aside button:hover { filter: brightness(.96); } aside button.is-main { color: #fff; background: #5b4bea; } aside button[aria-pressed="true"] { color: var(--d-side); background: var(--d-ink); }
+aside button:focus-visible { outline: 2px solid #5b4bea; outline-offset: 2px; }
+.d-row { display: flex; flex-wrap: wrap; gap: 8px; } .d-row button { flex: 1 0 auto; }
+aside ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; } aside li { display: grid; gap: 4px; padding: 14px; border-radius: 18px; background: var(--d-fill); font-size: 14px; }
+aside li span, aside li em { color: var(--d-soft); font-style: normal; } aside li .d-row { margin-top: 8px; } aside li button:not(.is-main) { background: var(--d-side); }
+@media (max-width: 860px) { #root { grid-template-columns: minmax(0, 1fr); grid-template-rows: 700px auto; height: auto; } .d-app > div { grid-template-columns: repeat(2, 1fr); } #bubble .bb { max-width: 100vw; } }

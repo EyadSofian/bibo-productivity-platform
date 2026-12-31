@@ -98,6 +98,11 @@ func (h *WidgetHandler) Feed(c *gin.Context) {
 			overdue++
 		}
 	}
+	leads, err := h.store.LeadsFor(ctx, userID, businessID)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
 	lang := "en"
 	if c.Query("lang") == "ar" {
 		lang = "ar"
@@ -117,6 +122,8 @@ func (h *WidgetHandler) Feed(c *gin.Context) {
 		},
 		"qodo": qodoState,
 		"work": gin.H{"day": day, "items": work},
+		// null for everyone the lead distribution system does not hand leads to.
+		"leads": leads,
 	})
 }
 
