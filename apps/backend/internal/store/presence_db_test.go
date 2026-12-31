@@ -195,3 +195,38 @@ func TestPresenceRejectsForeignOwnerAndDeviceClaim(t *testing.T) {
 		t.Fatalf("device claim err = %v, want forbidden", err)
 	}
 }
+
+func TestWidgetStateIsKeptPerDevice(t *testing.T) {
+	s, ctx := newStore(t)
+	owner := mustUser(t, ctx, s, "widget-state@example.com", "")
+	stranger := mustUser(t, ctx, s, "widget-stranger@example.com", "")
+	business, err := s.CreateBusiness(ctx, owner.ID, "Widget Co", "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := uuid.NewString()
+	if _, err := s.UpdatePresence(ctx, owner.ID, business.ID, device, "online", nil, nil, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	state := func() *string {
+		t.Helper()
+		devices, err := s.ListDevices(ctx, owner.ID, business.ID, false)
+		if err != nil || len(devices) != 1 {
+			t.Fatalf("devices: %v %v", devices, err)
+		}
+		return devices[0].WidgetState
+	}
+	if state() != nil {
+		t.Fatal("a device that never reported has a state")
+	}
+	for _, step := range []struct{ user, state, want string }{
+		{owner.ID, "hidden", "hidden"}, {stranger.ID, "shown", "hidden"}, {owner.ID, "shown", "shown"},
+	} {
+		if err := s.SetWidgetState(ctx, step.user, device, step.state); err != nil {
+			t.Fatal(err)
+		}
+		if got := state(); got == nil || *got != step.want {
+			t.Fatalf("after %+v: %v", step, got)
+		}
+	}
+}

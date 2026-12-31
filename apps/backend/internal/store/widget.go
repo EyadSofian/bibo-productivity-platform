@@ -10,7 +10,7 @@ import (
 )
 
 // WidgetSections are the parts of the desktop widget an owner can show or hide.
-var WidgetSections = []string{"hours", "idle", "task", "tasks", "summary", "messages"}
+var WidgetSections = []string{"hours", "idle", "task", "tasks", "summary", "attendance", "messages"}
 
 // WidgetPolicy is what the owner decided for the desktop widget and its alerts.
 type WidgetPolicy struct {

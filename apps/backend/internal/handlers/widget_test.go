@@ -98,7 +98,9 @@ func TestWidgetFeedSettingsAndMessages(t *testing.T) {
 		h, ownerH, taskH := NewWidgetHandler(st, bus, q), NewOwnerHandler(st, tok, false).WithCommands(bus), NewTaskHandler(st, bus)
 		a := r.Group("", tok.Required())
 		a.GET("/me/widget", h.Feed)
+		a.POST("/me/messages", h.Write)
 		a.POST("/me/messages/:message_id/read", h.ReadMessage)
+		a.POST("/b/:id/replies/:reply_id/read", h.ReadReply)
 		a.GET("/b/:id/widget", h.Overview)
 		a.POST("/b/:id/messages", h.SendMessage)
 		a.PATCH("/b/:id/settings", ownerH.UpdateSettings)
@@ -239,6 +241,77 @@ func TestWidgetFeedSettingsAndMessages(t *testing.T) {
 	if code != 200 || over["qodo_linked"] != true || len(sent) != 2 ||
 		sent[0].(map[string]any)["read_count"] != 1.0 || sent[1].(map[string]any)["read_count"] != 0.0 || len(sent[1].(map[string]any)["recipients"].([]any)) != 2 {
 		t.Fatalf("owner's list: %d %v", code, over)
+	}
+
+	// An employee writes to management; only the owner reads it, and the writer sees that they did.
+	if code, _ := call("POST", "/me/messages", mona.ID, `{"body":"  "}`); code != 400 {
+		t.Fatalf("empty message: %d", code)
+	}
+	if code, out := call("POST", "/me/messages", mona.ID, `{"body":"محتاجة إذن بكرة"}`); code != 201 {
+		t.Fatalf("write: %d %v", code, out)
+	}
+	if n := len(feed(sara.ID)["sent"].([]any)); n != 0 {
+		t.Fatalf("sara sees mona's message: %d", n)
+	}
+	_, over = call("GET", "/b/"+biz.ID+"/widget", owner.ID, "")
+	reply := over["replies"].([]any)[0].(map[string]any)
+	if reply["name"] != "Mona" || reply["read"] != false {
+		t.Fatalf("owner's inbox: %v", reply)
+	}
+	replyRead := "/replies/" + reply["id"].(string) + "/read"
+	if code, _ := call("POST", "/b/"+biz.ID+replyRead, mona.ID, ""); code != 403 {
+		t.Fatalf("an employee marked it read: %d", code)
+	}
+	if code, _ := call("POST", "/b/"+foreign.ID+replyRead, other.ID, ""); code != 404 {
+		t.Fatalf("another owner marked it read: %d", code)
+	}
+	for len(woken) > 0 {
+		<-woken
+	}
+	if code, _ := call("POST", "/b/"+biz.ID+replyRead, owner.ID, ""); code != 200 {
+		t.Fatalf("mark read: %d", code)
+	}
+	expectWake("a read message")
+	if feed(mona.ID)["sent"].([]any)[0].(map[string]any)["read"] != true {
+		t.Fatal("mona does not see it was read")
+	}
+	for i := 0; i < 19; i++ {
+		_, _ = call("POST", "/me/messages", mona.ID, `{"body":"x"}`)
+	}
+	if code, out := call("POST", "/me/messages", mona.ID, `{"body":"x"}`); code != 429 || out["error"] != "too_many" {
+		t.Fatalf("message flood: %d %v", code, out)
+	}
+
+	// Attendance and time off: the caller's own, and only while the owner shows it.
+	if f := feed(mona.ID); f["profile"] != nil || f["hr"] != nil {
+		t.Fatalf("attendance without the AI layer: %v", f)
+	}
+	_, err = pool.Exec(ctx, `
+		CREATE SCHEMA ai;
+		CREATE TABLE ai.odoo_employees (business_id uuid, odoo_id int, name text, job text, department text, manager text, email text DEFAULT '', active bool DEFAULT true);
+		CREATE TABLE ai.employee_links (business_id uuid, user_id uuid, odoo_id int);
+		CREATE TABLE ai.employee_hr (business_id uuid, odoo_id int, data jsonb)`)
+	must(err)
+	defer func() { _, _ = pool.Exec(ctx, `DROP SCHEMA ai CASCADE`) }()
+	for i, u := range []string{mona.ID, sara.ID} {
+		_, err = pool.Exec(ctx, `INSERT INTO ai.odoo_employees (business_id, odoo_id, name, job, department, manager) VALUES ($1,$2,'N','Sales','D','M')`, biz.ID, i+1)
+		must(err)
+		_, err = pool.Exec(ctx, `INSERT INTO ai.employee_links VALUES ($1,$2,$3)`, biz.ID, u, i+1)
+		must(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO ai.employee_hr VALUES ($1, 1, '{"leaves":{"items":[{"type":"Annual"}]}}')`, biz.ID)
+	must(err)
+	if f := feed(mona.ID); f["profile"].(map[string]any)["job"] != "Sales" || f["hr"] != nil {
+		t.Fatalf("attendance the owner hid: %v", f)
+	}
+	if code, _ := call("PATCH", settingsPath, owner.ID, `{"widget_sections":["attendance"]}`); code != 200 {
+		t.Fatalf("show attendance: %d", code)
+	}
+	if hr, _ := feed(mona.ID)["hr"].(map[string]any); hr["leaves"] == nil {
+		t.Fatalf("mona's time off: %v", hr)
+	}
+	if f := feed(sara.ID); f["profile"] == nil || f["hr"] != nil {
+		t.Fatalf("sara's time off: %v", f)
 	}
 }
 

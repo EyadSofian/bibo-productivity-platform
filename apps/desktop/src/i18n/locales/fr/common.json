@@ -56,8 +56,8 @@
     "hide": "Masquer la bulle (à réafficher depuis la zone de notification)",
     "tab": {
       "day": "Ma journée",
+      "attendance": "Présence",
       "leads": "Leads",
-      "calls": "Appels",
       "messages": "Messages"
     },
     "activeToday": "Actif aujourd'hui",
@@ -107,7 +107,50 @@
     "messages": {
       "from": "Direction",
       "none": "Aucun message",
-      "noneBody": "Les messages de la direction apparaissent ici."
+      "noneBody": "Les messages de la direction apparaissent ici.",
+      "me": "Vous",
+      "seen": "Lu par la direction",
+      "sent": "Envoyé",
+      "write": "Écrire à la direction",
+      "send": "Envoyer",
+      "failed": "Le message n'a pas été envoyé. Réessayez",
+      "tooMany": "Trop de messages. Réessayez dans une heure"
+    },
+    "setup": "Terminer la configuration",
+    "att": {
+      "in": "Entrée",
+      "out": "Sortie",
+      "noOut": "Pas encore",
+      "unknown": "Inconnu",
+      "weeks": "4 dernières semaines",
+      "between": "Entre les pointages",
+      "balance": "Solde de congés",
+      "leftDays": "{{left}} jours restants sur {{total}}",
+      "leftHours": "{{left}} heures restantes sur {{total}}",
+      "noBalance": "Aucun solde de congés enregistré",
+      "noBalanceData": "Le solde n'est pas arrivé d'Odoo",
+      "leaves": "Demandes de congé",
+      "noLeaves": "Aucune demande récente",
+      "source": "Depuis Odoo · Mis à jour {{time}}",
+      "notLinked": "Votre compte n'est pas lié à Odoo",
+      "notLinkedBody": "Demandez à la direction de lier votre compte à votre fiche Odoo pour voir vos présences et vos congés.",
+      "noData": "Pas encore de données de présence",
+      "noDataBody": "Elles apparaissent ici dès leur arrivée d'Odoo.",
+      "noDays": "Vos présences ne sont pas arrivées d'Odoo",
+      "state": {
+        "present": "Présent",
+        "none": "Sans pointage",
+        "leave": "Congé",
+        "holiday": "Jour férié",
+        "off": "Repos",
+        "waiting": "Pas encore de pointage",
+        "unknown": "Inconnu"
+      },
+      "leave": {
+        "waiting": "En attente",
+        "approved": "Approuvé",
+        "refused": "Refusé"
+      }
     }
   },
   "notice": {

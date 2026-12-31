@@ -48,6 +48,16 @@ describe("Devices", () => {
     expect(screen.getByText("OLD-PC")).toBeTruthy();
   });
 
+  it("says whether the bubble is on each screen", async () => {
+    vi.mocked(api.listDevices).mockResolvedValue({
+      devices: [device({ widget_state: "hidden" }), device({ id: "d3", widget_state: "failed" }), device({ id: "d4", widget_state: null })],
+    });
+    await renderPage(<Devices />);
+    expect(await screen.findByText("Hidden by the employee")).toBeTruthy();
+    expect(screen.getByText("Couldn't open")).toBeTruthy();
+    expect(screen.getByText("Needs 1.8.0")).toBeTruthy();
+  });
+
   it("turns monitoring off for one device and shows the server's answer", async () => {
     vi.mocked(api.setDeviceMonitoring).mockResolvedValue({ device: device({ monitoring_enabled: false }) });
     await renderPage(<Devices />);

@@ -206,6 +206,12 @@ pub struct WidgetFeed {
     pub work: FeedWork,
     /// `None` unless the lead distribution system hands this person leads.
     pub leads: Option<FeedLeads>,
+    /// Who they are, their attendance and their time off, from Odoo. The page draws
+    /// them, so their shape is known only there and on the server.
+    pub profile: Option<serde_json::Value>,
+    pub hr: Option<serde_json::Value>,
+    /// What they wrote to management; `read` is management's.
+    pub sent: Vec<FeedMessage>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -866,7 +872,19 @@ impl BackendClient {
                 .bearer_auth(token)
                 .json(&body)
         };
-        self.lead_request(request).await
+        self.ask(request, false).await
+    }
+
+    /// Write to management.
+    pub async fn send_message(&self, body: &str) -> Result<(), String> {
+        let body = serde_json::json!({ "body": body });
+        let request = |token: &str| {
+            self.http
+                .post(self.url("/v1/me/messages"))
+                .bearer_auth(token)
+                .json(&body)
+        };
+        self.ask(request, false).await
     }
 
     pub async fn cancel_lead_request(&self, id: &str) -> Result<(), String> {
@@ -876,25 +894,29 @@ impl BackendClient {
                 .delete(self.url(&format!("/v1/me/lead-requests/{id}")))
                 .bearer_auth(token)
         };
-        self.lead_request(request).await
+        // Gone means it was answered meanwhile, which the next read shows.
+        self.ask(request, true).await
     }
 
-    async fn lead_request(
+    /// Send what the person asked for in the bubble. An error is the server's own word
+    /// for it, or "failed".
+    async fn ask(
         &self,
         request: impl Fn(&str) -> reqwest::RequestBuilder,
+        gone_is_fine: bool,
     ) -> Result<(), String> {
         let mut token = self.access_token()?;
         for attempt in 0..2 {
             let resp = request(&token).send().await.map_err(|e| {
-                crate::log_warn!("leads", "{}", net_err(e));
+                crate::log_warn!("bubble", "{}", net_err(e));
                 "failed"
             })?;
             if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
                 token = self.refresh(&token).await?;
                 continue;
             }
-            // Gone means it was answered meanwhile, which the next read shows.
-            if resp.status().is_success() || resp.status() == reqwest::StatusCode::NOT_FOUND {
+            let gone = gone_is_fine && resp.status() == reqwest::StatusCode::NOT_FOUND;
+            if resp.status().is_success() || gone {
                 return Ok(());
             }
             let answer: serde_json::Value = resp.json().await.unwrap_or_default();

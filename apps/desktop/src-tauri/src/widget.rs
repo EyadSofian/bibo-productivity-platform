@@ -187,7 +187,87 @@ fn area_at(window: &WebviewWindow, bubble: (i32, i32)) -> Option<Area> {
         .or(screens.first().copied())
 }
 
-/// Open, raise or close the widget to match the settings, the setup state and the
+/// The last attempt to open the window failed.
+static OPEN_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the bubble may be on screen at all: for anyone signed in, whether or not they
+/// finished the setup screens, and for someone using the app alone once past them.
+fn may_show(app: &AppHandle) -> bool {
+    signed_in(app) || !crate::tray::in_setup()
+}
+
+fn signed_in(app: &AppHandle) -> bool {
+    app.try_state::<Arc<crate::sync::AuthState>>()
+        .is_some_and(|auth| auth.session().is_some())
+}
+
+fn wanted(app: &AppHandle, settings: &WidgetSettings) -> bool {
+    may_show(app) && (crate::notices::any(app) || (settings.enabled && settings.allowed))
+}
+
+/// Put right what no event reports: someone signed in or out, the window failed to open,
+/// or its screen was unplugged.
+pub fn keep(app: &AppHandle) {
+    let window = app.get_webview_window(LABEL);
+    if window.is_some() != wanted(app, &current(app)) {
+        sync(app);
+    }
+    if let Some(window) = window {
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || rescue(&target));
+    }
+}
+
+/// Bring the closed bubble back to the main screen when no screen shows it.
+fn rescue(window: &WebviewWindow) {
+    let Some(place) = *PLACE.lock().unwrap() else {
+        return;
+    };
+    let settings = WidgetSettings {
+        position: Some(place.bubble),
+        ..Default::default()
+    };
+    match start_position(window, &settings) {
+        Some(at) if !place.open && at != place.bubble => {
+            *PLACE.lock().unwrap() = Some(Place {
+                bubble: at,
+                placed: at,
+                before: at,
+                ..Place::default()
+            });
+            let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
+        }
+        _ => {}
+    }
+}
+
+/// What the owner sees about the bubble on this device.
+pub fn state(app: &AppHandle) -> &'static str {
+    let settings = current(app);
+    let open = app
+        .get_webview_window(LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    state_of(
+        &settings,
+        open,
+        crate::tray::in_setup(),
+        OPEN_FAILED.load(Ordering::Relaxed),
+    )
+}
+
+fn state_of(settings: &WidgetSettings, open: bool, in_setup: bool, failed: bool) -> &'static str {
+    match () {
+        // Either way it still opens for an alert alone, which is not "on screen".
+        _ if !settings.allowed => "company_off",
+        _ if !settings.enabled => "hidden",
+        _ if open && in_setup => "shown_setup",
+        _ if open => "shown",
+        _ if failed => "failed",
+        _ => "opening",
+    }
+}
+
+/// Open, raise or close the widget to match the settings, who is signed in and the
 /// waiting alerts. An alert opens it, showing the alert alone, when the bubble itself
 /// is off.
 ///
@@ -200,11 +280,11 @@ pub fn sync(app: &AppHandle) {
         let _one_at_a_time = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         let settings = current(&app);
         crate::tray::set_widget_checked(&app, settings.enabled, settings.allowed);
-        let alert = crate::notices::any(&app);
-        let wanted = !crate::tray::in_setup() && (alert || (settings.enabled && settings.allowed));
-        match (app.get_webview_window(LABEL), wanted) {
+        match (app.get_webview_window(LABEL), wanted(&app, &settings)) {
             (None, true) => {
-                if let Err(e) = open(&app, &settings) {
+                let opened = open(&app, &settings);
+                OPEN_FAILED.store(opened.is_err(), Ordering::Relaxed);
+                if let Err(e) = opened {
                     crate::log_warn!("widget", "could not open the widget: {e}");
                 }
             }
@@ -413,6 +493,26 @@ fn style_mac_window(window: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_owner_is_told_why_the_bubble_is_not_on_screen() {
+        let on = WidgetSettings::default();
+        let hidden = WidgetSettings {
+            enabled: false,
+            ..on.clone()
+        };
+        let off = WidgetSettings {
+            allowed: false,
+            ..hidden.clone()
+        };
+        assert_eq!(state_of(&on, true, false, false), "shown");
+        assert_eq!(state_of(&on, true, true, false), "shown_setup");
+        assert_eq!(state_of(&on, false, false, true), "failed");
+        assert_eq!(state_of(&on, false, false, false), "opening");
+        // Open for an alert alone.
+        assert_eq!(state_of(&hidden, true, false, false), "hidden");
+        assert_eq!(state_of(&off, true, false, false), "company_off");
+    }
 
     const MAIN: Area = Area {
         x: 0,

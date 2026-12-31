@@ -64,7 +64,7 @@ export interface Business {
 }
 
 /** A part of the desktop widget an owner can show or hide. */
-export type WidgetSection = "hours" | "idle" | "task" | "tasks" | "summary" | "messages";
+export type WidgetSection = "hours" | "idle" | "task" | "tasks" | "summary" | "attendance" | "messages";
 
 export interface SentMessage {
   id: string;
@@ -75,7 +75,19 @@ export interface SentMessage {
   read_count: number;
 }
 
+/** What an employee wrote to management from the bubble. */
+export interface EmployeeReply {
+  id: string;
+  body: string;
+  created_at: string;
+  read: boolean;
+  user_id: string;
+  name: string;
+}
+
 export interface WidgetOverview {
+  /** Unread first. Missing from a server older than ticket 179. */
+  replies?: EmployeeReply[];
   /** Whether employees' Qodo tasks reach the widget. */
   qodo_linked: boolean;
   messages: SentMessage[];
@@ -426,6 +438,8 @@ export type Device = {
   user_login: string;
   recording_state: string | null;
   recording_started_at: string | null;
+  /** Whether the bubble is on its screen; null before desktop 1.8.0. */
+  widget_state?: "shown" | "shown_setup" | "hidden" | "company_off" | "failed" | "opening" | null;
 };
 
 export type MonitoringScopeType = "business" | "department" | "employee" | "device";

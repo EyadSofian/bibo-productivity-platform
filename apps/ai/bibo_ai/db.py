@@ -118,6 +118,15 @@ CREATE TABLE IF NOT EXISTS ai.employee_profiles (
     built_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (business_id, user_id, language)
 );
+
+-- Attendance, time off and balances of each linked Odoo employee, for their own bubble (hr.py).
+CREATE TABLE IF NOT EXISTS ai.employee_hr (
+    business_id uuid NOT NULL,
+    odoo_id     integer NOT NULL,
+    data        jsonb NOT NULL,
+    synced_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (business_id, odoo_id)
+);
 """
 
 

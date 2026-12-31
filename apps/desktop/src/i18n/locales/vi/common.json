@@ -54,8 +54,8 @@
     "hide": "Ẩn bong bóng (hiện lại từ khay hệ thống)",
     "tab": {
       "day": "Ngày của tôi",
+      "attendance": "Chấm công",
       "leads": "Lead",
-      "calls": "Cuộc gọi",
       "messages": "Tin nhắn"
     },
     "activeToday": "Hoạt động hôm nay",
@@ -105,7 +105,50 @@
     "messages": {
       "from": "Quản lý",
       "none": "Không có tin nhắn",
-      "noneBody": "Tin nhắn từ quản lý hiện ở đây."
+      "noneBody": "Tin nhắn từ quản lý hiện ở đây.",
+      "me": "Bạn",
+      "seen": "Quản lý đã đọc",
+      "sent": "Đã gửi",
+      "write": "Viết cho quản lý",
+      "send": "Gửi",
+      "failed": "Tin nhắn chưa được gửi. Hãy thử lại",
+      "tooMany": "Quá nhiều tin nhắn. Thử lại sau một giờ"
+    },
+    "setup": "Hoàn tất thiết lập ứng dụng",
+    "att": {
+      "in": "Giờ vào",
+      "out": "Giờ ra",
+      "noOut": "Chưa",
+      "unknown": "Không rõ",
+      "weeks": "4 tuần gần đây",
+      "between": "Giữa các lần chấm công",
+      "balance": "Số ngày phép",
+      "leftDays": "Còn {{left}} trên {{total}} ngày",
+      "leftHours": "Còn {{left}} trên {{total}} giờ",
+      "noBalance": "Chưa có số ngày phép nào được ghi nhận",
+      "noBalanceData": "Chưa nhận được số ngày phép từ Odoo",
+      "leaves": "Đơn xin nghỉ",
+      "noLeaves": "Không có đơn gần đây",
+      "source": "Từ Odoo · Cập nhật {{time}}",
+      "notLinked": "Tài khoản của bạn chưa liên kết với Odoo",
+      "notLinkedBody": "Hãy nhờ quản lý liên kết tài khoản với hồ sơ Odoo để xem chấm công và ngày nghỉ.",
+      "noData": "Chưa có dữ liệu chấm công",
+      "noDataBody": "Dữ liệu hiện ở đây khi nhận được từ Odoo.",
+      "noDays": "Chưa nhận được chấm công từ Odoo",
+      "state": {
+        "present": "Có mặt",
+        "none": "Không chấm công",
+        "leave": "Nghỉ phép",
+        "holiday": "Ngày lễ",
+        "off": "Ngày nghỉ",
+        "waiting": "Chưa chấm công",
+        "unknown": "Không rõ"
+      },
+      "leave": {
+        "waiting": "Đang chờ",
+        "approved": "Đã duyệt",
+        "refused": "Bị từ chối"
+      }
     }
   },
   "notice": {

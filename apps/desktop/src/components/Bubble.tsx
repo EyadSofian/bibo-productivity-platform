@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { call as invoke } from "../api";
 import { useTheme } from "../theme";
+import { AttendanceTab, PunchLine, todayOf, type HR } from "./BubbleAttendance";
+import { Empty, Icon, hm, type IconName } from "./bubbleKit";
 import "../bubble.css";
 
 type Status = "tracking" | "idle" | "paused";
@@ -36,15 +38,20 @@ type Feed = {
   qodo: "off" | "ok" | "no_account" | "unavailable";
   work: { day: "today" | "yesterday" | ""; items: { title: string; minutes: number }[] };
   leads?: Leads | null;
+  /** Null for someone Odoo does not know. */
+  profile?: { name: string; job: string; department: string; manager: string } | null;
+  hr?: HR | null;
+  /** What they wrote; `read` is management's. */
+  sent?: Message[];
 };
-type Section = "hours" | "idle" | "task" | "tasks" | "summary" | "messages";
+type Section = "hours" | "idle" | "task" | "tasks" | "summary" | "attendance" | "messages";
 type Notice =
   | { kind: "message"; id: string; body: string; action?: string | null }
   | { kind: "tasks"; titles: string[]; total: number }
   | { kind: "idle"; minutes: number };
 /** Not `enabled`: the bubble is off, and the window is open only for its alerts. */
-type View = { enabled: boolean; notices: Notice[]; sections: Section[]; feed: Feed | null };
-type Tab = "day" | "leads" | "calls" | "messages";
+type View = { enabled: boolean; setup?: boolean; notices: Notice[]; sections: Section[]; feed: Feed | null };
+type Tab = "day" | "attendance" | "leads" | "messages";
 /** One thing waiting for the person: the bubble counts them, and shows the first beside itself. */
 type Alert = { key: string; tab: Tab; tone: "ask" | "good" | "warn"; icon: IconName; title: string; body: string; more?: string; button: string; done: () => void };
 
@@ -55,13 +62,6 @@ const PANEL_HEIGHT = 640;
 const DAY_BARS = 9;
 /** A press that moves this far is a drag, not a click. */
 const DRAG_PX = 4;
-
-/** Same units as My day, without seconds: it is read at a glance. */
-function hm(secs: number) {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  return h ? `${h}h ${m}m` : `${m}m`;
-}
 
 function startOfTodayTs() {
   const d = new Date();
@@ -167,43 +167,6 @@ function useDragOrClick(click: () => void) {
   };
 }
 
-const ICONS = {
-  day: <><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="9" /></>,
-  leads: <><path d="M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1" /><circle cx="9.5" cy="8" r="3.5" /><path d="M19 8v6M22 11h-6" /></>,
-  calls: <path d="M21 16.5v2.6a2 2 0 0 1-2.2 2 18.4 18.4 0 0 1-8-2.9 18 18 0 0 1-5.6-5.5A18.4 18.4 0 0 1 2.3 4.6 2 2 0 0 1 4.3 2.5h2.6a2 2 0 0 1 2 1.7c.1.9.4 1.7.7 2.5a2 2 0 0 1-.5 2.1L8 9.9a15 15 0 0 0 5.6 5.6l1.1-1.1a2 2 0 0 1 2.1-.5c.8.3 1.6.6 2.5.7a2 2 0 0 1 1.7 1.9Z" />,
-  messages: <path d="M21 12a8 8 0 0 1-8 8H4l1.6-3A8 8 0 1 1 21 12Z" />,
-  close: <path d="m6 9 6 6 6-6" />,
-  open: <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />,
-  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
-  x: <path d="M17 7 7 17M7 7l10 10" />,
-  pause: <path d="M9 6v12M15 6v12" />,
-  moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" />,
-  task: <><rect x="4" y="4" width="16" height="16" rx="5" /><path d="m8.5 12.2 2.4 2.4 4.6-5" /></>,
-  bolt: <path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" />,
-  dial: <><path d="M12 3a9 9 0 1 0 9 9" /><path d="M17 3v4h4M21 3l-4.5 4.5" /><circle cx="12" cy="12" r="2.5" /></>,
-} satisfies Record<string, ReactNode>;
-type IconName = keyof typeof ICONS;
-
-function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {ICONS[name]}
-    </svg>
-  );
-}
-
-/** Flat shapes in the corner of a coloured card. */
-function Shape({ kind }: { kind: "arcs" | "waves" | "dots" | "leaf" }) {
-  return (
-    <svg className="bb-shape" viewBox="0 0 120 120" aria-hidden>
-      {kind === "arcs" && [30, 52, 74, 96].map((r) => <circle key={r} cx="120" cy="120" r={r} fill="none" stroke="currentColor" strokeWidth="9" />)}
-      {kind === "waves" && [30, 54, 78, 102].map((y) => <path key={y} d={`M0 ${y}q15-15 30 0t30 0 30 0 30 0`} fill="none" stroke="currentColor" strokeWidth="9" />)}
-      {kind === "dots" && Array.from({ length: 25 }, (_, i) => (i % 5) + Math.floor(i / 5) >= 3 && <circle key={i} cx={14 + (i % 5) * 23} cy={14 + Math.floor(i / 5) * 23} r="7" fill="currentColor" />)}
-      {kind === "leaf" && <path d="M120 20a50 50 0 0 1-50 50 50 50 0 0 1 50 50ZM70 70a50 50 0 0 1-50 50h50Z" fill="currentColor" />}
-    </svg>
-  );
-}
-
 /** A duration as a headline: the numbers large, their units small and quiet. */
 function BigTime({ secs }: { secs: number | null }) {
   if (secs === null) return <span className="bb-time">–</span>;
@@ -238,16 +201,6 @@ function DayBars({ hours, locale }: { hours: number[]; locale: string }) {
       </div>
       <span>{label(start)}</span>
       <span>{label(end)}</span>
-    </div>
-  );
-}
-
-function Empty({ icon, title, body }: { icon: IconName; title: string; body: string }) {
-  return (
-    <div className="bb-empty">
-      <span><Icon name={icon} size={28} /></span>
-      <h3>{title}</h3>
-      <p>{body}</p>
     </div>
   );
 }
@@ -305,7 +258,7 @@ function Peek({ alert, count, onOpen, onLater }: { alert: Alert; count: number; 
   );
 }
 
-function DayTab({ view, totals, failed, status, signedIn }: { view: View; totals: Totals | null; failed: boolean; status: Status; signedIn: boolean }) {
+function DayTab({ view, totals, failed, signedIn, onAttendance }: { view: View; totals: Totals | null; failed: boolean; signedIn: boolean; onAttendance?: () => void }) {
   const { t, i18n } = useTranslation();
   const feed = view.feed;
   const shows = (section: Section) => view.sections.includes(section);
@@ -317,17 +270,26 @@ function DayTab({ view, totals, failed, status, signedIn }: { view: View; totals
   const openTask = (task: Task) => void invoke("open_task", { task: `${task.source}:${task.id}` }).catch(() => {});
   return (
     <>
-      {(shows("hours") || shows("idle")) && (
-        <section className="bb-hero" data-status={status}>
-          <Shape kind="arcs" />
-          <p>{t(shows("hours") ? "bubble.activeToday" : "bubble.idle")}</p>
-          <BigTime secs={(shows("hours") ? totals?.active_s : totals?.idle_s) ?? null} />
-          {failed ? (
-            <span className="bb-pill">{t("bubble.timeUnavailable")}</span>
-          ) : shows("hours") && shows("idle") && totals && (
-            <span className="bb-pill"><Icon name="moon" size={14} />{t("bubble.idle")} <bdi dir="ltr">{hm(totals.idle_s)}</bdi></span>
+      {(shows("hours") || shows("idle") || onAttendance) && (
+        <section className="bb-card bb-today">
+          {(shows("hours") || shows("idle")) && (
+            <div className="bb-figures">
+              <div>
+                <p>{t(shows("hours") ? "bubble.activeToday" : "bubble.idle")}</p>
+                <BigTime secs={(shows("hours") ? totals?.active_s : totals?.idle_s) ?? null} />
+              </div>
+              {shows("hours") && shows("idle") && totals && !failed && (
+                <div><p>{t("bubble.idle")}</p><bdi dir="ltr">{hm(totals.idle_s)}</bdi></div>
+              )}
+            </div>
           )}
+          {failed && <p className="bb-quiet">{t("bubble.timeUnavailable")}</p>}
           {shows("hours") && totals && <DayBars hours={totals.hours} locale={i18n.language} />}
+          {onAttendance && (
+            <button type="button" className="bb-punch-link" aria-label={t("bubble.tab.attendance")} onClick={onAttendance}>
+              <PunchLine day={todayOf(feed?.hr)} />
+            </button>
+          )}
         </section>
       )}
       {!feed ? (
@@ -341,7 +303,7 @@ function DayTab({ view, totals, failed, status, signedIn }: { view: View; totals
               <h3>{t("bubble.now")}</h3>
               {running ? (
                 <button type="button" className="bb-row" onClick={() => openTask(running)}>
-                  <span className="bb-tile" data-tone="ask"><Icon name="bolt" /></span>
+                  <Icon name="bolt" />
                   <strong dir="auto">{running.title}</strong>
                   <bdi dir="ltr">{hm(running.tracked_seconds)}</bdi>
                 </button>
@@ -360,7 +322,7 @@ function DayTab({ view, totals, failed, status, signedIn }: { view: View; totals
               {waiting.length === 0 && <p className="bb-quiet">{t("bubble.tasksClear")}</p>}
               {waiting.map((task) => (
                 <button key={`${task.source}:${task.id}`} type="button" className="bb-row" onClick={() => openTask(task)}>
-                  <span className="bb-tile" data-tone={task.overdue ? "warn" : task.due_today ? "ask" : undefined}><Icon name="task" /></span>
+                  <Icon name="task" />
                   <strong dir="auto">{task.title}</strong>
                   <span className={task.overdue ? "bb-late" : "bb-quiet"}>
                     {[task.overdue && t("bubble.late"), task.due_today ? t("bubble.today") : task.due_date && day(task.due_date)].filter(Boolean).join(" · ")}
@@ -450,23 +412,18 @@ function LeadsTab({ leads, onChange }: { leads: Leads; onChange: () => Promise<v
       <div id="bb-leads" role="tabpanel" aria-labelledby={`bb-tab-${kind}`} className="bb-stack" key={kind} aria-live="polite">
         {open ? (
           <section className="bb-ask" data-kind="wait">
-            <span className="bb-dots" aria-hidden><i /><i /><i /></span>
             <h3>{t("bubble.leads.waiting")}</h3>
             <p>{t("bubble.leads.waitingBody", { time: time(open.created_at) })}</p>
             <button type="button" className="bb-ghost" disabled={busy} onClick={() => void run("cancel_lead_request", { id: open.id })}>{t("bubble.leads.cancel")}</button>
           </section>
         ) : problem === "no_fresh" && kind === "fresh" ? (
           <section className="bb-ask" data-kind="old">
-            <Shape kind="dots" />
-            <span className="bb-tile"><Icon name="leads" /></span>
             <h3>{t("bubble.leads.none")}</h3>
             <p>{t("bubble.leads.noneBody")}</p>
             <button type="button" className="bb-main" disabled={busy} onClick={() => void ask("old")}>{t("bubble.leads.askOld")}</button>
           </section>
         ) : (
           <section className="bb-ask" data-kind={kind}>
-            <Shape kind={kind === "fresh" ? "waves" : "dots"} />
-            <span className="bb-tile"><Icon name={kind === "fresh" ? "bolt" : "dial"} /></span>
             <h3>{t(`bubble.leads.${kind}Title`)}</h3>
             <p>{t(`bubble.leads.${kind}Body`)}</p>
             {leads.courses.length > 0 && <ul className="bb-tags">{leads.courses.map((c) => <li key={c} dir="auto">{c}</li>)}</ul>}
@@ -478,7 +435,7 @@ function LeadsTab({ leads, onChange }: { leads: Leads; onChange: () => Promise<v
           <section className="bb-card">
             <h3>{t("bubble.leads.last")}</h3>
             <div className="bb-row">
-              <span className="bb-tile" data-tone={last.state === "done" ? "good" : "warn"}><Icon name={last.state === "done" ? "check" : "x"} /></span>
+              <Icon name={last.state === "done" ? "check" : "x"} />
               <strong>{t(`bubble.leads.${last.state}`)}</strong>
               <bdi className="bb-quiet">{time(last.answered_at ?? last.created_at)}</bdi>
             </div>
@@ -489,33 +446,83 @@ function LeadsTab({ leads, onChange }: { leads: Leads; onChange: () => Promise<v
   );
 }
 
-function CallsTab({ call, unread, onReady }: { call?: Message; unread: boolean; onReady: (id: string) => void }) {
+function CallCard({ call, unread, onReady }: { call?: Message; unread: boolean; onReady: (id: string) => void }) {
   const { t } = useTranslation();
-  if (!call) return <Empty icon="calls" title={t("bubble.calls.none")} body={t("bubble.calls.noneBody")} />;
   return (
-    <section className="bb-ask" data-kind={unread ? "call" : "ready"}>
-      <Shape kind="leaf" />
-      <span className="bb-tile"><Icon name={unread ? "calls" : "check"} /></span>
-      <h3>{t(unread ? "bubble.calls.ask" : "bubble.calls.ready")}</h3>
-      <p dir="auto">{unread ? call.body : t("bubble.calls.readyBody")}</p>
-      {unread && <button type="button" className="bb-main" onClick={() => onReady(call.id)}>{t("notice.ready")}</button>}
+    <section className="bb-call" data-unread={unread || undefined}>
+      <Icon name={call && !unread ? "check" : "calls"} />
+      <div>
+        <h3>{t(!call ? "bubble.calls.none" : unread ? "bubble.calls.ask" : "bubble.calls.ready")}</h3>
+        <p dir="auto">{!call ? t("bubble.calls.noneBody") : unread ? call.body : t("bubble.calls.readyBody")}</p>
+      </div>
+      {call && unread && <button type="button" className="bb-main" onClick={() => onReady(call.id)}>{t("notice.ready")}</button>}
     </section>
   );
 }
 
-function MessagesTab({ messages, isUnread, onRead }: { messages: Message[]; isUnread: (id: string) => boolean; onRead: (id: string) => void }) {
+function Thread({ messages, sent, isUnread, onRead }: { messages: Message[]; sent: Message[]; isUnread: (id: string) => boolean; onRead: (id: string) => void }) {
   const { t, i18n } = useTranslation();
-  if (!messages.length) return <Empty icon="messages" title={t("bubble.messages.none")} body={t("bubble.messages.noneBody")} />;
+  const end = useRef<HTMLLIElement>(null);
+  const all = [...messages.map((m) => ({ ...m, mine: false })), ...sent.map((m) => ({ ...m, mine: true }))].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const last = all[all.length - 1]?.id;
+  useEffect(() => {
+    // Braces: newer engines answer with a promise, which React would call as a cleanup.
+    end.current?.scrollIntoView({ block: "end" });
+  }, [last]);
+  if (!all.length) return <Empty icon="messages" title={t("bubble.messages.none")} body={t("bubble.messages.noneBody")} />;
   return (
     <ul className="bb-chat">
-      {messages.map((m) => (
-        <li key={m.id} data-unread={isUnread(m.id) || undefined}>
-          <small>{t("bubble.messages.from")} · {new Date(m.created_at).toLocaleString(i18n.language, { weekday: "long", hour: "numeric", minute: "2-digit" })}</small>
+      {all.map((m) => (
+        <li key={m.id} ref={m.id === last ? end : undefined} data-mine={m.mine || undefined} data-unread={(!m.mine && isUnread(m.id)) || undefined}>
+          <small>
+            {t(m.mine ? "bubble.messages.me" : "bubble.messages.from")} · {new Date(m.created_at).toLocaleString(i18n.language, { weekday: "long", hour: "numeric", minute: "2-digit" })}
+          </small>
           <p dir="auto">{m.body}</p>
-          {isUnread(m.id) && <button type="button" className="bb-main" onClick={() => onRead(m.id)}>{t("notice.read")}</button>}
+          {m.mine && <small>{t(m.read ? "bubble.messages.seen" : "bubble.messages.sent")}</small>}
+          {!m.mine && isUnread(m.id) && <button type="button" className="bb-main" onClick={() => onRead(m.id)}>{t("notice.read")}</button>}
         </li>
       ))}
     </ul>
+  );
+}
+
+function Compose({ onSent }: { onSent: () => Promise<void> }) {
+  const { t } = useTranslation();
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<"failed" | "too_many" | null>(null);
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const text = body.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await invoke("send_message", { body: text });
+      setBody("");
+      await onSent();
+    } catch (err) {
+      setProblem(String(err) === "too_many" ? "too_many" : "failed");
+    }
+    setBusy(false);
+  };
+  return (
+    <form className="bb-compose" onSubmit={(e) => void send(e)}>
+      {problem && <p className="bb-problem" role="alert">{t(problem === "failed" ? "bubble.messages.failed" : "bubble.messages.tooMany")}</p>}
+      <div>
+        <textarea
+          dir="auto" rows={1} maxLength={1000} value={body} placeholder={t("bubble.messages.write")} aria-label={t("bubble.messages.write")}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <button type="submit" className="bb-main" disabled={busy || !body.trim()} aria-label={t("bubble.messages.send")}><Icon name="send" /></button>
+      </div>
+    </form>
   );
 }
 
@@ -568,7 +575,7 @@ export function Bubble() {
       if (n.kind === "message") {
         const ready = n.action === "ready";
         return {
-          key: n.id, tab: ready && leads ? "calls" : "messages", tone: "ask", icon: ready ? "calls" : "messages", body: n.body,
+          key: n.id, tab: "messages", tone: "ask", icon: ready ? "calls" : "messages", body: n.body,
           title: t(ready ? "bubble.calls.ask" : "notice.message"), button: t(ready ? "notice.ready" : "notice.read"), done: () => dismiss(n.id),
         };
       }
@@ -637,26 +644,35 @@ export function Bubble() {
   const messages = feed?.messages.filter((m) => m.action !== "ready" || !leads) ?? [];
   const call = feed?.messages.find((m) => m.action === "ready");
   const isUnread = (id: string) => view.notices.some((n) => n.kind === "message" && n.id === id);
-  const tabs: Tab[] = ["day", ...(leads ? (["leads", "calls"] as const) : []), ...(view.sections.includes("messages") || messages.some((m) => isUnread(m.id)) ? (["messages"] as const) : [])];
+  const tabs: Tab[] = ["day", ...(feed && view.sections.includes("attendance") ? (["attendance"] as const) : []), ...(leads ? (["leads"] as const) : []), ...(view.sections.includes("messages") || leads || messages.some((m) => isUnread(m.id)) ? (["messages"] as const) : [])];
   const at = tabs.includes(tab) ? tab : "day";
-  const name = email?.split("@")[0] ?? "";
+  const name = feed?.profile?.name || email?.split("@")[0] || "";
+  const job = feed?.profile?.job;
   return (
     <main ref={root} className="bb" data-mode="panel" key="panel" tabIndex={-1} aria-label={t("bubble.title")} style={{ height: Math.min(PANEL_HEIGHT, window.screen.availHeight - 24) }}>
       <header {...press}>
-        <span className="bb-avatar" aria-hidden>{(name || "B").slice(0, 2).toUpperCase()}</span>
-        <div>
-          <h2>{t(`bubble.tab.${at}`)}</h2>
-          <span className="bb-status" data-status={status}>{t(`status.${status}`)}</span>
+                <div>
+          <h2 dir="auto">{name || t("bubble.title")}</h2>
+          <span className="bb-status" data-status={status}>{t(`status.${status}`)}{job && <> · <bdi>{job}</bdi></>}</span>
         </div>
         <button type="button" title={t("bubble.openApp")} aria-label={t("bubble.openApp")} onClick={() => void invoke("open_main")}><Icon name="open" /></button>
         <button type="button" title={t("bubble.close")} aria-label={t("bubble.close")} onClick={close}><Icon name="close" /></button>
       </header>
       <div className="bb-page bb-stack" key={at}>
-        {at === "day" && <DayTab view={view} totals={totals} failed={failed} status={status} signedIn={email !== null} />}
+        {view.setup && (
+          <button type="button" className="bb-setup" onClick={() => void invoke("open_main")}>{t("bubble.setup")}<Icon name="open" size={18} /></button>
+        )}
+        {at === "day" && <DayTab view={view} totals={totals} failed={failed} signedIn={email !== null} onAttendance={tabs.includes("attendance") && feed?.profile ? () => setTab("attendance") : undefined} />}
+        {at === "attendance" && <AttendanceTab hr={feed?.hr ?? null} linked={!!feed?.profile} />}
         {at === "leads" && leads && <LeadsTab leads={leads} onChange={loadView} />}
-        {at === "calls" && <CallsTab call={call} unread={!!call && isUnread(call.id)} onReady={dismiss} />}
-        {at === "messages" && <MessagesTab messages={messages} isUnread={isUnread} onRead={dismiss} />}
+        {at === "messages" && (
+          <>
+            {leads && <CallCard call={call} unread={!!call && isUnread(call.id)} onReady={dismiss} />}
+            <Thread messages={messages} sent={feed?.sent ?? []} isUnread={isUnread} onRead={dismiss} />
+          </>
+        )}
       </div>
+      {at === "messages" && feed && view.sections.includes("messages") && <Compose onSent={loadView} />}
       {tabs.length > 1 && (
         <nav aria-label={t("bubble.title")}>
           {tabs.map((x) => {

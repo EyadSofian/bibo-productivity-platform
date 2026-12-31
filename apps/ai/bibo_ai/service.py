@@ -8,6 +8,7 @@
 - Profiles: built from the last 14 reports; kept 24 h when asked, rebuilt by the
   scheduler after yesterday is finalised for anyone whose profile is over 20 h old.
 - Odoo directory: refreshed every hour.
+- Attendance and time off: every 5 minutes, on its own loop so a long analysis never delays a punch.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from .db import Database
 from .directory import Directory
 from .facts import current_activity, day_window
 from .graph import DayAnalysis
+from .hr import HR
 from .llm import LLM
 from .usage import UsageLog
 from .profiles import PROFILE_DAYS, ProfileBuilder
@@ -32,6 +34,7 @@ log = logging.getLogger(__name__)
 PROFILE_TTL = timedelta(hours=24)
 PROFILE_REBUILD_AFTER = "20 hours"
 DAY_START_HOUR, DAY_END_HOUR = 8, 23
+HR_SYNC_SECONDS = 300
 
 
 def has_text(report: dict) -> bool:
@@ -66,7 +69,9 @@ class Service:
         self.analysis = DayAnalysis(settings, db, self.directory, self.llm)
         self.profiles = ProfileBuilder(settings, db, self.directory, self.llm)
         self._locks: dict[tuple, asyncio.Lock] = {}
+        self.hr = HR(settings, db, self.directory.odoo) if self.directory.odoo else None
         self._task: asyncio.Task | None = None
+        self._hr_task: asyncio.Task | None = None
 
     def today(self) -> date:
         return datetime.now(self.s.timezone).date()
@@ -129,10 +134,19 @@ class Service:
     def start(self) -> None:
         if self.s.scheduler_enabled:
             self._task = asyncio.create_task(self._loop())
+            if self.hr:
+                self._hr_task = asyncio.create_task(self._hr_loop())
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
+        for task in (self._task, self._hr_task):
+            if task:
+                task.cancel()
+
+    async def _hr_loop(self) -> None:
+        assert self.hr
+        while True:
+            await self._job("hr sync", self.hr.sync())
+            await asyncio.sleep(HR_SYNC_SECONDS)
 
     async def _loop(self) -> None:
         last_sync: datetime | None = None

@@ -30,6 +30,8 @@ type Device struct {
 	// never be presented as proof that screen recording is flowing.
 	RecordingState     *string    `json:"recording_state"`
 	RecordingStartedAt *time.Time `json:"recording_started_at"`
+	// Whether the bubble is on screen (nil before desktop 1.8.0).
+	WidgetState *string `json:"widget_state"`
 }
 
 // LiveCaptureRequest is a one-shot request for the managed agent to take and
@@ -42,13 +44,13 @@ type LiveCaptureRequest struct {
 const deviceCols = `d.id, d.business_id, d.user_id, d.label, d.os, d.agent_version,
 	d.monitoring_enabled, d.last_seen_at, d.disabled_at, d.deleted_at,
 	COALESCE(u.display_name, ''), COALESCE(u.email, u.username, ''),
-	recording.state, recording.started_at`
+	recording.state, recording.started_at, d.widget_state`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.BusinessID, &d.UserID, &d.Label, &d.OS, &d.AgentVersion,
 		&d.MonitoringEnabled, &d.LastSeenAt, &d.DisabledAt, &d.DeletedAt,
-		&d.UserDisplayName, &d.UserLogin, &d.RecordingState, &d.RecordingStartedAt)
+		&d.UserDisplayName, &d.UserLogin, &d.RecordingState, &d.RecordingStartedAt, &d.WidgetState)
 	return d, err
 }
 

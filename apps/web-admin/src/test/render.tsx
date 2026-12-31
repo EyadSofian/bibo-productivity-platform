@@ -17,7 +17,7 @@ export const BUSINESS: Business = {
   screenshot_mode: "privacy",
   screenshot_skip_apps: [],
   widget_enabled: true,
-  widget_sections: ["hours", "idle", "task", "tasks", "summary", "messages"],
+  widget_sections: ["hours", "idle", "task", "tasks", "summary", "attendance", "messages"],
   notify_new_tasks: true,
   idle_alert_minutes: 10,
 };

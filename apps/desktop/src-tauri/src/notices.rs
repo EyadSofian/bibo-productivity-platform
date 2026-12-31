@@ -252,14 +252,17 @@ pub fn start(ctx: SyncContext, state: Arc<NoticeState>) {
             idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
-                    _ = refresh.tick() => read_feed(&ctx, &state).await,
-                    _ = state.refresh.notified() => read_feed(&ctx, &state).await,
-                    _ = ctx.push.widget_changed.notified() => read_feed(&ctx, &state).await,
+                    _ = refresh.tick() => {}
+                    _ = state.refresh.notified() => {}
+                    _ = ctx.push.widget_changed.notified() => {}
                     _ = idle.tick() => {
                         check_idle(&ctx, &state);
                         continue;
                     }
                 }
+                // First, so the bubble does not wait for a server that is slow or away.
+                crate::widget::keep(&ctx.app);
+                read_feed(&ctx, &state).await;
                 state.read.notify_waiters();
             }
         });
@@ -359,6 +362,8 @@ pub fn any(app: &AppHandle) -> bool {
 #[derive(Serialize)]
 pub struct WidgetView {
     pub enabled: bool,
+    /// The setup screens are not finished yet.
+    pub setup: bool,
     pub notices: Vec<Notice>,
     pub sections: Vec<String>,
     pub feed: Option<WidgetFeed>,
@@ -369,6 +374,7 @@ pub fn view(settings: &SettingsState, state: &NoticeState) -> WidgetView {
     let inner = state.inner.lock().unwrap();
     WidgetView {
         enabled: widget.enabled && widget.allowed,
+        setup: crate::tray::in_setup(),
         notices: inner.shown.clone(),
         sections: widget.sections,
         feed: inner.feed.clone(),

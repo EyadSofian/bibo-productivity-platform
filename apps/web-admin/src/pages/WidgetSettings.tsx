@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { getWidgetOverview, listBusinessEmployees, sendEmployeeMessage, updateBusinessSettings } from "../api/endpoints";
-import type { BusinessSettingsPatch, WidgetSection } from "../api/types";
+import { getWidgetOverview, listBusinessEmployees, markReplyRead, sendEmployeeMessage, updateBusinessSettings } from "../api/endpoints";
+import type { BusinessSettingsPatch, EmployeeReply, WidgetSection } from "../api/types";
 import { useBusinesses } from "../app/useBusinesses";
 import { fmtDateTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Icon } from "../ui/Icon";
 import { Badge, Empty, ErrorNote, LoadingRows, Toggle } from "../ui/kit";
 
-const SECTIONS: WidgetSection[] = ["hours", "idle", "task", "tasks", "summary", "messages"];
+const SECTIONS: WidgetSection[] = ["hours", "idle", "task", "tasks", "summary", "attendance", "messages"];
 const IDLE_ALERT_MINUTES = [0, 5, 10, 15, 30, 60];
 const MAX_MESSAGE = 1000;
 const PANEL = "rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border)] p-5 flex flex-col gap-4";
@@ -113,6 +113,8 @@ export function WidgetSettings() {
         {selectedId ? <Composer businessId={selectedId} onSent={overview.reload} /> : null}
       </div>
 
+      {selectedId ? <Inbox businessId={selectedId} replies={overview.data?.replies ?? []} onRead={overview.reload} /> : null}
+
       <div className={`${PANEL} lg:col-span-2`}>
         <h3 className="text-base font-extrabold text-[var(--ink)]">{t("widget.sent")}</h3>
         <ErrorNote error={overview.error} onRetry={overview.reload} />
@@ -136,6 +138,53 @@ export function WidgetSettings() {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+/** What employees wrote to management. */
+function Inbox({ businessId, replies, onRead }: { businessId: string; replies: EmployeeReply[]; onRead: () => void }) {
+  const { t } = useTranslation("app");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const read = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await markReplyRead(businessId, id);
+      onRead();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className={`${PANEL} lg:col-span-2`}>
+      <h3 className="text-base font-extrabold text-[var(--ink)]">{t("widget.inbox")}</h3>
+      <ErrorNote error={error} />
+      {replies.length === 0 ? (
+        <Empty icon="bell" title={t("widget.inboxNone")} />
+      ) : (
+        <ul className="list-none m-0 p-0 divide-y divide-[var(--border)]">
+          {replies.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5 py-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <span className="text-sm font-bold text-[var(--ink)]"><bdi>{r.name}</bdi></span>
+                <p dir="auto" className="m-0 text-sm text-[var(--ink)] whitespace-pre-wrap break-words">{r.body}</p>
+              </div>
+              <span className="flex items-center gap-2.5 text-xs text-[var(--ink-3)]">
+                {fmtDateTime(Date.parse(r.created_at) / 1000)}
+                {r.read ? (
+                  <Badge tone="slate">{t("widget.inboxRead")}</Badge>
+                ) : (
+                  <button type="button" className="btn btn-sm" disabled={busy === r.id} onClick={() => void read(r.id)}>{t("widget.inboxMark")}</button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

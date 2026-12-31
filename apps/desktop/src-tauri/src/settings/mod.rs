@@ -114,7 +114,7 @@ impl Default for WidgetSettings {
             enabled: true,
             position: None,
             allowed: true,
-            sections: ["hours", "idle", "task", "tasks", "summary", "messages"]
+            sections: ["hours", "idle", "task", "tasks", "summary", "attendance", "messages"]
                 .map(String::from)
                 .to_vec(),
         }

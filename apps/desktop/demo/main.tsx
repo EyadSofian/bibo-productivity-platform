@@ -39,12 +39,42 @@ const state = {
   messages: [{ id: "old", body: "oldMsg", created_at: ago(60 * 22), read: true, action: null }] as Message[],
   requests: [] as Request[],
   extra: false,
+  setup: new URLSearchParams(location.search).has("setup"),
+  sent: [] as Message[],
 };
 const watchers = new Set<() => void>();
 const changed = (event = "feed-changed", payload?: unknown) => {
   for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
   watchers.forEach((f) => f());
 };
+
+const at = (back: number, hour: number, minute: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - back);
+  d.setHours(hour, minute, 0, 0);
+  return d;
+};
+const iso = (d: Date) => d.toLocaleDateString("en-CA");
+function hr(ar: boolean) {
+  const annual = ar ? "إجازة سنوية" : "Annual leave";
+  const days = Array.from({ length: 28 }, (_, back) => {
+    const weekend = [5, 6].includes(at(back, 12, 0).getDay());
+    const state = back === 0 ? "present" : weekend ? "off" : back === 9 ? "none" : back === 15 || back === 16 ? "leave" : "present";
+    const here = state === "present";
+    return {
+      date: iso(at(back, 12, 0)), state, open: back === 0, note: state === "leave" ? annual : "", minutes: here && back ? 470 + ((back * 7) % 40) : 0,
+      first_in: here ? at(back, 9, (back * 5) % 25).toISOString() : null, last_out: here && back ? at(back, 17, (back * 11) % 50).toISOString() : null,
+    };
+  });
+  return {
+    attendance: { at: ago(3), days },
+    leaves: { at: ago(3), items: [
+      { id: 2, type: annual, from: iso(at(-10, 12, 0)), to: iso(at(-12, 12, 0)), days: 3, state: "waiting" },
+      { id: 1, type: annual, from: iso(at(16, 12, 0)), to: iso(at(15, 12, 0)), days: 2, state: "approved" },
+    ] },
+    balances: { at: ago(3), items: [{ type: annual, left: 12.5, total: 21, unit: "days" }, { type: ar ? "إجازة عارضة" : "Casual leave", left: 4, total: 6, unit: "days" }] },
+  };
+}
 
 function feed() {
   const t = TEXT[state.lang];
@@ -62,6 +92,9 @@ function feed() {
     qodo: "ok",
     work: { day: "today", items: t.work.map((title, i) => ({ title, minutes: [134, 52, 38][i] })) },
     leads: { courses: ["PMP", "CFM"], requests: state.requests },
+    profile: { name: state.lang === "ar" ? "نهلة سمير" : "Nahla Samir", job: state.lang === "ar" ? "مسؤولة مبيعات" : "Sales specialist", department: "", manager: "" },
+    hr: hr(state.lang === "ar"),
+    sent: state.sent,
   };
 }
 const day = () => {
@@ -125,13 +158,18 @@ const commands: Record<string, (a: any) => unknown> = {
     const hours = day();
     return { active_s: hours.reduce((a, b) => a + b, 0), idle_s: 2940, hours };
   },
-  widget_feed: () => ({ enabled: true, sections: ["hours", "idle", "task", "tasks", "summary", "messages"], notices: [...state.notices], feed: feed() }),
+  widget_feed: () => ({ enabled: true, sections: ["hours", "idle", "task", "tasks", "summary", "attendance", "messages"], setup: state.setup, notices: [...state.notices], feed: feed() }),
   current_session: () => ({ email: "nahla@example.com" }),
   get_settings: () => ({ theme: state.theme, locale: state.lang }),
   fit_bubble: (a) => place(a.width, a.height, a.mode),
   dismiss_notice: ({ notice }) => {
     state.notices = state.notices.filter((n) => (n.kind === "message" ? n.id : n.kind) !== notice);
     state.messages = state.messages.map((m) => (m.id === notice ? { ...m, read: true } : m));
+    changed();
+  },
+  send_message: async ({ body }) => {
+    await wait(300);
+    state.sent = [{ id: crypto.randomUUID(), body, created_at: ago(0), read: false, action: null }, ...state.sent];
     changed();
   },
   request_leads: async ({ kind }) => {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,9 @@ type PresenceHandler struct {
 	healthMu   sync.Mutex
 	lastHealth map[string]healthLogState
 }
+
+// widgetStates are what a desktop may say about its bubble (widget.rs).
+var widgetStates = []string{"shown", "shown_setup", "hidden", "company_off", "failed", "opening"}
 
 type healthLogState struct {
 	signature string
@@ -49,6 +53,7 @@ type captureHealth struct {
 	VideoFailureAt int64  `json:"video_failure_at"`
 	UpdateCheckAt  int64  `json:"update_check_at"`
 	UpdateState    string `json:"update_state"`
+	Widget         string `json:"widget"`
 }
 
 // healthSlug keeps a reported value to a short lowercase slug.
@@ -181,6 +186,11 @@ func (h *PresenceHandler) Heartbeat(c *gin.Context) {
 		return
 	}
 	h.logCaptureHealth(req.DeviceID, req.Health)
+	if req.Health != nil && slices.Contains(widgetStates, req.Health.Widget) {
+		if err := h.store.SetWidgetState(c.Request.Context(), userID, req.DeviceID, req.Health.Widget); err != nil {
+			obs.Warn("presence: widget state not saved", "err", err)
+		}
+	}
 	captureRequested, err := h.store.ConsumeLiveCaptureRequest(
 		c.Request.Context(), userID, businessID, req.DeviceID,
 	)
