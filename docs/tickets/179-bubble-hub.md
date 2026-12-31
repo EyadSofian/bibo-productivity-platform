@@ -1,6 +1,6 @@
 # 179 — The bubble shows attendance, leave and messages both ways, and no longer waits for the setup
 
-**Status:** Built. Needs a deploy of `web` (migration 00039) and `ai`, and desktop 1.8.0. Windows needs a hands-on check.
+**Status:** `web` and `ai` deployed, and the 1.8.0 installers published, on 31 December 2026. `latest.json` is unchanged, so nobody updates by themselves yet. Windows needs a hands-on check. The fingerprint source is still to be connected.
 
 ## Why people did not see it
 
