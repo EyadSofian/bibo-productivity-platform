@@ -188,11 +188,15 @@ function Demo() {
     const f = () => redraw((n) => n + 1);
     watchers.add(f);
     const el = document.getElementById("bubble")!;
-    const refit = () => place((el.firstElementChild as HTMLElement).offsetWidth, (el.firstElementChild as HTMLElement).offsetHeight, el.dataset.mode ?? "bubble");
-    window.addEventListener("resize", refit);
+    // The stylesheet can arrive after the first placement, so the desktop's own size decides, not the window's.
+    const sized = new ResizeObserver(() => {
+      const drawn = el.firstElementChild as HTMLElement | null;
+      if (drawn) place(drawn.offsetWidth, drawn.offsetHeight, el.dataset.mode ?? "bubble");
+    });
+    sized.observe(document.getElementById("screen")!);
     return () => {
       watchers.delete(f);
-      window.removeEventListener("resize", refit);
+      sized.disconnect();
     };
   }, []);
   const t = TEXT[state.lang];
